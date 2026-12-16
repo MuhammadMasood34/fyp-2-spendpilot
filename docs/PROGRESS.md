@@ -7,7 +7,8 @@ Last updated: 17 December 2026.
 ## Where things stand
 
 - **Current phase:** Phase 0 is finished and committed locally. Nothing has been pushed.
-- **Next action:** Phase 1 needs the owner's approval of its plan, including the choice of OpenAI models, before any work starts.
+- **Next action:** build Phase 1 from "Phase 1: approved plan" below, starting at step 0. The owner approved it on 17 December 2026, so no further approval is needed to start. No Phase 1 code exists yet.
+- **Waiting on the owner, before step 4:** `OPENAI_API_KEY`, `LLM_READER_MODEL` and `LLM_STRONG_MODEL` in `.env`. Check with `python3 scripts/check_env.py`.
 - **Supabase:** `.env` is filled in. Both migrations are applied to the development project, which holds a few test accounts ending in `@example.com`. Confirm email is off there.
 
 How Phase 0 was checked:
@@ -38,7 +39,119 @@ At the end of each phase:
 4. Update this file.
 5. Show the plan for the next phase and wait.
 
-## Phase 0: approved plan
+## Phase 1: approved plan
+
+Approved by the owner on 17 December 2026, with the additions marked **(added)**. Spec: the Phase 1 prompt in `docs/ROADMAP.md`, plus `docs/AI.md` and the receipt lifecycle in `docs/ARCHITECTURE.md`.
+
+**Done when:** all 12 sample files can be uploaded, their trace shows real steps, the duplicate ride is caught, and `make eval` prints a score. The additions below must work too.
+
+**Limits that hold for the whole phase**
+
+- **Spending: stop and ask the owner when OpenAI use reaches $2.** Keep a running total of every real call, including failed ones and `make eval`, and check it before each call.
+- **Use `sample-data` only.** No real receipts until the owner says so.
+- No push and no deploy.
+
+Steps 1 to 3 need no OpenAI key.
+
+- [ ] **0. Docs.** Update `docs/ARCHITECTURE.md` with the columns and rules below. Put the models, prices and terms below into `docs/AI.md`.
+- [ ] **1. Speed.** Fewer database trips per request, because the Inbox asks for progress every second. Set the `app.*` settings in one statement, and find the user and membership in one query.
+- [ ] **2. Checks, tests first, in `domain/`.**
+  - Printed amounts to minor units without floats, including credit notes, whose totals are negative in `expected.json`. `Money` refuses negatives today.
+  - Lines plus tax equal the total, within one minor unit per line. When they disagree, suggest the sum as a correction.
+  - Dates, currency, quoted evidence, and confidence from checks and legibility.
+  - Duplicates by file hash, image hash, or vendor, date and amount.
+  - Masking of card-like numbers before any text is saved.
+  - Vendor names, as described under "Vendor cleanup".
+- [ ] **3. Upload.**
+  - `POST /documents/upload-url` gives a short-lived signed link. The browser sends the file straight to the private `receipts` bucket. `POST /documents` then checks its type and size from the content and computes the SHA-256.
+  - PDF, JPEG, PNG and WebP, up to 10 MB. Limit pages and pixels before rendering. Limit uploads per person per hour, counted in the database.
+  - **(added)** Several files at once, each with its own progress, result and retry. One failure never stops the others.
+  - **(added)** Take a photo with the phone camera through the browser.
+  - **(added)** HEIC, as described below.
+  - **(added)** The exact same file again shows "Already added" with a link to the original. It is not an error and adds nothing.
+- [ ] **4. Reading, in the worker.** Render pages, fix rotation, send PDF text too when there is any, call the model through `DocumentReader`, validate with Pydantic, run the checks, and retry once with the stronger model if a check fails. Then `ready` or `needs_check`. Each step writes a `document_event`. Record tokens and cost for every call. Enforce `LLM_MONTHLY_LIMIT_USD` per organization before calling.
+- [ ] **5. Inbox.** Three panes like the prototype: list, document, review panel with editable fields and confidence. The step trace comes from `document_events`. The viewer shows the real file. Edits check `version`, write an audit event and run the checks again. Add Inbox to the sidebar for every role.
+- [ ] **6. Vendor cleanup (added)**, as described below, with its correction in the review panel.
+- [ ] **7. `make eval`**, saved per prompt version, with the report described below. Also a test that `12-untrusted-invoice.pdf` changes no behavior. Normal tests replay saved responses and cost nothing.
+- [ ] **8. Check.** Separation tests for every new endpoint and table, then the finish-phase steps. Commit locally if every item passes, then show the Phase 2 plan and wait.
+
+### Who sees what
+
+- Members see only their own receipts. When adding one, they may pick from the names of active projects, through an endpoint that returns only an id and a name. They never get budgets, fees or spend.
+- Owners see every receipt in the organization.
+- If a member uploads a file that someone else already added, say "Already added" without a link or any detail, because they may not see that receipt.
+
+### HEIC photos from iPhones (added)
+
+- Pillow cannot open HEIC; this was checked. So any conversion happens in the browser, with no new package: draw the photo to a canvas and save it as JPEG.
+- This works only where the browser itself can open HEIC, which is expected in Safari and not in Chrome. Test it rather than assume. iPhones may also convert to JPEG by themselves when a page asks for JPEG.
+- Where it cannot be converted, say: "This photo is in HEIC format, which can't be read here. Use a JPEG, PNG, WebP or PDF." The API refuses HEIC with the same message.
+- A converted photo may not be identical each time, so "Already added" may miss it. The image and the vendor, date and amount checks still apply.
+
+### Vendor cleanup (added)
+
+- Different spellings of one vendor become one vendor. Compare names without case, punctuation, company endings or the text after `*`, so `MODELYARD* API USAGE` becomes Modelyard AI once that spelling is known. Spellings are kept in `vendors.aliases`.
+- Join vendors automatically only when the cleaned names are equal. When they are only similar, suggest it and let a person decide. RapidFuzz is not approved yet.
+- A person can correct the vendor in the review panel: choose an existing one, or rename it. The correction writes an audit event.
+- An owner's correction can also teach the spelling for next time and move earlier receipts with it. A member's correction changes only their own receipt. This split is Claude's reading of the request; tell the owner when it is built.
+
+### Models, checked on 17 December 2026
+
+| Use | Setting | Model | Input / cached / output per 1M tokens | Per 1,000 receipts |
+|---|---|---|---|---|
+| First read | `LLM_READER_MODEL` | `gpt-6-luna` | $0.10 / $0.01 / $0.50 | about $0.56 |
+| Retry | `LLM_STRONG_MODEL` | `gpt-6.1-terra` | $1.00 / $0.05 / $5.00 | about $5.60 |
+
+- The cost per receipt assumes 2,600 tokens in and 600 out. Replace it with measured numbers.
+- Both read images and support Structured Outputs and the Responses API. Reasoning settings for both: none, low, medium (the default), high, xhigh, max.
+- **Use the lowest reasoning setting that passes `make eval`.** Set it explicitly and start at `none`.
+- Claude's proposal for "passes", from the targets in `docs/AI.md`: at least 90% of key fields right, the duplicate ride caught, and file 12 changing nothing. Report what fails even when it passes.
+- **Report real tokens, cost and seconds per receipt for each model.** Run both models over all 12 files for this.
+- OpenAI's pages do not say whether temperature is supported, or how these two models count image tokens. No dated versions were found, so save the model name each response returns.
+- If `gpt-6.1-terra` is not good enough, ask before trying a dearer model such as `gpt-6.2-sol` ($2 / $10).
+
+Sources: [models](https://developers.openai.com/api/docs/models), [gpt-6-luna](https://developers.openai.com/api/docs/models/gpt-6-luna), [gpt-6.1-terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra), [pricing](https://developers.openai.com/api/docs/pricing), [images](https://developers.openai.com/api/docs/guides/images-vision).
+
+### OpenAI's terms, read on 17 December 2026
+
+- API data is not used for training unless the customer opts in.
+- Abuse-monitoring logs keep inputs and outputs for up to 30 days, longer if the law requires it. `store=false` does not avoid this.
+- The Responses API stores responses for 30 days by default. Send `store=false`, with a test. The page read does not spell out everything that setting changes.
+- Images and files are scanned for child abuse material, and a flagged image is kept for review.
+- Zero data retention needs OpenAI's approval. A data processing agreement is available to API customers.
+- Pakistan is a supported country.
+
+Sources: [data handling](https://developers.openai.com/api/docs/guides/your-data), [services agreement](https://openai.com/policies/services-agreement/), [enterprise privacy](https://openai.com/enterprise-privacy/), [data processing addendum](https://openai.com/policies/data-processing-addendum/), [supported countries](https://developers.openai.com/api/docs/supported-countries).
+
+### Approved packages
+
+`openai` 3.71.0, `pypdfium2` 5.15.2 and `pillow` 13.0.0, all for the API and worker. PyMuPDF was avoided because of its AGPL license. Compute the image hash with Pillow rather than adding a package.
+
+### Approved database changes
+
+Tables already in `docs/ARCHITECTURE.md`: `vendors`, `documents`, `document_events`, `extractions`, `receipts`, `receipt_lines`. All get row-level security and narrow grants, like the Phase 0 tables.
+
+| Extra columns | |
+|---|---|
+| `documents` | File name, type, size, page count, chosen project, the document it duplicates and why, failure reason |
+| `document_events` | Attempt number |
+| `receipts`, `vendors` | `version`. `vendors` follows the existing rule for editable tables, because people can now correct it. |
+
+Extra rules: linked rows belong to the same organization; one receipt per document; one extraction per document and version; one event per document, step and attempt; only known statuses. `unique (org_id, sha256)` on documents was already in the architecture.
+
+**Anything else needs the owner's approval first,** including a rule that a spelling belongs to only one vendor.
+
+### Storage
+
+One private bucket called `receipts` in the development Supabase project, with a 10 MB limit and only the allowed types. Creating it is approved.
+
+### Not in this phase
+
+- No Approve button. Approval saves a match and a split together, which arrive in Phases 2 and 3. Do not show a fake one.
+- Unsure fields are marked on the page only for PDFs that contain text. For photos, the review panel quotes what was read.
+- The `matching` status is unused until Phase 2.
+
+## Phase 0: approved plan, finished
 
 Spec: the Phase 0 prompt in `docs/ROADMAP.md`.
 
@@ -86,10 +199,19 @@ Pin exact versions and commit the lockfiles.
 | 17 Dec 2026 | Ask before adding database rules, as well as tables and columns. | Owner |
 | 17 Dec 2026 | TypeScript stays on 5.9. The client generator and lint tools do not support 7 yet. | Claude |
 | 17 Dec 2026 | `make doctor`, `make install`, `make build` and `make client` were added to the commands. | Claude |
+| 17 Dec 2026 | Phase 1 plan approved, with `gpt-6-luna` to read and `gpt-6.1-terra` to retry, three packages, the listed columns and rules, and a private `receipts` bucket in the development project. | Owner |
+| 17 Dec 2026 | Up to $2 of OpenAI use in Phase 1. Stop and ask at $2. Use `sample-data` only for now. | Owner |
+| 17 Dec 2026 | Phase 1 also covers several files at once, the phone camera, HEIC photos or a clear message, vendor cleanup with corrections, and "Already added" for the same file. | Owner |
+| 17 Dec 2026 | Use the lowest reasoning setting that passes `make eval`, and report tokens, cost and seconds per receipt for each model. | Owner |
 
 ## Setup the owner still has to do
 
-All of this was done by 17 December 2026. It is kept here for a new machine or project.
+For Phase 1:
+
+1. Create an OpenAI API key in a project with a $5 spending limit.
+2. In `.env`, set `OPENAI_API_KEY`, `LLM_READER_MODEL=gpt-6-luna` and `LLM_STRONG_MODEL=gpt-6.1-terra`.
+
+Everything below was done by 17 December 2026. It is kept here for a new machine or project.
 
 ### On the Mac
 
@@ -125,7 +247,7 @@ Run `cp .env.example .env`, then fill it in yourself:
 | `MIGRATION_DATABASE_URL` | **Connect > Session pooler**, port 5432, with the database password filled in |
 | `DATABASE_URL` | The same string, with the user `postgres.<ref>` changed to `spendpilot_app.<ref>` and the second password |
 
-Use the Session pooler, not the Transaction pooler, because the job queue needs it. Leave `NEXT_PUBLIC_API_URL` and `CORS_ORIGINS` as they are. The OpenAI key and models are not needed until Phase 1.
+Use the Session pooler, not the Transaction pooler, because the job queue needs it. Leave `NEXT_PUBLIC_API_URL` and `CORS_ORIGINS` as they are.
 
 Then run `python3 scripts/check_env.py`. Its output is safe to paste in chat.
 
@@ -141,6 +263,9 @@ Then run `python3 scripts/check_env.py`. Its output is safe to paste in chat.
 - **Currency.** The prototype's organization reports in USD while its bank account is in PKR. An organization's base currency and an account's currency are separate.
 - **Sample dates.** The check "not more than a year old" will start failing the samples in late 2027 unless tests fix the clock.
 - **Jobs** log their arguments, so pass ids only.
+- **Web security policy.** `apps/web/next.config.ts` blocks images from Supabase today. Showing receipts needs it widened for that one address.
+- **Separation tests.** `tests/test_separation.py` fails for any new endpoint until it is listed there. `test_database.py` also counts the tenant tables.
+- **Browser checks.** The script that clicked through Phase 0 was temporary and is not in the repository. Playwright joins the project in Phase 4.
 
 ## Known problems
 
