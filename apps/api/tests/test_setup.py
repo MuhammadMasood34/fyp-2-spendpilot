@@ -1,0 +1,92 @@
+"""Configuration mistakes: the message names the variable and never shows its value."""
+
+import asyncio
+from pathlib import Path
+
+import psycopg
+import pytest
+
+from app.config import MigrationSettings, Settings, SetupError, load_settings
+from app.db import check_database, make_engine, parse_url
+from app.jobs import make_queue
+from tests.conftest import Urls
+
+
+@pytest.mark.parametrize(
+    ("url", "hint"),
+    [
+        ("postgresql://postgres:[YOUR-PASSWORD]@host.example:5432/postgres", "placeholder"),
+        ("not a url s3cret", "postgresql://"),
+        ("https://s3cret.supabase.co", "not a Postgres"),
+        ("postgresql://u:s3cret@host.example:6543/postgres", "5432"),
+    ],
+)
+def test_a_malformed_url_is_explained(url: str, hint: str) -> None:
+    with pytest.raises(SetupError) as caught:
+        parse_url(url, "DATABASE_URL")
+    message = str(caught.value)
+    assert "DATABASE_URL" in message
+    assert hint in message
+    assert "s3cret" not in message
+    assert "host.example" not in message
+
+
+def test_remote_databases_need_encryption() -> None:
+    assert parse_url("postgresql://u:p@db.example:5432/x", "V").query["sslmode"] == "require"
+    assert "sslmode" not in parse_url("postgresql://u:p@localhost:5432/x", "V").query
+
+
+@pytest.mark.parametrize(
+    ("change", "hint"),
+    [
+        (("app:app@", "app:s3cret@"), "password was refused"),
+        (("/spendpilot_test", "/s3cret"), "database name"),
+        (("127.0.0.1", "s3cret.invalid"), "host name cannot be found"),
+    ],
+)
+def test_a_failed_connection_is_explained(urls: Urls, change: tuple[str, str], hint: str) -> None:
+    engine = make_engine(urls.app.replace(*change), variable="DATABASE_URL", pool_size=1)
+    with pytest.raises(SetupError) as caught:
+        check_database(engine)
+    engine.dispose()
+    message = str(caught.value)
+    assert "DATABASE_URL" in message
+    assert hint in message
+    assert "s3cret" not in message
+
+
+def test_missing_variables_are_named(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    for name in ("DATABASE_URL", "NEXT_PUBLIC_SUPABASE_URL", "CORS_ORIGINS"):
+        monkeypatch.delenv(name, raising=False)
+    env = tmp_path / ".env"
+    env.write_text("DATABASE_URL=\nNEXT_PUBLIC_SUPABASE_URL=\n")
+    monkeypatch.setitem(Settings.model_config, "env_file", env)
+    with pytest.raises(SetupError, match="DATABASE_URL, NEXT_PUBLIC_SUPABASE_URL"):
+        load_settings()
+
+
+def test_the_app_never_loads_the_owner_database_url() -> None:
+    owner_only = {field.alias for field in MigrationSettings.model_fields.values()}
+    assert owner_only == {"MIGRATION_DATABASE_URL"}
+    assert not owner_only & {field.alias for field in Settings.model_fields.values()}
+
+
+def test_settings_do_not_show_secrets() -> None:
+    settings = Settings(_env_file=None, database_url="postgresql://u:s3cret@h/d", supabase_url="u")
+    assert "s3cret" not in repr(settings)
+
+
+def test_the_worker_runs_a_job_as_the_restricted_role(urls: Urls) -> None:
+    async def run() -> int:
+        app = make_queue(urls.app)
+        async with app.open_async():
+            job = await app.configure_task("system:ping").defer_async(note="hello")
+            await app.run_worker_async(wait=False, install_signal_handlers=False)
+            return job
+
+    job = asyncio.run(run())
+    with psycopg.connect(urls.admin) as connection:
+        row = connection.execute(
+            "select status::text, attempts from procrastinate_jobs where id = %s", [job]
+        ).fetchone()
+    assert row == ("succeeded", 1)

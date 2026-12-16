@@ -1,0 +1,39 @@
+import createClient from "openapi-fetch";
+import { offline, toApiError } from "./errors";
+import type { components, paths } from "./schema";
+import { supabase } from "@/lib/supabase";
+
+type Schemas = components["schemas"];
+export type Me = Schemas["Me"];
+export type Organization = Schemas["OrganizationOut"];
+export type Project = Schemas["ProjectOut"];
+export type Client = Schemas["ClientOut"];
+export type Invitation = Schemas["InvitationOut"];
+export type InvitationCreated = Schemas["InvitationCreated"];
+export type Role = Schemas["Role"];
+
+export const api = createClient<paths>({ baseUrl: process.env.NEXT_PUBLIC_API_URL });
+
+api.use({
+  async onRequest({ request }) {
+    const { data } = await supabase().auth.getSession();
+    if (data.session) request.headers.set("Authorization", `Bearer ${data.session.access_token}`);
+    return request;
+  },
+});
+
+type Result<T> = { data?: T; error?: unknown; response: Response };
+
+/** Wait for a call and return its data, or throw an ApiError. */
+export async function send<T>(call: Promise<Result<T>>): Promise<T> {
+  let result: Result<T>;
+  try {
+    result = await call;
+  } catch {
+    throw offline();
+  }
+  if (!result.response.ok || result.data === undefined) {
+    throw toApiError(result.response.status, result.error);
+  }
+  return result.data;
+}

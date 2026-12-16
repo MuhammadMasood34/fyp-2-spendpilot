@@ -1,0 +1,142 @@
+"""Connections, and the settings that tell row-level security who is asking."""
+
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import URL, Engine, create_engine, make_url, text
+from sqlalchemy.exc import ArgumentError, DBAPIError
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.config import SetupError
+
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def parse_url(raw: str, variable: str) -> URL:
+    """Check the shape of a connection string. Errors never repeat any part of it."""
+    if "[" in raw and "PASSWORD" in raw.upper():
+        raise SetupError(
+            f"{variable} still contains the password placeholder. Replace the part in square "
+            "brackets, brackets included, with the real password."
+        )
+    try:
+        url = make_url(raw)
+    except (ArgumentError, ValueError):
+        raise SetupError(
+            f"{variable} is not a valid connection string. It should start with postgresql:// "
+            "and the password should contain only letters and digits."
+        ) from None
+    if url.get_backend_name() not in {"postgresql", "postgres"} or not url.host:
+        raise SetupError(
+            f"{variable} is not a Postgres connection string. Copy it from Connect > Session "
+            "pooler in Supabase."
+        )
+    if url.port == 6543:
+        raise SetupError(
+            f"{variable} uses port 6543, the transaction pooler. The job queue needs the session "
+            "pooler: use port 5432."
+        )
+    url = url.set(drivername="postgresql+psycopg")
+    if url.host not in LOCAL_HOSTS and "sslmode" not in url.query:
+        url = url.update_query_dict({"sslmode": "require"})
+    return url
+
+
+def make_engine(raw: str, *, variable: str, pool_size: int = 5) -> Engine:
+    return create_engine(
+        parse_url(raw, variable),
+        pool_size=pool_size,
+        max_overflow=0,
+        pool_pre_ping=True,
+        connect_args={"connect_timeout": 10},
+        hide_parameters=True,
+    )
+
+
+def make_sessions(engine: Engine) -> sessionmaker[Session]:
+    return sessionmaker(engine, expire_on_commit=False)
+
+
+def explain_connection_error(variable: str, error: Exception) -> str:
+    """Say what to check without quoting the driver, whose message can include the user and host."""
+    original = getattr(error, "orig", None) or error
+    message = str(original).lower()
+    if "password authentication failed" in message or "wrong password" in message:
+        why = "The password was refused. Check the password in it, and that it has no symbols."
+    elif "tenant or user not found" in message or "enotfound" in message:
+        why = (
+            "The pooler does not know this user or project. The user part must be the role, a dot, "
+            "then the project reference, and the host must be this project's own pooler."
+        )
+    elif "role" in message and "does not exist" in message:
+        why = "The role in it does not exist. Create spendpilot_app in the Supabase SQL Editor."
+    elif "resolve" in message or "name or service" in message or "nodename" in message:
+        why = "The host name cannot be found. Copy the host again from Connect > Session pooler."
+    elif "timeout" in message or "timed out" in message:
+        why = (
+            "The server did not answer. Check the host and port, and that the Supabase project is "
+            "not paused."
+        )
+    elif "connection refused" in message:
+        why = "Nothing is listening at that host and port. Check both."
+    elif "database" in message and "does not exist" in message:
+        why = "The database name at the end is wrong. On Supabase it is postgres."
+    elif "max clients" in message or "too many connections" in message:
+        why = "Every connection is in use. Stop other copies of the app and try again."
+    elif "ssl" in message:
+        why = "The secure connection failed. Check the host."
+    else:
+        why = "The connection failed for a reason this app does not recognize. Check every part."
+    return f"Could not connect using {variable}. {why}"
+
+
+_ROLE_CHECK = text("""
+    select r.rolsuper or r.rolbypassrls as skips_security,
+           to_regclass('public.projects') is not null
+               and to_regclass('public.procrastinate_jobs') is not null as migrated,
+           coalesce((
+               select bool_or(pg_has_role(current_user, c.relowner, 'MEMBER'))
+               from pg_class c
+               where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
+           ), false) as owns_tables
+    from pg_roles r where r.rolname = current_user
+""")
+
+
+def check_database(engine: Engine, variable: str = "DATABASE_URL") -> None:
+    """Refuse to run as a role that row-level security does not apply to."""
+    try:
+        with engine.connect() as connection:
+            row = connection.execute(_ROLE_CHECK).one()
+    except DBAPIError as error:
+        raise SetupError(explain_connection_error(variable, error)) from None
+    if row.skips_security or row.owns_tables:
+        raise SetupError(
+            f"{variable} connects as a role that bypasses row-level security, so organizations "
+            "would not be kept apart. Use the spendpilot_app role here. The owner role belongs "
+            "only in MIGRATION_DATABASE_URL."
+        )
+    if not row.migrated:
+        raise SetupError("The database has no tables yet. Run make migrate.")
+
+
+def act_as(
+    session: Session,
+    *,
+    auth_id: UUID | None = None,
+    user_id: UUID | None = None,
+    org_id: UUID | None = None,
+    invitation_hash: str | None = None,
+) -> None:
+    """Tell row-level security who is asking, until this transaction ends."""
+    values: dict[str, Any] = {
+        "app.auth_id": auth_id,
+        "app.user_id": user_id,
+        "app.org_id": org_id,
+        "app.invitation_hash": invitation_hash,
+    }
+    for name, value in values.items():
+        if value is not None:
+            session.execute(
+                text("select set_config(:name, :value, true)"), {"name": name, "value": str(value)}
+            )

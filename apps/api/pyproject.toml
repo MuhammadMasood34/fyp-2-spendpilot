@@ -1,0 +1,54 @@
+[project]
+name = "spendpilot-api"
+version = "0.1.0"
+description = "SpendPilot API and worker"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "alembic==1.20.1",
+    "fastapi==0.168.1",
+    "httpx==0.29.0",
+    "procrastinate==3.12.0",
+    "psycopg[binary,pool]==3.3.10",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
+    "pyjwt[crypto]==2.15.1",
+    "sqlalchemy==2.1.10",
+    "uvicorn==0.58.0",
+]
+
+[dependency-groups]
+dev = [
+    "hypothesis==6.177.0",
+    "mypy==2.5.0",
+    "pytest==9.2.0",
+    "ruff==0.17.7",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "S", "ANN", "PT", "DTZ"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S105", "S106", "S603", "S607", "S608", "ANN401"]
+"migrations/*" = ["S608"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+packages = ["app", "tests"]
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+filterwarnings = [
+    "error",
+    # Starlette suggests a package that is not on our approved list. httpx still works.
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]

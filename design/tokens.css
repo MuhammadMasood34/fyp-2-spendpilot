@@ -1,0 +1,51 @@
+/* SpendPilot tokens. Import after `@import "tailwindcss";` in apps/web/app/globals.css */
+:root {
+  color-scheme: light dark;
+  --sp-page: light-dark(#f7f7f4, #14120b);
+  --sp-panel: light-dark(#f2f1ed, #1b1913);
+  --sp-hover: light-dark(#ebeae5, #26241e);
+  --sp-selected: light-dark(#e6e5e0, #2e2c25);
+  --sp-canvas: light-dark(#cdccba, #2b2a20);
+  --sp-sheet: light-dark(#fdfdfb, #201e18);
+  --sp-ink: light-dark(#26251e, #edecec);
+  --sp-ink-2: light-dark(#66645b, #a8a69d);
+  --sp-ink-3: light-dark(#6C6A61, #8f8d84);
+  --sp-line: light-dark(#26251e1a, #edecec1c);
+  --sp-line-strong: light-dark(#26251e33, #edecec38);
+  --sp-mark: #f54e00;
+  --sp-accent: light-dark(#C03D00, #ff7a3d);
+  --sp-good: light-dark(#1a7556, #5cc39b);
+  --sp-bad: light-dark(#bf2650, #f2728f);
+  --sp-project-1: light-dark(#2f76b5, #4f9bda);
+  --sp-project-2: light-dark(#b07a1e, #c08a35);
+  --sp-project-3: light-dark(#b0457f, #cf6ba0);
+  --sp-project-none: light-dark(#a3a198, #6f6d65);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+@theme inline {
+  --color-page: var(--sp-page);
+  --color-panel: var(--sp-panel);
+  --color-hover: var(--sp-hover);
+  --color-selected: var(--sp-selected);
+  --color-canvas: var(--sp-canvas);
+  --color-sheet: var(--sp-sheet);
+  --color-ink: var(--sp-ink);
+  --color-ink-2: var(--sp-ink-2);
+  --color-ink-3: var(--sp-ink-3);
+  --color-line: var(--sp-line);
+  --color-line-strong: var(--sp-line-strong);
+  --color-mark: var(--sp-mark);
+  --color-accent: var(--sp-accent);
+  --color-good: var(--sp-good);
+  --color-bad: var(--sp-bad);
+  --color-project-1: var(--sp-project-1);
+  --color-project-2: var(--sp-project-2);
+  --color-project-3: var(--sp-project-3);
+  --color-project-none: var(--sp-project-none);
+  --font-sans: var(--font-geist-sans), system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --radius-card: 6px;
+  --radius-box: 10px;
+}
