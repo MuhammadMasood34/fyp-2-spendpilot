@@ -31,3 +31,32 @@ class Money(BaseModel):
 
     amount_minor: MinorUnits
     currency: Currency
+
+
+class SignedMoney(BaseModel):
+    """Money that may be negative, because credit notes and refunds are."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    amount_minor: Annotated[int, Field(strict=True, ge=-MAX_MINOR, le=MAX_MINOR)]
+    currency: Currency
+
+
+_SYMBOLS = {
+    Currency.PKR: "Rs ",
+    Currency.USD: "$",
+    Currency.EUR: "€",
+    Currency.GBP: "£",
+    Currency.INR: "₹",
+    Currency.SGD: "S$",
+    Currency.CAD: "CA$",
+    Currency.AUD: "A$",
+}
+
+
+def show_money(amount_minor: int, currency: Currency) -> str:
+    """The same writing as the web app's formatMoney: "Rs 23,650" and "$638.42"."""
+    whole, cents = divmod(abs(amount_minor), 100)
+    symbol = _SYMBOLS.get(currency, f"{currency} ")
+    decimals = "" if cents == 0 and currency is Currency.PKR else f".{cents:02}"
+    return f"{'-' if amount_minor < 0 else ''}{symbol}{whole:,}{decimals}"

@@ -2,7 +2,7 @@
 
 Receipts in, project costs out. SpendPilot reads receipts, matches them to bank charges, and splits each cost across the client projects that caused it. It is built for software houses and agencies.
 
-Phase 0, the foundation, is built: accounts, organizations, projects, clients and invitations. Receipts come next. See `docs/PROGRESS.md` for the current state.
+Phases 0 and 1 are built: accounts, organizations, projects and invitations, and an Inbox that reads receipts, checks them and finds duplicates. Bank statements come next. See `docs/PROGRESS.md` for the current state.
 
 ## Run it
 

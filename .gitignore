@@ -17,3 +17,4 @@ CLAUDE.local.md
 .DS_Store
 next-env.d.ts
 *.tsbuildinfo
+.openai-spending.jsonl

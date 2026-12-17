@@ -5,7 +5,17 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.models import AuditEvent, Client, Invitation, Membership, Organization, Project
+from app.models import (
+    AuditEvent,
+    Client,
+    Document,
+    Invitation,
+    Membership,
+    Organization,
+    Project,
+    Receipt,
+    Vendor,
+)
 from app.repositories.tenant import TenantRepository
 
 # What each entity's history keeps. Listed by name so nothing sensitive slips in: an invitation's
@@ -25,13 +35,26 @@ _FIELDS: dict[type[object], tuple[str, ...]] = {
         "version",
     ),
     Invitation: ("email", "role", "expires_at", "accepted_at", "revoked_at"),
+    Vendor: ("name", "aliases", "version"),
+    Document: ("file_name", "status", "project_id", "duplicate_of", "duplicate_reason"),
+    Receipt: (
+        "document_id",
+        "vendor_id",
+        "issued_on",
+        "currency",
+        "total_minor",
+        "tax_minor",
+        "invoice_number",
+        "kind",
+        "version",
+    ),
 }
 
 
 def snapshot(row: object) -> dict[str, Any]:
     values = {name: getattr(row, name) for name in _FIELDS[type(row)]}
     return {
-        name: value if value is None or isinstance(value, int | str) else str(value)
+        name: value if value is None or isinstance(value, int | str | list) else str(value)
         for name, value in values.items()
     }
 

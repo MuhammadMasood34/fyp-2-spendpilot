@@ -11,7 +11,8 @@ const policy = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${development ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  // Receipts are shown from private storage, through links that work for a few minutes.
+  `img-src 'self' data: blob: ${supabase}`,
   "font-src 'self'",
   `connect-src 'self' ${api} ${supabase}${development ? " ws:" : ""}`,
   "object-src 'none'",

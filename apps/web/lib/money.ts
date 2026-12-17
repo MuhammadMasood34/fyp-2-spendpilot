@@ -50,10 +50,24 @@ export function moneyToInput(money: Money | null): string {
   return /^0*$/.test(fraction) ? whole : `${whole}.${fraction}`;
 }
 
-/** Read a typed amount. Empty is null. Anything unclear is undefined, so nobody has to guess. */
-export function parseMoney(input: string, currency: Currency): Money | null | undefined {
-  const text = input.trim();
-  if (text === "") return null;
+/**
+ * Read a typed amount. Empty is null. Anything unclear is undefined, so nobody has to guess.
+ * Fields on a receipt show the symbol and can be negative, for refunds. Pass receipt for those.
+ */
+export function parseMoney(
+  input: string,
+  currency: Currency,
+  { receipt = false } = {},
+): Money | null | undefined {
+  let text = input.trim();
+  let negative = false;
+  if (receipt) {
+    const symbol = CURRENCIES[currency].symbol.trim();
+    negative = text.startsWith("-");
+    if (negative) text = text.slice(1).trim();
+    if (text.startsWith(symbol)) text = text.slice(symbol.length).trim();
+  }
+  if (text === "") return negative ? undefined : null;
   // Commas may group thousands (1,200,000) or lakhs (12,00,000). "12,50" is refused as unclear.
   const match = /^(\d+|\d{1,3}(?:,\d{2,3})*,\d{3})(?:\.(\d+))?$/.exec(text);
   if (!match) return undefined;
@@ -62,5 +76,5 @@ export function parseMoney(input: string, currency: Currency): Money | null | un
   if (fraction.length > digits) return undefined;
   const amount = Number(match[1]!.replaceAll(",", "") + fraction.padEnd(digits, "0"));
   if (amount > MAX_MINOR) return undefined;
-  return { amount_minor: amount, currency };
+  return { amount_minor: negative && amount !== 0 ? -amount : amount, currency };
 }

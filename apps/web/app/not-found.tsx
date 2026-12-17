@@ -9,7 +9,7 @@ export default function NotFound() {
         title="There is no page at this address."
         detail="The link may be old or mistyped."
         action={
-          <Link href="/projects" className={buttonClass("primary")}>
+          <Link href="/inbox" className={buttonClass("primary")}>
             Go to projects
           </Link>
         }

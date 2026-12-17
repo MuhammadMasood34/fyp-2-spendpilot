@@ -62,7 +62,7 @@ Borders are one pixel of ink at about 10% opacity. Corners are 6px on cards, 10p
 
 ## Components
 
-Button, Pill, Card, ListRow, Table, StatusDot, SplitBar, SplitEditor, QuestionBox, ReceiptViewer, StepTrace, Drawer, Dialog, Toast with Undo, TrendChart, Toggle. Build them once in `apps/web/components/ui`. Use Radix primitives for dialog, menu and focus handling.
+Button, Pill, Card, ListRow, Table, StatusDot, SplitBar, SplitEditor, QuestionBox, ReceiptViewer, StepTrace, Note, Drawer, Dialog, Toast with Undo, TrendChart, Toggle. Build them once in `apps/web/components/ui`. Use Radix primitives for dialog, menu and focus handling.
 
 **StepTrace** is the signature piece: short past-tense lines that appear as work happens, such as "Read IMG_2041.jpg" and "Matched OpenAI, 13 Dec". Each line must come from a real job event. Never fake progress.
 

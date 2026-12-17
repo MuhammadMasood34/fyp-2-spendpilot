@@ -1,4 +1,4 @@
-"""Tries every value in .env that Phase 0 needs. Run it with: make doctor
+"""Tries every value in .env that the app needs. Run it with: make doctor
 
 It names the variable to check and why. It never prints a value.
 """
@@ -7,12 +7,14 @@ import sys
 from collections.abc import Callable
 
 import httpx
+import openai
 from pydantic import Field, SecretStr
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
-from app.config import MigrationSettings, Settings, SetupError, load
+from app.config import MigrationSettings, ReaderSettings, Settings, SetupError, load
 from app.db import check_database, explain_connection_error, make_engine
+from app.storage import BUCKET, Storage, StorageError
 
 
 class _WebSettings(Settings):
@@ -101,11 +103,56 @@ def _app_database() -> str:
     return "Connected as the restricted role, and the tables exist"
 
 
+def _storage() -> str:
+    settings = load(Settings)
+    storage = Storage(settings.supabase_url, settings.supabase_secret_key.get_secret_value())
+    try:
+        private = storage.bucket_is_private()
+    except StorageError as problem:
+        if "404" in str(problem) or "400" in str(problem):
+            raise SetupError(f"There is no bucket called {BUCKET} yet. Run make bucket.") from None
+        raise SetupError(
+            f"Supabase Storage refused SUPABASE_SECRET_KEY: {problem}. Copy it again from "
+            "Settings > API Keys."
+        ) from None
+    finally:
+        storage.close()
+    if not private:
+        raise SetupError(f"The bucket {BUCKET} is public. Run make bucket to make it private.")
+    return f"The bucket {BUCKET} exists and is private"
+
+
+def _openai() -> str:
+    """Listing the models is free, and shows whether the key may use them."""
+    settings = load(ReaderSettings)
+    client = openai.OpenAI(
+        api_key=settings.openai_api_key.get_secret_value(), max_retries=1, timeout=15
+    )
+    try:
+        available = {model.id for model in client.models.list()}
+    except openai.APIStatusError as error:
+        raise SetupError(
+            f"OpenAI refused OPENAI_API_KEY with status {error.status_code}. Copy it again, and "
+            "check that its project allows listing models."
+        ) from None
+    except openai.APIConnectionError:
+        raise SetupError("OpenAI did not answer. Check the internet connection.") from None
+    finally:
+        client.close()
+    names = {"LLM_READER_MODEL": settings.reader_model, "LLM_STRONG_MODEL": settings.strong_model}
+    for variable, model in names.items():
+        if model not in available:
+            raise SetupError(f"This OpenAI key cannot use the model in {variable}.")
+    return "Key accepted, and it can use both models"
+
+
 CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("Supabase address", _signing_keys),
     ("Supabase sign-in", _sign_in),
     ("Owner database", _owner_database),
     ("App database", _app_database),
+    ("Receipt storage", _storage),
+    ("OpenAI", _openai),
 ]
 
 

@@ -8,6 +8,7 @@ import { Logo } from "@/components/logo";
 import { cn } from "@/components/ui/cn";
 import { ProjectDot } from "@/components/ui/project-color";
 import type { Me } from "@/lib/api/client";
+import { useInbox } from "@/lib/inbox";
 import { useOrganization } from "@/lib/organization";
 import { useProjects } from "@/lib/queries";
 import { signOut } from "@/lib/sign-out";
@@ -46,12 +47,33 @@ export function Sidebar({ me }: { me: Me }) {
   const path = usePathname();
   return (
     <SidebarFrame>
+      <InboxItem on={path === "/inbox"} />
       <Suspense>
-        <ProjectsItem onProjects={path === "/projects"} />
-        {role === "owner" && <ProjectList />}
+        {role === "owner" && (
+          <>
+            <ProjectsItem onProjects={path === "/projects"} />
+            <ProjectList />
+          </>
+        )}
       </Suspense>
       <OrganizationMenu me={me} />
     </SidebarFrame>
+  );
+}
+
+/** With how many receipts are waiting for a person. */
+function InboxItem({ on }: { on: boolean }) {
+  const waiting = useInbox({ done: false }).data?.waiting ?? 0;
+  return (
+    <Link href="/inbox" className={item(on)} aria-current={on ? "page" : undefined}>
+      Inbox
+      {waiting > 0 && (
+        <span className="ml-auto text-small text-ink-3 tabular-nums">
+          {waiting}
+          <span className="sr-only"> waiting</span>
+        </span>
+      )}
+    </Link>
   );
 }
 
@@ -129,7 +151,7 @@ function OrganizationMenu({ me }: { me: Me }) {
               value={organization.id}
               onValueChange={(id) => {
                 chosenOrganization.write(id);
-                router.push("/projects");
+                router.push("/inbox");
               }}
             >
               <DropdownMenu.Label className="px-2.5 pt-1.5 pb-0.5 text-small text-ink-3">

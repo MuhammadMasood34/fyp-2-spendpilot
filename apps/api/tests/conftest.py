@@ -10,9 +10,10 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 import jwt
@@ -29,6 +30,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.config import Settings
 from app.db import make_engine, make_sessions
 from app.main import create_app
+
+if TYPE_CHECKING:
+    from tests.desk import Desk
 
 API = Path(__file__).parents[1]
 IMAGE = "postgres:17-alpine"
@@ -126,8 +130,14 @@ def app_sessions(app_engine: Engine) -> sessionmaker[Session]:
     return make_sessions(app_engine)
 
 
+SECRET_KEY = "sb_secret_test"
+
+
 class Signer:
-    """Stands in for Supabase: signs tokens, and serves the public key as Supabase does."""
+    """Stands in for Supabase: signs tokens, serves the public key, and keeps files.
+
+    files holds what is in the private bucket, by path.
+    """
 
     def __init__(self) -> None:
         self.key = ec.generate_private_key(ec.SECP256R1())
@@ -135,14 +145,65 @@ class Signer:
         body = json.dumps(
             {"keys": [{**public, "kid": "test", "use": "sig", "alg": "ES256"}]}
         ).encode()
+        files: dict[str, bytes] = {}
+        self.files = files
+        objects = "/storage/v1/object"
 
         class Handler(BaseHTTPRequestHandler):
-            def do_GET(self) -> None:
-                found = self.path == "/auth/v1/.well-known/jwks.json"
-                self.send_response(200 if found else 404)
+            def answer(self, status: int, content: bytes = b"{}") -> None:
+                self.send_response(status)
                 self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(content)))
                 self.end_headers()
-                self.wfile.write(body if found else b"{}")
+                self.wfile.write(content)
+
+            def sent(self) -> bytes:
+                return self.rfile.read(int(self.headers.get("Content-Length", 0)))
+
+            def trusted(self) -> bool:
+                return self.headers.get("apikey") == SECRET_KEY
+
+            def do_GET(self) -> None:
+                path = self.path.removeprefix(f"{objects}/receipts/")
+                if self.path == "/auth/v1/.well-known/jwks.json":
+                    self.answer(200, body)
+                elif path in files and self.trusted():
+                    self.answer(200, files[path])
+                else:
+                    self.answer(404)
+
+            def do_POST(self) -> None:
+                sent = self.sent()
+                if not self.trusted():
+                    self.answer(403)
+                elif self.path.startswith(f"{objects}/upload/sign/receipts/"):
+                    url = self.path.removeprefix("/storage/v1") + "?token=signed"
+                    self.answer(200, json.dumps({"url": url}).encode())
+                elif self.path == f"{objects}/sign/receipts":
+                    asked = json.loads(sent)
+                    links = [
+                        {"path": path, "signedURL": f"/object/sign/receipts/{path}?token=signed"}
+                        if path in files
+                        else {"path": path, "signedURL": None}
+                        for path in asked["paths"]
+                    ]
+                    self.answer(200, json.dumps(links).encode())
+                else:
+                    files[self.path.removeprefix(f"{objects}/receipts/")] = sent
+                    self.answer(200)
+
+            def do_PUT(self) -> None:
+                """The browser's upload: no key, only the link it was given."""
+                path, _, token = self.path.partition("?token=")
+                sent = self.sent()
+                if token == "signed":
+                    files[path.removeprefix(f"{objects}/upload/sign/receipts/")] = sent
+                self.answer(200 if token == "signed" else 403)
+
+            def do_DELETE(self) -> None:
+                for path in json.loads(self.sent())["prefixes"]:
+                    files.pop(path, None)
+                self.answer(200)
 
             def log_message(self, format: str, *args: object) -> None:
                 pass
@@ -183,6 +244,7 @@ def api(urls: Urls, signer: Signer) -> Iterator[TestClient]:
         _env_file=None,
         database_url=SecretStr(urls.app),
         supabase_url=signer.url,
+        supabase_secret_key=SecretStr(SECRET_KEY),
         cors_origins="http://localhost:3000",
     )
     with TestClient(create_app(settings)) as client:
@@ -264,3 +326,14 @@ def member_of(person: MakePerson) -> Callable[[Person], Person]:
         return made
 
     return make
+
+
+@pytest.fixture
+def desk(
+    signer: Signer, app_sessions: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> "Desk":
+    """Adds and reads sample receipts. The date is fixed, because the samples will grow old."""
+    from tests.desk import Desk
+
+    monkeypatch.setattr("app.reading.job.today_in", lambda *_: date(2026, 12, 17))
+    return Desk(signer, app_sessions)

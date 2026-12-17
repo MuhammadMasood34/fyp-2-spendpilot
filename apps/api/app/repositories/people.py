@@ -1,14 +1,79 @@
 """Users and the organizations they belong to. These run before app.org_id is set."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
 from uuid import UUID, uuid4
 
+import psycopg
+from psycopg.rows import dict_row
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.db import act_as
 from app.models import Membership, Organization, User
+
+
+@dataclass(frozen=True)
+class Person:
+    id: UUID
+    name: str
+    email: str
+
+
+@dataclass(frozen=True)
+class Seat:
+    """One person's place in one organization."""
+
+    org_id: UUID
+    base_currency: str
+    timezone: str
+    role: str
+
+
+def identify(
+    session: Session, auth_id: UUID, org_id: UUID | None = None
+) -> tuple[Person, Seat | None] | None:
+    """Find the caller and their membership, and tell row-level security, in one trip.
+
+    The statements are sent together but run in order, each seeing only what the settings before it
+    allow. Postgres sets app.org_id itself, and only from a membership row it found, so naming
+    someone else's organization leaves it empty.
+    """
+    raw: psycopg.Connection[Any] = session.connection().connection.driver_connection  # type: ignore[assignment]
+    values = {"auth": auth_id, "org": org_id}
+    me = "nullif(current_setting('app.user_id', true), '')::uuid"
+    with raw.cursor() as settings, raw.cursor(row_factory=dict_row) as found:
+        with raw.pipeline():
+            settings.execute("select set_config('app.auth_id', %(auth)s::uuid::text, true)", values)
+            settings.execute(
+                """select set_config('app.user_id', coalesce(
+                    (select id::text from users where auth_id = %(auth)s), ''), true)""",
+                values,
+            )
+            settings.execute(
+                f"""select set_config('app.org_id', coalesce(
+                    (select org_id::text from memberships
+                     where org_id = %(org)s::uuid and user_id = {me}), ''), true)""",  # noqa: S608
+                values,
+            )
+            found.execute(
+                """select u.id, u.name, u.email, o.id as org_id, o.base_currency, o.timezone, m.role
+                   from users u
+                   left join memberships m on m.user_id = u.id and m.org_id = %(org)s::uuid
+                   left join organizations o on o.id = m.org_id
+                   where u.auth_id = %(auth)s""",
+                values,
+            )
+        # Reading inside the pipeline would cost one more trip.
+        row = found.fetchone()
+    if row is None:
+        return None
+    person = Person(id=row["id"], name=row["name"], email=row["email"])
+    if row["org_id"] is None:
+        return person, None
+    return person, Seat(row["org_id"], row["base_currency"], row["timezone"], row["role"])
 
 
 class UserRepository:

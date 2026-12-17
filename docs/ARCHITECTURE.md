@@ -23,7 +23,7 @@ Browser ── Next.js on Vercel ── FastAPI ── Postgres
 
 The browser signs in with Supabase and sends its access token to the API. The API verifies the token and checks membership. The browser never reads the database directly; all business data goes through the API.
 
-Files go straight from the browser to a private bucket through a short-lived signed upload URL. This keeps large files out of the API.
+Files go straight from the browser to a private bucket called `receipts`, through a signed link that accepts one file. This keeps large files out of the API's uploads. The API then reads the stored file once, to check what it really is. The path is `{org_id}/{user_id}/{upload_id}`, and the server makes it from who is asking, so nobody can claim a file that someone else sent. The worker saves a picture of each PDF page next to the original, and the viewer shows those. `make bucket` creates the bucket.
 
 ## The life of a receipt
 
@@ -35,15 +35,17 @@ Files go straight from the browser to a private bucket through a short-lived sig
 | `matching` | Candidate charges scored, best one proposed |
 | `ready` or `needs_check` | Waits for a person |
 | `approved` | Match, split and audit event saved in one transaction |
-| `duplicate`, `rejected`, `failed` | Ends here. A failed receipt can be retried. |
+| `duplicate`, `rejected`, `failed` | Ends here. A failed or rejected receipt can be read again, and a removed duplicate can be brought back. |
 
-Jobs can run twice without harm: each is keyed by document and step. Each step writes a `document_event`, and the UI's step trace reads those.
+A suspected duplicate waits in `needs_check`, with `duplicate_of` and `duplicate_reason` set. It becomes `duplicate` only when a person removes it. `duplicate_reason = 'kept'` means a person decided both are real, so it is not flagged again.
+
+Jobs can run twice without harm: each is keyed by document, step and attempt. Each step writes a `document_event`, and the UI's step trace reads those. A model's answer is saved as soon as it arrives, and a second run uses it again instead of paying twice. A document and its job are saved in one transaction. A job whose worker stopped is started again after about a minute, up to three times, then the document is marked `failed`. No database transaction stays open while a model or storage is being waited for.
 
 ## Data model
 
 All tables have `id uuid`, `created_at` and, except `users` and `fx_rates`, `org_id uuid not null`. Money is `bigint` in minor units with a `char(3)` currency.
 
-Editable tables also have `version integer not null default 1`. Every edit adds one, and the API uses it to refuse stale edits. `projects` and `clients` have it from Phase 0; later editable tables get it when they are built. On `extractions` and `split_sets`, `version` instead numbers the attempts or the history, because their contents never change once written.
+Editable tables also have `version integer not null default 1`. Every edit adds one, and the API uses it to refuse stale edits. `projects` and `clients` have it from Phase 0; `receipts` and `vendors` from Phase 1; later editable tables get it when they are built. On `extractions` and `split_sets`, `version` instead numbers the attempts or the history, because their contents never change once written.
 
 | Table | Important columns |
 |---|---|
@@ -53,11 +55,11 @@ Editable tables also have `version integer not null default 1`. Every edit adds 
 | `invitations` | `email`, `role`, `token_hash`, `expires_at`, `accepted_at`, `revoked_at`, `invited_by` |
 | `clients` | `name`, `default_markup_bp`, `version` |
 | `projects` | `client_id` (null for internal), `name`, `budget_minor`, `monthly_fee_minor`, `headcount`, `color_slot`, `archived_at`, `version` |
-| `vendors` | `name`, `category`, `aliases text[]` |
-| `documents` | `storage_path`, `sha256`, `image_hash`, `source`, `uploaded_by`, `status` |
-| `document_events` | `document_id`, `step`, `message`, `duration_ms` |
+| `vendors` | `name`, `category`, `aliases text[]`, `version` |
+| `documents` | `storage_path`, `sha256`, `image_hash`, `source`, `uploaded_by`, `status`, `file_name`, `content_type`, `size_bytes`, `page_count`, `project_id`, `duplicate_of`, `duplicate_reason`, `failure_reason` |
+| `document_events` | `document_id`, `step`, `attempt`, `message`, `duration_ms` |
 | `extractions` | `document_id`, `version`, `provider`, `model`, `prompt_version`, `fields jsonb`, `confidence jsonb`, `input_tokens`, `output_tokens`, `cost_micros` |
-| `receipts` | `document_id`, `vendor_id`, `issued_on`, `currency`, `total_minor`, `tax_minor`, `invoice_number`, `kind` (receipt, invoice, credit note) |
+| `receipts` | `document_id`, `vendor_id`, `issued_on`, `currency`, `total_minor`, `tax_minor`, `invoice_number`, `kind` (receipt, invoice, credit note), `version`. Totals of credit notes are negative. |
 | `receipt_lines` | `receipt_id`, `text`, `amount_minor`, `suggested_project_id` |
 | `accounts` | `name`, `currency`, `last4`, `holder_user_id` |
 | `statement_imports` | `account_id`, `file_sha256`, `mapping jsonb`, `row_count`, `new_count` |
@@ -74,6 +76,8 @@ Editable tables also have `version integer not null default 1`. Every edit adds 
 | `audit_events` | `actor_id`, `action`, `entity`, `entity_id`, `before jsonb`, `after jsonb` |
 | `idempotency_keys` | `user_id`, `key`, `endpoint`, `request_hash`, `status_code`, `response jsonb`, `expires_at` |
 
+A person's correction is saved as an extraction too, with `provider` and `model` set to `person`. So the newest extraction's `confidence` always describes the receipt as it stands, and the history shows who read what.
+
 A project with no `client_id` is internal. Project amounts are in the organization's `base_currency`. `color_slot` is 1 to 3: the first three active client projects get one, every other project has none and shows as gray. Archiving frees the color for the next project. A restored project gets a free color, or comes back gray if none is left.
 
 Constraints the database must enforce:
@@ -82,6 +86,8 @@ Constraints the database must enforce:
 - One current split set per charge (partial unique index).
 - `unique (account_id, fingerprint)` on charges. The fingerprint includes date, description, amount, and an occurrence number, so two identical real charges on one day both survive.
 - `unique (org_id, sha256)` on documents.
+- One receipt per document, one extraction per document and version, one event per document, step and attempt, and only the statuses listed above.
+- Documents, receipts, their lines and their vendors, projects and originals all belong to the same organization: foreign keys that carry `org_id`.
 - A split line appears in at most one issued client statement.
 - No insert or update on charges, splits or matches in a closed period.
 - `audit_events` accepts inserts only.
@@ -101,8 +107,8 @@ REST under `/v1`. The organization comes from an `X-Org-Id` header, checked agai
 | People | `GET /me`, `POST /organizations`. These two need no `X-Org-Id`. |
 | Clients | `GET, POST /clients`, `PATCH /clients/{id}` |
 | Invitations | `GET, POST /invitations`, `POST /invitations/{id}/revoke`; with a link and no `X-Org-Id`: `POST /invitations/preview`, `POST /invitations/accept` |
-| Documents | `POST /documents/upload-url`, `POST /documents`, `GET /documents`, `GET /documents/{id}`, `GET /documents/{id}/events`, `POST /documents/{id}/retry` |
-| Review | `PATCH /receipts/{id}`, `POST /receipts/{id}/approve`, `POST /documents/{id}/resolve-duplicate` |
+| Documents | `POST /documents/upload-url`, `POST /documents`, `GET /documents`, `GET /documents/{id}`, `GET /documents/{id}/events`, `GET /documents/{id}/file`, `POST /documents/{id}/retry`, `POST /documents/{id}/reject` |
+| Review | `PATCH /receipts/{id}`, `POST /documents/{id}/resolve-duplicate`, `POST /receipts/{id}/vendor/preview`, `POST /receipts/{id}/vendor`, `GET /vendors`, `GET /project-names`; from Phase 3 `POST /receipts/{id}/approve` |
 | Bank | `POST /statements/preview`, `POST /statements/import`, `GET /charges`, `GET /charges/{id}` |
 | Matches | `GET /charges/{id}/candidates`, `POST /matches`, `DELETE /matches/{id}` |
 | Splits | `PUT /charges/{id}/split`, `GET /charges/{id}/split-history`, `POST /splits/preview` |
@@ -116,8 +122,11 @@ REST under `/v1`. The organization comes from an `X-Org-Id` header, checked agai
 - Lists use cursor pagination.
 - Errors are `{code, message, field?}`. The message is safe to show.
 - Creating requests accept an `Idempotency-Key`. The key is saved in the same transaction as the change. A repeat with the same body returns the first response; the same key with a different body gets `409`. Keys last 24 hours. A saved response never holds an invitation token, so a repeated invitation request returns `token: null`.
+- `POST /documents` needs no key: the same `upload_id` always gives the same answer. The exact same file again gives `200` and `already_added`.
+- Correcting a vendor for every receipt needs the number of other receipts the person agreed to. If it has changed, the answer is `409` and nothing changes. Each receipt gets its own audit event.
 - A request's transaction commits before its response is sent, so a success always means it was saved.
 - Edits send the version they were based on. A stale version gets `409`, so two reviewers cannot overwrite each other.
+- Every trip to the database counts, because the Inbox polls. Who is asking is found and checked in one trip, and a connection used in the last 30 seconds is not tested first.
 - For live progress, poll document events every second while a document is processing. Move to server-sent events only if polling becomes a problem.
 
 ## Security
@@ -141,11 +150,13 @@ Supabase gives its browser roles access to new tables by default. The first migr
 
 Only owner and member are built so far, and only those two can be given in an invitation. From Phase 1, a member adding a receipt may see the names of active projects, but never budgets, fees or spend.
 
+A member sees only the receipts they added, and only the vendors on those. Everything else answers `404`, as if it did not exist. If they add a file that a colleague already added, they are told so without any detail. Their vendor corrections change only their own receipt and teach nothing.
+
 **Invitations.** The token sits after the `#` in the link and travels in request bodies, so it never reaches a server log. The owner copies a link and sends it. The token is random, shown once, and only its hash is stored. A link works once, expires after 7 days, and can be revoked. It is accepted only by a signed-in user whose token carries the invited email address, compared without case. Creating, accepting and revoking each write an audit event.
 
 That email check proves something only when Supabase's **Confirm email** is on. It is off in development, so anyone holding a link could sign up with the invited address. It must be on before real customers.
 
-**Files.** Accept PDF, JPEG, PNG and WebP up to 10 MB. Check the content, not the extension. Limit pages and pixel size before rendering. Serve only through signed URLs that expire in minutes.
+**Files.** Accept PDF, JPEG, PNG and WebP up to 10 MB. Check the content, not the extension. Limit pages and pixel size before rendering. Serve only through signed URLs that expire after five minutes. The bucket is private and has the same size and type limits. 60 files an hour per person, counted in the database. Card-like numbers are masked before any text or file name is saved.
 
 **Also required:** rate limits on upload, sign-in and questions; a monthly LLM spending limit per organization; CORS limited to known origins; security headers; CSV exports that neutralize cells starting with `=`, `+`, `-` or `@`; logs without receipt text, tokens or names.
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { SignedInOnly } from "@/components/entry/signed-in-only";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { OrganizationProvider } from "@/lib/organization";
 import { useMe } from "@/lib/queries";
 import { signOut } from "@/lib/sign-out";
 import { chosenOrganization } from "@/lib/stored";
+import { UploadsProvider } from "@/lib/uploads";
 import { Sidebar, SidebarFrame } from "./sidebar";
 
 const grid = "min-h-dvh grid-cols-[216px_minmax(0,1fr)] min-[761px]:grid";
@@ -29,13 +30,14 @@ const waiting = (
 
 /** Every screen inside the app: signed in, with an organization chosen. */
 export const AppShell = ({ children }: { children: ReactNode }) => (
-  <SignedInOnly next="/projects" waiting={waiting}>
+  <SignedInOnly next="/inbox" waiting={waiting}>
     <WithOrganization>{children}</WithOrganization>
   </SignedInOnly>
 );
 
 function WithOrganization({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const path = usePathname();
   const me = useMe();
   const chosen = chosenOrganization.useValue();
   const organizations = me.data?.organizations;
@@ -76,7 +78,9 @@ function WithOrganization({ children }: { children: ReactNode }) {
     <OrganizationProvider value={organization} key={organization.id}>
       <div className={grid}>
         <Sidebar me={me.data} />
-        <main className={main}>{children}</main>
+        <UploadsProvider>
+          <main className={path === "/inbox" ? "min-w-0" : main}>{children}</main>
+        </UploadsProvider>
       </div>
     </OrganizationProvider>
   );

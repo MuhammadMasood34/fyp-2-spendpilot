@@ -58,7 +58,7 @@ function Form({ create, onClose }: FormProps) {
         hint={
           role === "owner"
             ? "Sees every project and budget, and can invite others."
-            : "Joins the organization, but can't see projects or invite others."
+            : "Adds receipts and sees only their own. Can't see budgets or invite others."
         }
       >
         <option value="member">Member</option>

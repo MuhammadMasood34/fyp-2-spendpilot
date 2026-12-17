@@ -11,7 +11,9 @@ from app.auth import TokenVerifier
 from app.config import Settings, load_settings
 from app.db import check_database, make_engine, make_sessions
 from app.errors import ErrorBody, install_error_handlers
-from app.routers import clients, health, invitations, people, projects
+from app.jobs import ReadingQueue
+from app.routers import clients, documents, health, invitations, people, projects, receipts
+from app.storage import Storage
 
 VARIABLE = "DATABASE_URL"
 
@@ -28,6 +30,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         check_database(engine, VARIABLE)
         yield
+        app.state.storage.close()
         engine.dispose()
 
     app = FastAPI(
@@ -37,6 +40,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         generate_unique_id_function=_operation_id,
     )
     app.state.sessions = make_sessions(engine)
+    app.state.storage = Storage(
+        settings.supabase_url, settings.supabase_secret_key.get_secret_value()
+    )
+    app.state.reading = ReadingQueue()
     app.state.verifier = TokenVerifier(settings.token_issuer)
 
     install_error_handlers(app)
@@ -64,10 +71,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     v1 = APIRouter(
         prefix="/v1",
         responses={
-            status: {"model": ErrorBody} for status in (401, 403, 404, 409, 410, 422, 500, 503)
+            status: {"model": ErrorBody} for status in (401, 403, 404, 409, 410, 422, 429, 500, 503)
         },
     )
-    for router in (people.router, clients.router, projects.router, invitations.router):
-        v1.include_router(router)
+    for part in (people, clients, projects, invitations, documents, receipts):
+        v1.include_router(part.router)
     app.include_router(v1)
     return app

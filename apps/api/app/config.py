@@ -3,10 +3,14 @@
 Error messages name the variable and never include its value.
 """
 
+from decimal import Decimal
 from pathlib import Path
+from typing import Literal
 
-from pydantic import Field, SecretStr, ValidationError
+from pydantic import Field, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.reading.prices import PRICES
 
 ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 
@@ -30,6 +34,7 @@ class Settings(_FromEnv):
 
     database_url: SecretStr = Field(alias="DATABASE_URL")
     supabase_url: str = Field(alias="NEXT_PUBLIC_SUPABASE_URL")
+    supabase_secret_key: SecretStr = Field(alias="SUPABASE_SECRET_KEY")
     cors_origins: str = Field(default="http://localhost:3000", alias="CORS_ORIGINS")
 
     @property
@@ -39,6 +44,35 @@ class Settings(_FromEnv):
     @property
     def token_issuer(self) -> str:
         return f"{self.supabase_url.rstrip('/')}/auth/v1"
+
+
+class ReaderSettings(_FromEnv):
+    """What reading a document needs. Only the worker and make eval load these."""
+
+    llm_provider: Literal["openai"] = Field(alias="LLM_PROVIDER")
+    openai_api_key: SecretStr = Field(alias="OPENAI_API_KEY")
+    reader_model: str = Field(alias="LLM_READER_MODEL")
+    strong_model: str = Field(alias="LLM_STRONG_MODEL")
+    monthly_limit_usd: Decimal = Field(alias="LLM_MONTHLY_LIMIT_USD", ge=0)
+    # A file that counts every call made from this computer, and where to stop. The Makefile sets
+    # both for development.
+    ledger_file: Path | None = Field(default=None, alias="LLM_LEDGER_FILE")
+    ledger_limit_usd: Decimal = Field(default=Decimal(0), alias="LLM_LEDGER_LIMIT_USD", ge=0)
+
+    @field_validator("reader_model", "strong_model")
+    @classmethod
+    def _has_a_price(cls, name: str) -> str:
+        if name not in PRICES:
+            raise ValueError("Add this model's price to app/reading/prices.py first.")
+        return name
+
+    @property
+    def monthly_limit_micros(self) -> int:
+        return int(self.monthly_limit_usd * 1_000_000)
+
+    @property
+    def ledger_limit_micros(self) -> int:
+        return int(self.ledger_limit_usd * 1_000_000)
 
 
 class MigrationSettings(_FromEnv):
@@ -58,6 +92,10 @@ def load[T: _FromEnv](kind: type[T]) -> T:
 
 def load_settings() -> Settings:
     return load(Settings)
+
+
+def load_reader_settings() -> ReaderSettings:
+    return load(ReaderSettings)
 
 
 def load_migration_settings() -> MigrationSettings:

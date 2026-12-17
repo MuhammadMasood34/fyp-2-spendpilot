@@ -9,11 +9,9 @@ from fastapi import Depends, Header, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
-from app.db import act_as
 from app.domain.money import Currency
 from app.errors import ApiError
-from app.models import User
-from app.repositories.people import OrganizationRepository, UserRepository
+from app.repositories.people import Person, Seat, UserRepository, identify
 from app.schemas import Role
 
 _bearer = HTTPBearer(auto_error=False, description="A Supabase access token")
@@ -34,7 +32,7 @@ class Caller:
     """A signed-in person, before any organization is chosen."""
 
     session: Session
-    user: User
+    user: Person
 
 
 @dataclass(frozen=True)
@@ -42,45 +40,62 @@ class OrgCaller:
     """A signed-in person acting inside an organization they belong to."""
 
     session: Session
-    user: User
+    user: Person
     org_id: UUID
     role: Role
     currency: Currency
+    timezone: str
+
+    @property
+    def sees_only(self) -> UUID | None:
+        """Whose receipts this person may see: everyone's for an owner, otherwise their own."""
+        return None if self.role is Role.OWNER else self.user.id
 
 
-def _caller(
-    request: Request,
-    session: SessionDep,
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
-) -> Caller:
+Credentials = Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]
+
+
+def _identify(
+    request: Request, session: Session, credentials: Credentials, org_id: UUID | None = None
+) -> tuple[Person, Seat | None]:
     if credentials is None:
         raise ApiError(401, "not_signed_in", "Sign in to continue.")
     identity = request.app.state.verifier.verify(credentials.credentials)
-    act_as(session, auth_id=identity.auth_id)
-    user = UserRepository(session).remember(identity.auth_id, identity.email, identity.name)
-    act_as(session, user_id=user.id)
-    return Caller(session=session, user=user)
+    found = identify(session, identity.auth_id, org_id)
+    if found is None or found[0].email != identity.email:
+        # Their first visit, or they changed their address. Both are rare.
+        UserRepository(session).remember(identity.auth_id, identity.email, identity.name)
+        found = identify(session, identity.auth_id, org_id)
+    if found is None:
+        raise ApiError(401, "not_signed_in", "Your session has ended. Sign in again.")
+    return found
+
+
+def _caller(request: Request, session: SessionDep, credentials: Credentials) -> Caller:
+    person, _ = _identify(request, session, credentials)
+    return Caller(session=session, user=person)
 
 
 CallerDep = Annotated[Caller, Depends(_caller)]
 
 
 def _org_caller(
-    caller: CallerDep,
+    request: Request,
+    session: SessionDep,
+    credentials: Credentials,
     x_org_id: Annotated[UUID, Header(alias="X-Org-Id", description="The organization to act in")],
 ) -> OrgCaller:
-    found = OrganizationRepository(caller.session).membership(x_org_id, caller.user.id)
-    if found is None:
+    person, seat = _identify(request, session, credentials, x_org_id)
+    if seat is None:
         # The same answer whether or not the organization exists.
         raise ApiError(403, "not_a_member", "You don't belong to that organization.")
-    organization, role = found
-    act_as(caller.session, org_id=organization.id)
     return OrgCaller(
-        session=caller.session,
-        user=caller.user,
-        org_id=organization.id,
-        role=Role(role),
-        currency=Currency(organization.base_currency),
+        session=session,
+        user=person,
+        org_id=seat.org_id,
+        role=Role(seat.role),
+        currency=Currency(seat.base_currency),
+        timezone=seat.timezone,
     )
 
 

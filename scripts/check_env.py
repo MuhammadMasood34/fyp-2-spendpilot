@@ -3,7 +3,7 @@
 Usage: python3 scripts/check_env.py
 
 Works with the Python that ships with macOS, so it runs before anything is installed.
-Exits with 1 when a variable needed for Phase 0 is missing.
+Exits with 1 when a needed variable is missing.
 """
 
 import sys
@@ -65,12 +65,13 @@ def main(argv):
         for name in names:
             print("  {:<8} {}".format("set" if name in found else "MISSING", name))
 
-    missing = [name for name in NEEDED["Phase 0"] if name not in found]
+    needed = [name for names in NEEDED.values() for name in names]
+    missing = [name for name in needed if name not in found]
     print()
     if missing:
-        print("{} of {} Phase 0 variables missing.".format(len(missing), len(NEEDED["Phase 0"])))
+        print("{} of {} variables missing.".format(len(missing), len(needed)))
         return 1
-    print("Every Phase 0 variable is set. This does not check that the values are correct.")
+    print("Every variable is set. This does not check that the values are correct. Run make doctor.")
     return 0
 
 

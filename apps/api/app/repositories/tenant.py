@@ -15,9 +15,33 @@ from sqlalchemy import ColumnElement, Select, func, select, text, tuple_
 from sqlalchemy.orm import Session
 
 from app.errors import ApiError
-from app.models import AuditEvent, Client, IdempotencyKey, Invitation, Project
+from app.models import (
+    AuditEvent,
+    Client,
+    Document,
+    DocumentEvent,
+    Extraction,
+    IdempotencyKey,
+    Invitation,
+    Project,
+    Receipt,
+    ReceiptLine,
+    Vendor,
+)
 
-type TenantModel = Client | Project | Invitation | AuditEvent | IdempotencyKey
+type TenantModel = (
+    Client
+    | Project
+    | Invitation
+    | AuditEvent
+    | IdempotencyKey
+    | Vendor
+    | Document
+    | DocumentEvent
+    | Extraction
+    | Receipt
+    | ReceiptLine
+)
 
 
 def encode_cursor(row: TenantModel) -> str:

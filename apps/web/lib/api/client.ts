@@ -11,6 +11,15 @@ export type Client = Schemas["ClientOut"];
 export type Invitation = Schemas["InvitationOut"];
 export type InvitationCreated = Schemas["InvitationCreated"];
 export type Role = Schemas["Role"];
+export type InboxRow = Schemas["DocumentRow"];
+export type InboxDocument = Schemas["DocumentOut"];
+export type DocumentStatus = Schemas["DocumentStatus"];
+export type Receipt = Schemas["ReceiptOut"];
+export type ReceiptEdit = Schemas["ReceiptEdit"];
+export type CheckedField = Schemas["FieldOut"];
+export type FieldName = keyof Schemas["FieldsOut"];
+export type Doubt = Schemas["Doubt"];
+export type TraceEvent = Schemas["EventOut"];
 
 export const api = createClient<paths>({ baseUrl: process.env.NEXT_PUBLIC_API_URL });
 

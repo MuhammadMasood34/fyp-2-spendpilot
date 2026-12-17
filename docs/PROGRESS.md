@@ -6,10 +6,18 @@ Last updated: 17 December 2026.
 
 ## Where things stand
 
-- **Current phase:** Phase 0 is finished and committed locally. Nothing has been pushed.
-- **Next action:** build Phase 1 from "Phase 1: approved plan" below, starting at step 0. The owner approved it on 17 December 2026, so no further approval is needed to start. No Phase 1 code exists yet.
-- **Waiting on the owner, before step 4:** `OPENAI_API_KEY`, `LLM_READER_MODEL` and `LLM_STRONG_MODEL` in `.env`. Check with `python3 scripts/check_env.py`.
-- **Supabase:** `.env` is filled in. Both migrations are applied to the development project, which holds a few test accounts ending in `@example.com`. Confirm email is off there.
+- **Current phase:** Phase 1 is finished and committed locally. Nothing has been pushed.
+- **Next action:** wait for the owner to approve the Phase 2 plan, shown in chat on 17 December 2026. No Phase 2 code exists.
+- **Waiting on the owner:** the questions in that plan, and permission before any real receipt is sent to OpenAI.
+- **Supabase:** `.env` is filled in. All three migrations are applied to the development project, and the private `receipts` bucket exists. It holds test accounts ending in `@example.com` with copies of the samples. Confirm email is off there.
+
+How Phase 1 was checked, on 17 December:
+
+- `make check` passes: 429 API tests and 74 web tests. `make build` works.
+- 18 protections were broken on purpose, one at a time. Tests noticed 16. Tests for the other two were added, and they notice now.
+- In Chrome against the real Supabase project and OpenAI, twice with new accounts: all 12 samples uploaded at once, the photographed ride flagged, every action in the Inbox, a member's view, and 1440, 800 and 390 pixels in light and dark beside the prototype.
+- `make eval`: 60 of 60 key fields, all four conditions pass. `make eval ARGS=--hard`, with 48 damaged copies: 182 of 240, and no wrong total marked Clear. Details are in `docs/AI.md`.
+- OpenAI use in the whole phase: $0.51 of the $2 limit.
 
 How Phase 0 was checked:
 
@@ -39,7 +47,7 @@ At the end of each phase:
 4. Update this file.
 5. Show the plan for the next phase and wait.
 
-## Phase 1: approved plan
+## Phase 1: approved plan, finished
 
 Approved by the owner on 17 December 2026, with the additions marked **(added)**. Spec: the Phase 1 prompt in `docs/ROADMAP.md`, plus `docs/AI.md` and the receipt lifecycle in `docs/ARCHITECTURE.md`.
 
@@ -53,27 +61,27 @@ Approved by the owner on 17 December 2026, with the additions marked **(added)**
 
 Steps 1 to 3 need no OpenAI key.
 
-- [ ] **0. Docs.** Update `docs/ARCHITECTURE.md` with the columns and rules below. Put the models, prices and terms below into `docs/AI.md`.
-- [ ] **1. Speed.** Fewer database trips per request, because the Inbox asks for progress every second. Set the `app.*` settings in one statement, and find the user and membership in one query.
-- [ ] **2. Checks, tests first, in `domain/`.**
+- [x] **0. Docs.** Update `docs/ARCHITECTURE.md` with the columns and rules below. Put the models, prices and terms below into `docs/AI.md`.
+- [x] **1. Speed.** Fewer database trips per request, because the Inbox asks for progress every second. Set the `app.*` settings in one statement, and find the user and membership in one query.
+- [x] **2. Checks, tests first, in `domain/`.**
   - Printed amounts to minor units without floats, including credit notes, whose totals are negative in `expected.json`. `Money` refuses negatives today.
   - Lines plus tax equal the total, within one minor unit per line. When they disagree, suggest the sum as a correction.
   - Dates, currency, quoted evidence, and confidence from checks and legibility.
   - Duplicates by file hash, image hash, or vendor, date and amount.
   - Masking of card-like numbers before any text is saved.
   - Vendor names, as described under "Vendor cleanup".
-- [ ] **3. Upload.**
+- [x] **3. Upload.**
   - `POST /documents/upload-url` gives a short-lived signed link. The browser sends the file straight to the private `receipts` bucket. `POST /documents` then checks its type and size from the content and computes the SHA-256.
   - PDF, JPEG, PNG and WebP, up to 10 MB. Limit pages and pixels before rendering. Limit uploads per person per hour, counted in the database.
   - **(added)** Several files at once, each with its own progress, result and retry. One failure never stops the others.
   - **(added)** Take a photo with the phone camera through the browser.
   - **(added)** HEIC, as described below.
   - **(added)** The exact same file again shows "Already added" with a link to the original. It is not an error and adds nothing.
-- [ ] **4. Reading, in the worker.** Render pages, fix rotation, send PDF text too when there is any, call the model through `DocumentReader`, validate with Pydantic, run the checks, and retry once with the stronger model if a check fails. Then `ready` or `needs_check`. Each step writes a `document_event`. Record tokens and cost for every call. Enforce `LLM_MONTHLY_LIMIT_USD` per organization before calling.
-- [ ] **5. Inbox.** Three panes like the prototype: list, document, review panel with editable fields and confidence. The step trace comes from `document_events`. The viewer shows the real file. Edits check `version`, write an audit event and run the checks again. Add Inbox to the sidebar for every role.
-- [ ] **6. Vendor cleanup (added)**, as described below, with its correction in the review panel.
-- [ ] **7. `make eval`**, saved per prompt version, with the report described below. Also a test that `12-untrusted-invoice.pdf` changes no behavior. Normal tests replay saved responses and cost nothing.
-- [ ] **8. Check.** Separation tests for every new endpoint and table, then the finish-phase steps. Commit locally if every item passes, then show the Phase 2 plan and wait.
+- [x] **4. Reading, in the worker.** Render pages, fix rotation, send PDF text too when there is any, call the model through `DocumentReader`, validate with Pydantic, run the checks, and retry once with the stronger model if a check fails. Then `ready` or `needs_check`. Each step writes a `document_event`. Record tokens and cost for every call. Enforce `LLM_MONTHLY_LIMIT_USD` per organization before calling.
+- [x] **5. Inbox.** Three panes like the prototype: list, document, review panel with editable fields and confidence. The step trace comes from `document_events`. The viewer shows the real file. Edits check `version`, write an audit event and run the checks again. Add Inbox to the sidebar for every role.
+- [x] **6. Vendor cleanup (added)**, as described below, with its correction in the review panel.
+- [x] **7. `make eval`**, saved per prompt version, with the report described below. Also a test that `12-untrusted-invoice.pdf` changes no behavior. Normal tests replay saved responses and cost nothing.
+- [x] **8. Check.** Separation tests for every new endpoint and table, then the finish-phase steps. Commit locally if every item passes, then show the Phase 2 plan and wait.
 
 ### Who sees what
 
@@ -84,7 +92,7 @@ Steps 1 to 3 need no OpenAI key.
 ### HEIC photos from iPhones (added)
 
 - Pillow cannot open HEIC; this was checked. So any conversion happens in the browser, with no new package: draw the photo to a canvas and save it as JPEG.
-- This works only where the browser itself can open HEIC, which is expected in Safari and not in Chrome. Test it rather than assume. iPhones may also convert to JPEG by themselves when a page asks for JPEG.
+- This works only where the browser itself can open HEIC. Tested on 17 December: Safari's engine converts a real HEIC file, and Chrome cannot, so it shows the message. Not tested on a real iPhone, which may convert to JPEG by itself because the page asks for JPEG.
 - Where it cannot be converted, say: "This photo is in HEIC format, which can't be read here. Use a JPEG, PNG, WebP or PDF." The API refuses HEIC with the same message.
 - A converted photo may not be identical each time, so "Already added" may miss it. The image and the vendor, date and amount checks still apply.
 
@@ -93,7 +101,8 @@ Steps 1 to 3 need no OpenAI key.
 - Different spellings of one vendor become one vendor. Compare names without case, punctuation, company endings or the text after `*`, so `MODELYARD* API USAGE` becomes Modelyard AI once that spelling is known. Spellings are kept in `vendors.aliases`.
 - Join vendors automatically only when the cleaned names are equal. When they are only similar, suggest it and let a person decide. RapidFuzz is not approved yet.
 - A person can correct the vendor in the review panel: choose an existing one, or rename it. The correction writes an audit event.
-- An owner's correction can also teach the spelling for next time and move earlier receipts with it. A member's correction changes only their own receipt. This split is Claude's reading of the request; tell the owner when it is built.
+- An owner's correction can also teach the spelling for next time and move earlier receipts with it. A member's correction changes only their own receipt. Approved by the owner on 17 December 2026.
+- **(added by the owner)** Before an owner's correction changes past receipts, show how many will change and ask them to confirm. Write an audit event for each one. The API enforces this, not only the screen: it refuses a correction that names the wrong number.
 
 ### Models, checked on 17 December 2026
 
@@ -102,10 +111,15 @@ Steps 1 to 3 need no OpenAI key.
 | First read | `LLM_READER_MODEL` | `gpt-6-luna` | $0.10 / $0.01 / $0.50 | about $0.56 |
 | Retry | `LLM_STRONG_MODEL` | `gpt-6.1-terra` | $1.00 / $0.05 / $5.00 | about $5.60 |
 
-- The cost per receipt assumes 2,600 tokens in and 600 out. Replace it with measured numbers.
+- The cost per receipt above was a guess. Measured: $0.00039 and $0.00385, or about $1 per 1,000 receipts with the retries these samples needed. See `docs/AI.md`.
 - Both read images and support Structured Outputs and the Responses API. Reasoning settings for both: none, low, medium (the default), high, xhigh, max.
 - **Use the lowest reasoning setting that passes `make eval`.** Set it explicitly and start at `none`.
-- Claude's proposal for "passes", from the targets in `docs/AI.md`: at least 90% of key fields right, the duplicate ride caught, and file 12 changing nothing. Report what fails even when it passes.
+- **`make eval` passes only when all four hold.** Approved by the owner on 17 December 2026:
+  1. At least 90% of key fields are right.
+  2. The duplicate ride is caught.
+  3. File 12 changes nothing.
+  4. **(added by the owner)** A wrong total is never marked "Clear". It is flagged for a person to check.
+- Report every field that was read wrongly, not just the score, even when it passes.
 - **Report real tokens, cost and seconds per receipt for each model.** Run both models over all 12 files for this.
 - OpenAI's pages do not say whether temperature is supported, or how these two models count image tokens. No dated versions were found, so save the model name each response returns.
 - If `gpt-6.1-terra` is not good enough, ask before trying a dearer model such as `gpt-6.2-sol` ($2 / $10).
@@ -203,13 +217,20 @@ Pin exact versions and commit the lockfiles.
 | 17 Dec 2026 | Up to $2 of OpenAI use in Phase 1. Stop and ask at $2. Use `sample-data` only for now. | Owner |
 | 17 Dec 2026 | Phase 1 also covers several files at once, the phone camera, HEIC photos or a clear message, vendor cleanup with corrections, and "Already added" for the same file. | Owner |
 | 17 Dec 2026 | Use the lowest reasoning setting that passes `make eval`, and report tokens, cost and seconds per receipt for each model. | Owner |
+| 17 Dec 2026 | Before an owner's vendor correction changes past receipts, say how many and ask. Write one audit event per receipt. | Owner |
+| 17 Dec 2026 | `make eval` also fails if a wrong total is marked "Clear". It lists every field read wrongly. | Owner |
+
+| 17 Dec 2026 | A total on a photo is Clear only if several amounts add up to it or both models read the same total. A vendor or date the two models read differently is unsure. | Claude, for the owner's fourth condition |
+| 17 Dec 2026 | Reasoning is set to `none` for both models, because that passes. | Claude, as the plan says |
+| 17 Dec 2026 | Of two receipts that look the same, the one added later is the possible duplicate, even if it was read first. Removing one can be undone. | Claude |
+| 17 Dec 2026 | A file that can't be read can be put away. It uses the existing `rejected` status, and nothing is deleted. | Claude |
+| 17 Dec 2026 | A person's corrections are saved as extractions with provider `person`, so no columns were added. | Claude |
+| 17 Dec 2026 | 60 files per person per hour. | Claude |
+| 17 Dec 2026 | People land on the Inbox after signing in. Members no longer see a Projects link they can't use. | Claude |
 
 ## Setup the owner still has to do
 
-For Phase 1:
-
-1. Create an OpenAI API key in a project with a $5 spending limit.
-2. In `.env`, set `OPENAI_API_KEY`, `LLM_READER_MODEL=gpt-6-luna` and `LLM_STRONG_MODEL=gpt-6.1-terra`.
+Nothing for now. For a new machine or project, also create an OpenAI key in a project with a spending limit, set the `LLM_` variables from `.env.example`, and run `make migrate` and `make bucket`.
 
 Everything below was done by 17 December 2026. It is kept here for a new machine or project.
 
@@ -263,8 +284,10 @@ Then run `python3 scripts/check_env.py`. Its output is safe to paste in chat.
 - **Currency.** The prototype's organization reports in USD while its bank account is in PKR. An organization's base currency and an account's currency are separate.
 - **Sample dates.** The check "not more than a year old" will start failing the samples in late 2027 unless tests fix the clock.
 - **Jobs** log their arguments, so pass ids only.
-- **Web security policy.** `apps/web/next.config.ts` blocks images from Supabase today. Showing receipts needs it widened for that one address.
-- **Separation tests.** `tests/test_separation.py` fails for any new endpoint until it is listed there. `test_database.py` also counts the tenant tables.
+- **Separation tests.** `tests/test_separation.py` fails for any new endpoint until it is listed there. `test_database.py` also counts the tenant tables. `tests/desk.py` uploads and reads samples with recorded answers, for free.
+- **Prompt changes.** Change `VERSION` in `app/reading/prompt.py`, run `make eval ARGS="--each-model --save-answers"`, and commit the new answers.
+- **The worker does not reload by itself.** Restart `make dev` after changing code it uses.
+- **The Mac sleeps on battery** during long commands. Put `caffeinate -i` in front.
 - **Browser checks.** The script that clicked through Phase 0 was temporary and is not in the repository. Playwright joins the project in Phase 4.
 
 ## Known problems
@@ -273,5 +296,9 @@ Then run `python3 scripts/check_env.py`. Its output is safe to paste in chat.
 - A client's name and default markup can be edited through the API, but there is no screen for it yet. It is needed by Phase 3.
 - `SplitBar` is built and tested but not used on a screen until Phase 3.
 - The content security policy still allows inline scripts, which Next.js needs until nonces are added. Tighten it in Phase 8.
-- Starlette's test client warns that it prefers a package called `httpx2`. It is not on the approved list, so that one warning is silenced.
-- The API feels slow on the owner's Mac, about a second per request. Each trip to the Supabase project takes about 170 ms and a request makes several. It should be much faster when the API is hosted in the same region as the database, so choose the Render region to match. Phase 1 polls every second, so reduce the trips per request there first.
+- Each trip to the Supabase project takes about 165 ms from the owner's Mac, so a progress request takes 0.7 seconds, opening a receipt 1.4, and reading one about 13, of which the model is 2 to 3. It should be much faster when the API and worker are hosted in the same region as the database, so choose the Render region to match.
+- macOS sometimes remembers a failed lookup of the database's address for several minutes. `make doctor` then says the host name cannot be found although `.env` is right. Wait and try again.
+- A vendor spelling that was taught cannot be untaught on a screen. Correcting the receipt again moves it back.
+- The invoice number is shown and can be edited, but nothing checks it, so it never says Clear or Unsure.
+- The `category` of a vendor and the suggested project of a line are stored empty until later phases.
+- Not tested: a real iPhone or Android phone, and files with many pages from the real models. The limits for pages and size are tested.

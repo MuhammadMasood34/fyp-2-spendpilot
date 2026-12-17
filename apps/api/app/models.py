@@ -1,6 +1,6 @@
 """Tables as Python classes. The migrations are the source of truth; a test compares the two."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
@@ -17,7 +17,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -101,6 +101,7 @@ class Project(Tenant, Base):
         ForeignKeyConstraint(
             ["org_id", "client_id"], ["clients.org_id", "clients.id"], name="fk_projects_client"
         ),
+        UniqueConstraint("org_id", "id", name="uq_projects_org_id_id"),
         Index("ix_projects_org_id_created_at", "org_id", "created_at", "id"),
         Index(
             "uq_projects_org_id_color_slot",
@@ -119,6 +120,145 @@ class Project(Tenant, Base):
     color_slot: Mapped[int | None]
     archived_at: Mapped[datetime | None]
     version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+
+
+class Vendor(Tenant, Base):
+    __tablename__ = "vendors"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_vendors_org_id_id"),
+        Index("ix_vendors_org_id_created_at", "org_id", "created_at", "id"),
+    )
+
+    name: Mapped[str]
+    category: Mapped[str | None]
+    aliases: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+
+
+class Document(Tenant, Base):
+    __tablename__ = "documents"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_documents_org_id_id"),
+        UniqueConstraint("org_id", "sha256", name="uq_documents_org_id_sha256"),
+        ForeignKeyConstraint(
+            ["org_id", "project_id"],
+            ["projects.org_id", "projects.id"],
+            name="fk_documents_project",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "duplicate_of"],
+            ["documents.org_id", "documents.id"],
+            name="fk_documents_duplicate_of",
+        ),
+        Index("ix_documents_org_id_created_at", "org_id", "created_at", "id"),
+        Index("ix_documents_org_id_uploaded_by", "org_id", "uploaded_by", "created_at"),
+    )
+
+    storage_path: Mapped[str]
+    sha256: Mapped[str]
+    image_hash: Mapped[str | None]
+    source: Mapped[str]
+    uploaded_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    status: Mapped[str] = mapped_column(server_default=text("'uploaded'"))
+    file_name: Mapped[str]
+    content_type: Mapped[str]
+    size_bytes: Mapped[int]
+    page_count: Mapped[int]
+    project_id: Mapped[UUID | None]
+    duplicate_of: Mapped[UUID | None]
+    duplicate_reason: Mapped[str | None]
+    failure_reason: Mapped[str | None]
+
+
+def _document_link(table: str) -> ForeignKeyConstraint:
+    return ForeignKeyConstraint(
+        ["org_id", "document_id"], ["documents.org_id", "documents.id"], name=f"fk_{table}_document"
+    )
+
+
+class DocumentEvent(Tenant, Base):
+    __tablename__ = "document_events"
+    __table_args__ = (
+        _document_link("document_events"),
+        UniqueConstraint(
+            "document_id", "step", "attempt", name="uq_document_events_document_id_step_attempt"
+        ),
+    )
+
+    document_id: Mapped[UUID]
+    step: Mapped[str]
+    attempt: Mapped[int]
+    message: Mapped[str]
+    duration_ms: Mapped[int]
+
+
+class Extraction(Tenant, Base):
+    """One reading of a document, by a model or a person. It never changes once written."""
+
+    __tablename__ = "extractions"
+    __table_args__ = (
+        _document_link("extractions"),
+        UniqueConstraint("document_id", "version", name="uq_extractions_document_id_version"),
+        Index("ix_extractions_org_id_created_at", "org_id", "created_at"),
+    )
+
+    document_id: Mapped[UUID]
+    version: Mapped[int]
+    provider: Mapped[str]
+    model: Mapped[str]
+    prompt_version: Mapped[str]
+    fields: Mapped[dict[str, Any]]
+    confidence: Mapped[dict[str, Any]]
+    input_tokens: Mapped[int]
+    output_tokens: Mapped[int]
+    cost_micros: Mapped[int] = mapped_column(BigInteger)
+
+
+class Receipt(Tenant, Base):
+    __tablename__ = "receipts"
+    __table_args__ = (
+        UniqueConstraint("document_id", name="uq_receipts_document_id"),
+        UniqueConstraint("org_id", "id", name="uq_receipts_org_id_id"),
+        _document_link("receipts"),
+        ForeignKeyConstraint(
+            ["org_id", "vendor_id"], ["vendors.org_id", "vendors.id"], name="fk_receipts_vendor"
+        ),
+        Index("ix_receipts_org_id_vendor_id", "org_id", "vendor_id"),
+    )
+
+    document_id: Mapped[UUID]
+    vendor_id: Mapped[UUID | None]
+    issued_on: Mapped[date | None]
+    currency: Mapped[str] = mapped_column(CHAR(3))
+    total_minor: Mapped[int | None] = mapped_column(BigInteger)
+    tax_minor: Mapped[int] = mapped_column(BigInteger)
+    invoice_number: Mapped[str | None]
+    kind: Mapped[str]
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+
+
+class ReceiptLine(Tenant, Base):
+    """created_at also keeps the lines in the order they are printed."""
+
+    __tablename__ = "receipt_lines"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["org_id", "receipt_id"],
+            ["receipts.org_id", "receipts.id"],
+            name="fk_receipt_lines_receipt",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "suggested_project_id"],
+            ["projects.org_id", "projects.id"],
+            name="fk_receipt_lines_suggested_project",
+        ),
+        Index("ix_receipt_lines_receipt_id", "receipt_id", "created_at"),
+    )
+
+    receipt_id: Mapped[UUID]
+    text: Mapped[str]
+    amount_minor: Mapped[int | None] = mapped_column(BigInteger)
+    suggested_project_id: Mapped[UUID | None]
 
 
 class AuditEvent(Tenant, Base):

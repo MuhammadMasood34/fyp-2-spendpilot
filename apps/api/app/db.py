@@ -1,15 +1,21 @@
 """Connections, and the settings that tell row-level security who is asking."""
 
-from typing import Any
+import time
 from uuid import UUID
 
-from sqlalchemy import URL, Engine, create_engine, make_url, text
-from sqlalchemy.exc import ArgumentError, DBAPIError
+from sqlalchemy import URL, Engine, create_engine, event, make_url, text
+from sqlalchemy.engine.interfaces import DBAPIConnection
+from sqlalchemy.exc import ArgumentError, DBAPIError, DisconnectionError
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import ConnectionPoolEntry
 
 from app.config import SetupError
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+# A connection used this recently is trusted. Asking "are you there?" costs a trip to the database,
+# and the Inbox asks for progress every second.
+TRUSTED_SECONDS = 30
 
 
 def parse_url(raw: str, variable: str) -> URL:
@@ -43,14 +49,31 @@ def parse_url(raw: str, variable: str) -> URL:
 
 
 def make_engine(raw: str, *, variable: str, pool_size: int = 5) -> Engine:
-    return create_engine(
+    engine = create_engine(
         parse_url(raw, variable),
         pool_size=pool_size,
         max_overflow=0,
-        pool_pre_ping=True,
         connect_args={"connect_timeout": 10},
         hide_parameters=True,
     )
+
+    @event.listens_for(engine, "checkin")
+    def remember_when(_: object, record: ConnectionPoolEntry) -> None:
+        record.info["used_at"] = time.monotonic()
+
+    @event.listens_for(engine, "checkout")
+    def check_if_idle(connection: DBAPIConnection, record: ConnectionPoolEntry, _: object) -> None:
+        """Like pool_pre_ping, but only for a connection that has been idle for a while."""
+        used_at = record.info.get("used_at")
+        if used_at is None or time.monotonic() - used_at < TRUSTED_SECONDS:
+            return
+        try:
+            connection.cursor().execute("select 1")
+            connection.rollback()
+        except Exception:
+            raise DisconnectionError from None
+
+    return engine
 
 
 def make_sessions(engine: Engine) -> sessionmaker[Session]:
@@ -129,14 +152,16 @@ def act_as(
     invitation_hash: str | None = None,
 ) -> None:
     """Tell row-level security who is asking, until this transaction ends."""
-    values: dict[str, Any] = {
-        "app.auth_id": auth_id,
-        "app.user_id": user_id,
-        "app.org_id": org_id,
-        "app.invitation_hash": invitation_hash,
+    given = {
+        name: str(value)
+        for name, value in {
+            "auth_id": auth_id,
+            "user_id": user_id,
+            "org_id": org_id,
+            "invitation_hash": invitation_hash,
+        }.items()
+        if value is not None
     }
-    for name, value in values.items():
-        if value is not None:
-            session.execute(
-                text("select set_config(:name, :value, true)"), {"name": name, "value": str(value)}
-            )
+    if given:
+        settings = ", ".join(f"set_config('app.{name}', :{name}, true)" for name in given)
+        session.execute(text(f"select {settings}"), given)

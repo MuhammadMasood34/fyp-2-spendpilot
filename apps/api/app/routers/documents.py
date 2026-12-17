@@ -1,0 +1,364 @@
+"""Adding receipts, following them while they are read, and settling possible duplicates.
+
+A member sees only what they added. For them, everything else looks like it does not exist.
+"""
+
+import hashlib
+from typing import Annotated, Any
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Query, Request, Response
+
+from app import audit
+from app.context import OrgCaller, OrgCallerDep
+from app.domain.cards import mask_card_numbers
+from app.domain.checks import FIELDS
+from app.domain.duplicates import DuplicateReason
+from app.domain.money import Currency, SignedMoney
+from app.errors import ApiError, not_found
+from app.models import Document, DocumentEvent
+from app.reading.job import page_path
+from app.reading.prepare import MAX_BYTES, PDF, UnusableFile, inspect
+from app.receipts import ReceiptBook
+from app.repositories.receipts import (
+    OPEN,
+    DocumentRepository,
+    EventRepository,
+    InboxRow,
+    ProjectNameRepository,
+)
+from app.repositories.tenant import lock
+from app.review import receipt_out
+from app.schemas import (
+    DocumentAdded,
+    DocumentIn,
+    DocumentOut,
+    DocumentPage,
+    DocumentRow,
+    DocumentStatus,
+    DuplicateOut,
+    EventOut,
+    FileOut,
+    Progress,
+    ResolveDuplicate,
+    UploadIn,
+    UploadLink,
+)
+from app.storage import FileMissing, Storage, StorageError
+
+router = APIRouter(prefix="/documents", tags=["documents"])
+
+UPLOADS_PER_HOUR = 60
+
+
+def _storage(request: Request) -> Storage:
+    storage: Storage = request.app.state.storage
+    return storage
+
+
+def _unavailable() -> ApiError:
+    return ApiError(503, "storage_unavailable", "File storage didn't answer. Try again.")
+
+
+def _upload_path(caller: OrgCaller, upload_id: UUID) -> str:
+    """Made from who is asking, so nobody can name a file that someone else uploaded."""
+    return f"{caller.org_id}/{caller.user.id}/{upload_id}"
+
+
+def _documents(caller: OrgCaller) -> DocumentRepository:
+    return DocumentRepository(caller.session, caller.org_id, caller.sees_only)
+
+
+def _check_hourly_limit(caller: OrgCaller) -> None:
+    if _documents(caller).added_in_last_hour(caller.user.id) >= UPLOADS_PER_HOUR:
+        raise ApiError(
+            429,
+            "too_many_uploads",
+            f"You can add {UPLOADS_PER_HOUR} receipts an hour. Try again a little later.",
+        )
+
+
+def _unsure(checks: dict[str, Any] | None) -> list[Any]:
+    """Fields with a doubt that no person has settled."""
+    return [
+        name
+        for name in FIELDS
+        if checks and checks[name]["doubts"] and not checks[name]["by_person"]
+    ]
+
+
+def _suspected(document: Document) -> bool:
+    return document.status in OPEN and ReceiptBook.suspected_duplicate(document)
+
+
+def _row(found: InboxRow) -> dict[str, Any]:
+    document = found.document
+    total = (
+        SignedMoney(amount_minor=found.total_minor, currency=Currency(found.currency))
+        if found.currency is not None and found.total_minor is not None
+        else None
+    )
+    return {
+        "id": document.id,
+        "file_name": document.file_name,
+        "status": DocumentStatus(document.status),
+        "created_at": document.created_at,
+        "vendor_name": found.vendor_name,
+        "total": total,
+        "possible_duplicate": _suspected(document),
+        "unsure": _unsure(found.checks) if document.status in OPEN else [],
+    }
+
+
+def _events(events: list[DocumentEvent]) -> list[EventOut]:
+    return [
+        EventOut(
+            step=event.step,
+            message=event.message,
+            duration_ms=event.duration_ms,
+            created_at=event.created_at,
+        )
+        for event in events
+    ]
+
+
+def document_out(caller: OrgCaller, document_id: UUID) -> DocumentOut:
+    documents = _documents(caller)
+    found = documents.opened(document_id)
+    progress = documents.progress(document_id)
+    if found is None or progress is None:
+        raise not_found("receipt")
+    document, receipt, reading = found.document, found.receipt, found.reading
+    row = InboxRow(
+        document,
+        found.vendor_name,
+        receipt.currency if receipt else None,
+        receipt.total_minor if receipt else None,
+        reading.confidence.get("fields") if receipt and reading else None,
+    )
+    duplicate = None
+    if document.duplicate_of and document.duplicate_reason:
+        original = documents.row(document.duplicate_of)
+        duplicate = DuplicateOut(
+            reason=DuplicateReason(document.duplicate_reason),
+            original=DocumentRow(**_row(original)) if original else None,
+        )
+    return DocumentOut(
+        **_row(row),
+        failure_reason=document.failure_reason,
+        events=_events(progress[1]),
+        added_by=found.added_by or "Someone",
+        project_name=found.project_name,
+        duplicate=duplicate,
+        receipt=receipt_out(caller, found),
+    )
+
+
+@router.get("")
+def list_documents(
+    caller: OrgCallerDep,
+    done: bool = False,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    cursor: str | None = None,
+) -> DocumentPage:
+    documents = _documents(caller)
+    rows, next_cursor = documents.inbox(done=done, limit=limit, cursor=cursor)
+    return DocumentPage(
+        items=[DocumentRow(**_row(row)) for row in rows],
+        next_cursor=next_cursor,
+        waiting=documents.waiting(),
+    )
+
+
+@router.post("/upload-url")
+def create_upload_url(body: UploadIn, caller: OrgCallerDep, request: Request) -> UploadLink:
+    """A link that accepts one file, so the file goes straight to storage."""
+    if body.size_bytes > MAX_BYTES:
+        raise ApiError(
+            422, "too_large", "This file is larger than 10 MB. Use a smaller copy.", "size_bytes"
+        )
+    _check_hourly_limit(caller)
+    upload_id = uuid4()
+    try:
+        url = _storage(request).upload_link(_upload_path(caller, upload_id))
+    except StorageError:
+        raise _unavailable() from None
+    return UploadLink(upload_id=upload_id, url=url)
+
+
+@router.post("", status_code=201)
+def create_document(
+    body: DocumentIn, caller: OrgCallerDep, request: Request, response: Response
+) -> DocumentAdded:
+    """Check what was really uploaded, then start reading it.
+
+    Repeating this with the same upload_id gives the same answer, so it needs no Idempotency-Key.
+    """
+    storage, path = _storage(request), _upload_path(caller, body.upload_id)
+    try:
+        content = storage.download(path)
+    except FileMissing:
+        raise ApiError(
+            422, "not_uploaded", "The file didn't arrive. Try again.", "upload_id"
+        ) from None
+    except StorageError:
+        raise _unavailable() from None
+    try:
+        facts = inspect(content)
+    except UnusableFile as problem:
+        storage.delete([path])
+        raise ApiError(422, problem.code, problem.message) from None
+
+    projects = ProjectNameRepository(caller.session, caller.org_id)
+    if body.project_id is not None and projects.name(body.project_id, active_only=True) is None:
+        raise ApiError(422, "unknown_project", "Choose one of the projects.", "project_id")
+
+    sha256 = hashlib.sha256(content).hexdigest()
+    lock(caller.session, "document", caller.org_id, sha256)
+    existing = _documents(caller).by_sha256(sha256)
+    if existing is not None:
+        if existing.storage_path != path:
+            storage.delete([path])
+            response.status_code = 200
+        seen = _documents(caller).row(existing.id)
+        return DocumentAdded(
+            result="added" if existing.storage_path == path else "already_added",
+            document=DocumentRow(**_row(seen)) if seen else None,
+        )
+
+    _check_hourly_limit(caller)
+    document = _documents(caller).add(
+        Document(
+            storage_path=path,
+            sha256=sha256,
+            source="upload",
+            uploaded_by=caller.user.id,
+            status="uploaded",
+            file_name=mask_card_numbers(body.file_name)[:200],
+            content_type=facts.content_type,
+            size_bytes=len(content),
+            page_count=facts.page_count,
+            project_id=body.project_id,
+        )
+    )
+    _record(caller, "document.added", document)
+    _start(caller, request, document, attempt=1)
+    return DocumentAdded(
+        result="added",
+        document=DocumentRow(**_row(InboxRow(document, None, None, None, None))),
+    )
+
+
+@router.get("/{document_id}")
+def get_document(document_id: UUID, caller: OrgCallerDep) -> DocumentOut:
+    return document_out(caller, document_id)
+
+
+@router.get("/{document_id}/events")
+def get_document_events(document_id: UUID, caller: OrgCallerDep) -> Progress:
+    found = _documents(caller).progress(document_id)
+    if found is None:
+        raise not_found("receipt")
+    document, events = found
+    return Progress(
+        status=DocumentStatus(document.status),
+        failure_reason=document.failure_reason,
+        events=_events(events),
+    )
+
+
+@router.get("/{document_id}/file")
+def get_document_file(document_id: UUID, caller: OrgCallerDep, request: Request) -> FileOut:
+    document = _documents(caller).get(document_id)
+    if document is None:
+        raise not_found("receipt")
+    path = document.storage_path
+    paths = [path]
+    if document.content_type == PDF and document.image_hash is not None:
+        # The worker saves a picture of each page before it sets image_hash.
+        paths += [page_path(path, number) for number in range(1, document.page_count + 1)]
+    try:
+        original, *pages = _storage(request).view_links(paths)
+    except FileMissing:
+        raise not_found("file") from None
+    except StorageError:
+        raise _unavailable() from None
+    return FileOut(original=original, pages=pages if document.content_type == PDF else [original])
+
+
+@router.post("/{document_id}/retry")
+def retry_document(document_id: UUID, caller: OrgCallerDep, request: Request) -> DocumentOut:
+    """Read a document again from the start, after it failed or was put away."""
+    document = _for_update(caller, document_id)
+    if document.status not in ("failed", "rejected"):
+        raise ApiError(409, "not_failed", "This receipt isn't waiting for another try.")
+    before = audit.snapshot(document)
+    document.status, document.failure_reason = "uploaded", None
+    caller.session.flush()
+    _record(caller, "document.retried", document, before)
+    attempt = EventRepository(caller.session, caller.org_id).latest_attempt(document.id) + 1
+    _start(caller, request, document, attempt=attempt)
+    return document_out(caller, document.id)
+
+
+@router.post("/{document_id}/reject")
+def reject_document(document_id: UUID, caller: OrgCallerDep) -> DocumentOut:
+    """Put away a file that could not be read. Nothing is deleted."""
+    document = _for_update(caller, document_id)
+    if document.status != "failed":
+        raise ApiError(409, "not_failed", "Only a file that couldn't be read can be put away.")
+    before = audit.snapshot(document)
+    document.status = "rejected"
+    caller.session.flush()
+    _record(caller, "document.rejected", document, before)
+    return document_out(caller, document.id)
+
+
+@router.post("/{document_id}/resolve-duplicate")
+def resolve_duplicate(
+    document_id: UUID, body: ResolveDuplicate, caller: OrgCallerDep
+) -> DocumentOut:
+    """A person decides. Keeping also brings back one that was removed by mistake."""
+    book = ReceiptBook(caller.session, caller.org_id, caller.user.id)
+    book.take_turns()
+    document = _for_update(caller, document_id)
+    receipt = book.receipts.of_document(document.id)
+    removed = document.status == "duplicate"
+    if receipt is None or not (_suspected(document) or (removed and body.action == "keep")):
+        raise ApiError(409, "not_a_duplicate", "This receipt isn't marked as a duplicate.")
+    before = audit.snapshot(document)
+    if body.action == "remove":
+        document.status = "duplicate"
+        caller.session.flush()
+    else:
+        document.duplicate_reason = DuplicateReason.KEPT
+        book.settle(document, receipt, book.current(receipt)[0])
+    _record(caller, f"document.duplicate_{body.action}", document, before)
+    return document_out(caller, document.id)
+
+
+def _for_update(caller: OrgCaller, document_id: UUID) -> Document:
+    document = _documents(caller).get_for_update(document_id)
+    if document is None:
+        raise not_found("receipt")
+    return document
+
+
+def _record(
+    caller: OrgCaller, action: str, document: Document, before: dict[str, Any] | None = None
+) -> None:
+    audit.record(
+        caller.session,
+        org_id=caller.org_id,
+        actor_id=caller.user.id,
+        action=action,
+        entity_id=document.id,
+        before=before,
+        after=audit.snapshot(document),
+    )
+
+
+def _start(caller: OrgCaller, request: Request, document: Document, attempt: int) -> None:
+    request.app.state.reading.add(
+        caller.session, org_id=caller.org_id, document_id=document.id, attempt=attempt
+    )

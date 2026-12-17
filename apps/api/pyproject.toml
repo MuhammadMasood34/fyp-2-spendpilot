@@ -7,11 +7,14 @@ dependencies = [
     "alembic==1.20.1",
     "fastapi==0.168.1",
     "httpx==0.29.0",
+    "openai==3.71.0",
+    "pillow==13.0.0",
     "procrastinate==3.12.0",
     "psycopg[binary,pool]==3.3.10",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
     "pyjwt[crypto]==2.15.1",
+    "pypdfium2==5.15.2",
     "sqlalchemy==2.1.10",
     "uvicorn==0.58.0",
 ]
@@ -44,11 +47,11 @@ strict = true
 packages = ["app", "tests"]
 plugins = ["pydantic.mypy"]
 
+[[tool.mypy.overrides]]
+module = "pypdfium2"
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q --strict-markers"
-filterwarnings = [
-    "error",
-    # Starlette suggests a package that is not on our approved list. httpx still works.
-    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
-]
+filterwarnings = ["error"]

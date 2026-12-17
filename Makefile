@@ -3,8 +3,12 @@ SHELL := /bin/bash
 API := cd apps/api && uv run --frozen
 WEB := cd apps/web && pnpm
 
+# Every real call to OpenAI from this computer is counted in this file. Reading stops before the
+# total could pass the limit. Ask the owner before raising it.
+SPENDING := LLM_LEDGER_FILE=$(CURDIR)/.openai-spending.jsonl LLM_LEDGER_LIMIT_USD=2
+
 .PHONY: help install dev dev-web dev-api dev-worker test test-api test-web check build client \
-	client-check migrate doctor seed eval
+	client-check migrate doctor seed eval spending bucket
 
 help: ## Show these commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-9s %s\n", $$1, $$2}'
@@ -23,7 +27,7 @@ dev-api:
 	@$(API) uvicorn app.main:create_app --factory --reload --reload-dir app --port 8000
 
 dev-worker:
-	@$(API) python -m app.worker
+	@cd apps/api && $(SPENDING) uv run --frozen python -m app.worker
 
 test: test-api test-web ## All tests. Docker must be running
 
@@ -60,7 +64,13 @@ doctor: ## Try the values in .env and say which one is wrong, without showing it
 	@$(API) python -m app.check_setup
 
 seed: ## Demo organization from sample-data (not built yet)
-	@echo "make seed is not built yet. It needs receipts and charges, which arrive in Phases 1 to 3." && exit 1
+	@echo "make seed is not built yet. It needs charges and splits, which arrive in Phases 2 and 3." && exit 1
 
-eval: ## Extraction and matching scores (not built yet)
-	@echo "make eval is not built yet. It arrives in Phase 1, with receipt reading." && exit 1
+eval: ## Read the samples with the real models and score them. Costs about two cents
+	@cd apps/api && $(SPENDING) uv run --frozen python -m app.evaluate $(ARGS)
+
+spending: ## How much OpenAI use this computer has counted
+	@cd apps/api && $(SPENDING) uv run --frozen python -m app.reading.ledger
+
+bucket: ## Create the private bucket for receipts, or put its limits back
+	@$(API) python -m app.make_bucket

@@ -45,6 +45,28 @@ describe("parseMoney", () => {
     (text) => expect(parseMoney(text, "USD")).toBeUndefined(),
   );
 
+  it.each([
+    ["$638.42", 63842],
+    ["-$25.00", -2500],
+    ["-25", -2500],
+    ["0", 0],
+  ])("reads %j on a receipt", (text, amount) =>
+    expect(parseMoney(text, "USD", { receipt: true })).toEqual(usd(amount)),
+  );
+
+  it.each(["-", "$", "--5", "Rs 5", "$12,50"])("still refuses %j on a receipt", (text) =>
+    expect(parseMoney(text, "USD", { receipt: true })?.amount_minor).toBeUndefined(),
+  );
+
+  it("reads back what a receipt shows", () => {
+    for (const currency of Object.keys(CURRENCIES) as Currency[]) {
+      for (const amount_minor of [0, 5, 2365000, -7200]) {
+        const money = { amount_minor, currency };
+        expect(parseMoney(formatMoney(money), currency, { receipt: true })).toEqual(money);
+      }
+    }
+  });
+
   it("treats empty as not set", () => expect(parseMoney("  ", "USD")).toBeNull());
 
   it("reads back what it writes, for every currency", () => {

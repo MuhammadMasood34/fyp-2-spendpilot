@@ -47,7 +47,7 @@ function Form() {
       {
         onSuccess: (organization) => {
           chosenOrganization.write(organization.id);
-          router.replace("/projects");
+          router.replace("/inbox");
         },
       },
     );
@@ -99,7 +99,7 @@ function Form() {
       </form>
       <p className="mt-6 text-ink-2">
         {hasOthers ? (
-          <Link href="/projects" className="text-accent underline-offset-3 hover:underline">
+          <Link href="/inbox" className="text-accent underline-offset-3 hover:underline">
             Back to projects
           </Link>
         ) : (

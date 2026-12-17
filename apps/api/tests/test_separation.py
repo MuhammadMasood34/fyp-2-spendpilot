@@ -1,16 +1,29 @@
 """Organization A cannot see or change organization B's data through any endpoint."""
 
+import re
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.db import make_engine, make_sessions
+from app.domain.duplicates import Fingerprint
 from app.repositories.people import OrganizationRepository
+from app.repositories.receipts import (
+    DocumentRepository,
+    ExtractionRepository,
+    ProjectNameRepository,
+    ReceiptRepository,
+    VendorRepository,
+)
 from app.repositories.work import ClientRepository, InvitationRepository, ProjectRepository
-from tests.conftest import MakePerson, Person, Urls, invite
+from tests.conftest import MakePerson, Person, Signer, Urls, invite
+from tests.desk import Desk
+
+SECRET_FILE = "01-cloudharbor-dec.pdf"
 
 
 @dataclass
@@ -21,6 +34,7 @@ class Target:
     project: dict[str, Any]
     client: dict[str, Any]
     invitation: dict[str, Any]
+    document: dict[str, Any]
 
     @property
     def secrets(self) -> list[str]:
@@ -31,7 +45,22 @@ class Target:
             self.invitation["id"],
             "Secret",
             self.invitation["email"],
+            self.document["id"],
+            self.document["receipt"]["id"],
+            self.document["receipt"]["vendor"]["id"],
+            "cloudharbor",
+            "Cloudharbor",
         ]
+
+    def fill(self, path: str) -> str:
+        """Put B's ids into a path."""
+        return path.format(
+            project=self.project["id"],
+            client=self.client["id"],
+            invitation=self.invitation["id"],
+            document=self.document["id"],
+            receipt=self.document["receipt"]["id"],
+        )
 
 
 @pytest.fixture(scope="module")
@@ -40,12 +69,13 @@ def a(owner: MakePerson) -> Person:
 
 
 @pytest.fixture(scope="module")
-def b(owner: MakePerson) -> Target:
+def b(owner: MakePerson, signer: Signer, app_sessions: sessionmaker[Session]) -> Target:
     boss = owner("Secret Org B")
     client = boss.post("/v1/clients", {"name": "Secret client"}).json()
     project = boss.post("/v1/projects", {"name": "Secret project", "client_id": client["id"]})
     invitation = invite(boss, f"secret-{uuid4().hex}@example.com")
-    return Target(boss, project.json(), client, invitation)
+    document = Desk(signer, app_sessions).add_and_read(boss, SECRET_FILE)
+    return Target(boss, project.json(), client, invitation, document)
 
 
 def shows_nothing(response: Any, b: Target) -> None:
@@ -53,7 +83,19 @@ def shows_nothing(response: Any, b: Target) -> None:
         assert secret not in response.text
 
 
-@pytest.mark.parametrize("path", ["/v1/projects", "/v1/clients", "/v1/invitations", "/v1/me"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/v1/projects",
+        "/v1/clients",
+        "/v1/invitations",
+        "/v1/me",
+        "/v1/documents",
+        "/v1/documents?done=true",
+        "/v1/vendors",
+        "/v1/project-names",
+    ],
+)
 def test_lists_hold_only_your_own(a: Person, b: Target, path: str) -> None:
     response = a.get(path)
     assert response.status_code == 200
@@ -114,14 +156,90 @@ ORG_ENDPOINTS = [
     ("POST", "/v1/invitations/{invitation}/revoke", None),
 ]
 
+NAME = {"name": "x"}
+# Everyone in the organization may use these, but a member only for receipts they added.
+RECEIPT_ENDPOINTS = [
+    ("GET", "/v1/documents", None),
+    ("POST", "/v1/documents/upload-url", {"size_bytes": 10}),
+    ("POST", "/v1/documents", {"upload_id": str(uuid4()), "file_name": "x"}),
+    ("GET", "/v1/vendors", None),
+    ("GET", "/v1/project-names", None),
+    ("GET", "/v1/documents/{document}", None),
+    ("GET", "/v1/documents/{document}/events", None),
+    ("GET", "/v1/documents/{document}/file", None),
+    ("POST", "/v1/documents/{document}/retry", None),
+    ("POST", "/v1/documents/{document}/reject", None),
+    ("POST", "/v1/documents/{document}/resolve-duplicate", {"action": "remove"}),
+    ("PATCH", "/v1/receipts/{receipt}", {"version": 1, "invoice_number": "x"}),
+    ("POST", "/v1/receipts/{receipt}/vendor/preview", NAME),
+    ("POST", "/v1/receipts/{receipt}/vendor", {**NAME, "version": 1, "apply_to": "this"}),
+]
+ONE_RECEIPT = [item for item in RECEIPT_ENDPOINTS if "{" in item[1]]
 
-@pytest.mark.parametrize(("method", "path", "body"), ORG_ENDPOINTS)
+
+@pytest.mark.parametrize(("method", "path", "body"), ONE_RECEIPT)
+def test_their_receipt_looks_like_it_does_not_exist(
+    a: Person, b: Target, method: str, path: str, body: Any
+) -> None:
+    theirs = a.request(method, b.fill(path), json=body)
+    nothing = a.request(method, path.format(document=uuid4(), receipt=uuid4()), json=body)
+    assert theirs.status_code == nothing.status_code == 404
+    assert theirs.json() == nothing.json()
+    shows_nothing(theirs, b)
+    assert b.boss.get(f"/v1/documents/{b.document['id']}").json() == b.document
+
+
+@pytest.mark.parametrize(("method", "path", "body"), ONE_RECEIPT)
+def test_a_member_cannot_see_a_colleagues_receipt(
+    b: Target, member_of: Any, method: str, path: str, body: Any
+) -> None:
+    member = member_of(b.boss)
+    response = member.request(method, b.fill(path), json=body)
+    assert response.status_code == 404
+    assert b.boss.get(f"/v1/documents/{b.document['id']}").json() == b.document
+
+
+def test_a_members_lists_hold_only_their_own(b: Target, member_of: Any) -> None:
+    member = member_of(b.boss)
+    for path in ("/v1/documents", "/v1/documents?done=true", "/v1/vendors"):
+        body = member.get(path).json()
+        assert body["items"] == []
+        assert body.get("waiting", 0) == 0
+    assert member.get("/v1/project-names").json() == [
+        {"id": b.project["id"], "name": "Secret project"}
+    ]
+
+
+def test_their_upload_vendor_and_project_cannot_be_used(a: Person, b: Target, desk: Desk) -> None:
+    content = b"\x89PNG not finished"
+    theirs = desk.send(b.boss, content)
+    stolen = a.post("/v1/documents", {"upload_id": theirs, "file_name": "x"})
+    assert stolen.json()["code"] == "not_uploaded"
+
+    mine = desk.add_and_read(a, "02-modelyard-dec.pdf")
+    receipt = f"/v1/receipts/{mine['receipt']['id']}/vendor"
+    vendor = {"vendor_id": b.document["receipt"]["vendor"]["id"]}
+    for path, body in (
+        (f"{receipt}/preview", vendor),
+        (receipt, {**vendor, "version": 1, "apply_to": "this"}),
+    ):
+        response = a.post(path, body)
+        assert response.status_code == 422
+        assert response.json()["code"] == "unknown_vendor"
+    upload = desk.add(a, "06-pixelbench-nov.pdf", project_id=b.project["id"])
+    assert upload.json()["code"] == "unknown_project"
+
+
+def test_the_same_file_in_two_organizations_is_two_receipts(a: Person, desk: Desk) -> None:
+    """Saying "Already added" here would tell A what B has."""
+    assert desk.add(a, SECRET_FILE).json()["result"] == "added"
+
+
+@pytest.mark.parametrize(("method", "path", "body"), ORG_ENDPOINTS + RECEIPT_ENDPOINTS)
 def test_naming_their_organization_in_the_header_is_refused(
     a: Person, b: Target, method: str, path: str, body: Any
 ) -> None:
-    path = path.format(
-        project=b.project["id"], client=b.client["id"], invitation=b.invitation["id"]
-    )
+    path = b.fill(path)
     theirs = a.request(method, path, json=body, headers={"X-Org-Id": str(b.boss.org_id)})
     nothing = a.request(method, path, json=body, headers={"X-Org-Id": str(uuid4())})
     assert theirs.status_code == 403
@@ -132,10 +250,7 @@ def test_naming_their_organization_in_the_header_is_refused(
 def test_a_member_cannot_do_what_an_owner_can(b: Target, member_of: Any) -> None:
     member = member_of(b.boss)
     for method, path, body in ORG_ENDPOINTS:
-        path = path.format(
-            project=b.project["id"], client=b.client["id"], invitation=b.invitation["id"]
-        )
-        response = member.request(method, path, json=body)
+        response = member.request(method, b.fill(path), json=body)
         assert response.status_code == 403, (method, path)
         assert response.json()["code"] == "no_permission"
 
@@ -149,18 +264,15 @@ def test_every_organization_endpoint_is_in_the_list_above(api: TestClient) -> No
         "/v1/invitations/accept",
     }
     covered = {
-        (method, path.replace("{project}", "{id}").replace("{client}", "{id}"))
-        for method, path, _ in ORG_ENDPOINTS
+        (method, re.sub(r"{\w+}", "{id}", path))
+        for method, path, _ in ORG_ENDPOINTS + RECEIPT_ENDPOINTS
     }
-    covered = {(method, path.replace("{invitation}", "{id}")) for method, path in covered}
     schema = api.get("/openapi.json").json()["paths"]
     real = set()
     for path, methods in schema.items():
         if path in personal or not path.startswith("/v1"):
             continue
-        for name in ("project_id", "client_id", "invitation_id"):
-            path = path.replace(f"{{{name}}}", "{id}")
-        real |= {(method.upper(), path) for method in methods}
+        real |= {(method.upper(), re.sub(r"{\w+}", "{id}", path)) for method in methods}
     assert real == covered
 
 
@@ -179,6 +291,43 @@ def test_the_first_lock_holds_without_the_second(urls: Urls, a: Person, b: Targe
         for repository in (ProjectRepository, ClientRepository, InvitationRepository):
             rows, _ = repository(session, a.org_id).page(limit=100, cursor=None)
             assert {row.org_id for row in rows} <= {a.org_id}
+        document_id = UUID(b.document["id"])
+        receipt_id = UUID(b.document["receipt"]["id"])
+        vendor_id = UUID(b.document["receipt"]["vendor"]["id"])
+        documents = DocumentRepository(session, a.org_id)
+        receipts = ReceiptRepository(session, a.org_id)
+        assert documents.row(document_id) is None
+        assert documents.progress(document_id) is None
+        assert documents.opened(document_id) is None
+        theirs_file = DocumentRepository(session, b.boss.org_id).get(document_id)  # type: ignore[arg-type]
+        assert theirs_file
+        same_picture = Fingerprint(uuid4(), theirs_file.image_hash, None, None, None, None)
+        mine = documents.by_sha256(theirs_file.sha256)
+        assert mine is None or mine.org_id == a.org_id
+        assert document_id not in {
+            found.document_id for found in documents.might_be_duplicates(same_picture)
+        }
+        assert documents.copies_of(document_id) == []
+        assert documents.get_for_update(document_id) is None
+        for done in (False, True):
+            listed, _ = documents.inbox(done=done, limit=100, cursor=None)
+            assert {row.document.org_id for row in listed} <= {a.org_id}
+        assert receipts.get_for_update(receipt_id) is None
+        assert receipts.of_document(document_id) is None
+        assert receipts.lines(receipt_id) == []
+        assert receipts.count_of_vendor(vendor_id, besides=uuid4()) == 0
+        assert receipts.of_vendor_for_update(vendor_id, besides=uuid4()) == []
+        receipts.replace_lines(receipt_id, [])
+        assert ReceiptRepository(session, b.boss.org_id).lines(receipt_id)  # type: ignore[arg-type]
+        assert ExtractionRepository(session, a.org_id).newest(document_id) is None
+        vendors = VendorRepository(session, a.org_id)
+        assert vendors.get(vendor_id) is None
+        assert vendor_id not in {vendor.id for vendor in vendors.known()}
+        assert vendor_id not in vendors.currencies_used()
+        assert vendor_id not in {vendor.id for vendor in vendors.all_for_update()}
+        names = ProjectNameRepository(session, a.org_id)
+        assert names.name(UUID(b.project["id"])) is None
+        assert UUID(b.project["id"]) not in {project_id for project_id, _ in names.active()}
         assert ClientRepository(session, a.org_id).names({UUID(b.client["id"])}) == {}
         assert OrganizationRepository(session).membership(b.boss.org_id, uuid4()) is None  # type: ignore[arg-type]
     engine.dispose()

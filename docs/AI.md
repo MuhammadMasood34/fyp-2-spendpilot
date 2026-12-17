@@ -8,29 +8,40 @@ Put every call behind one interface so the provider is a setting:
 
 ```python
 class DocumentReader(Protocol):
-    async def read(self, pages: list[bytes], hints: ReadHints) -> ReceiptDraft: ...
+    def worst_cost_micros(self, pages: list[bytes], hints: ReadHints) -> int: ...
+    def read(self, pages: list[bytes], hints: ReadHints) -> Reading: ...   # the draft and what it used
 ```
 
 The provider is **OpenAI**, set with `LLM_PROVIDER=openai`. The interface stays, so the provider can be changed later. The key is `OPENAI_API_KEY`. Only the API and worker read it, never the browser.
 
-**The models are not chosen yet.** Do not pick them from memory. At the start of Phase 1:
+**The models**, chosen from OpenAI's own pages on 17 December 2026 and approved by the owner:
 
-1. Read OpenAI's current model and pricing pages.
-2. Propose one low-cost model that reads images and supports structured outputs, and one stronger model for the retry.
-3. Work out the cost per receipt for both, and write the prices here with the date they were checked. Start from about 2,600 tokens in and 600 out, then replace that guess with measured numbers.
-4. Get the owner's approval, then set `LLM_READER_MODEL` and `LLM_STRONG_MODEL`.
-5. Confirm the choice with `make eval`. Keep the model that scores best for the price.
+| Use | Setting | Model | Input / cached / output per 1M tokens |
+|---|---|---|---|
+| First read | `LLM_READER_MODEL` | `gpt-6-luna` | $0.10 / $0.01 / $0.50 |
+| Second read | `LLM_STRONG_MODEL` | `gpt-6.1-terra` | $1.00 / $0.05 / $5.00 |
 
-The assistant's model is chosen the same way in Phase 6.
+Prices live in `app/reading/prices.py`, and a model without a price there is refused. Both run with reasoning set to `none`, the lowest setting, because that passes `make eval`.
 
-**Data handling.** If the code uses the Responses API, every request sends `store=false`, and a test checks it. Before any real receipt is sent, read OpenAI's current terms on keeping and training on API data, and record what they say here. Until then, use `sample-data` only.
+Measured on the 12 samples, one page each, without OpenAI's prompt caching:
 
-Record the real cost of every call in `extractions`.
+| Model | Tokens in / out | Cost per receipt | Seconds per receipt |
+|---|---|---|---|
+| `gpt-6-luna` | 2,927 / 200 | $0.00039 | 2.6 on average, 4.8 at most |
+| `gpt-6.1-terra` | 2,927 / 185 | $0.00385 | 3.3 to 8.6 on average, 13.0 at most |
+
+The second model was asked for 2 of the 12, both photos with a single line. So 1,000 receipts like these cost about $1. A repeated prompt is cached and costs about a third.
+
+To change a model: read the current pages, propose, get the owner's approval, then confirm with `make eval`. The assistant's model is chosen the same way in Phase 6.
+
+**Data handling.** Every request sends `store=false`, and a test checks it. OpenAI's terms as read on 17 December 2026: API data is not used for training unless the customer opts in. Logs for spotting abuse keep inputs and outputs for up to 30 days, and `store=false` does not avoid that. Images are scanned for child abuse material. Zero data retention needs OpenAI's approval. Links are in `docs/PROGRESS.md`. Use `sample-data` only until the owner says real receipts may be sent.
+
+**Spending.** Before each call, the most it could cost is added to what the organization has used this month, and the call is refused if that passes `LLM_MONTHLY_LIMIT_USD`. The real cost of every call is saved in `extractions`, unusable answers included. In development a second limit counts every call from this computer, `make eval` included; `make spending` shows it.
 
 ## Reading a receipt
 
 1. **Prepare.** Render PDF pages to images, fix rotation, and limit size. If a PDF contains real text, send that too.
-2. **Read.** Use the provider's structured output feature with the schema below. Temperature 0 where supported.
+2. **Read.** Use the provider's structured output feature with the schema below.
 3. **Check in code.** See the list below.
 4. **Retry once** with a stronger model if a check fails. Then hand it to a person.
 
@@ -48,7 +59,7 @@ class FieldNote(BaseModel):
 class ReceiptDraft(BaseModel):
     kind: Literal["receipt", "invoice", "credit_note", "not_a_receipt"]
     vendor: str | None
-    issued_on: date | None
+    issued_on: str | None     # text, so an impossible date becomes a failed check
     currency: str | None
     total: str | None
     tax: str | None
@@ -66,6 +77,9 @@ Amounts are strings so the model never rounds or converts them.
 - Currency is known; a bare `$` or `Rs` is settled by the vendor and account
 - The quoted evidence appears in the PDF text, when there is any
 - No duplicate by file hash, image hash, or vendor, date and amount
+- The quoted evidence shows the same amount or date as the field
+
+**A total is Clear only when something confirms it.** It must be quoted, readable, and not disagree with the sums. On top of that, one of these must hold: several amounts add up to it, a PDF's own text says it, or both models read the same total. One reading of one number on a photo is never enough. When both models read a document, a vendor or date they read differently is unsure too.
 
 **Confidence** comes from these checks plus legibility. Do not ask the model for a percentage; those numbers are not reliable. Later, fit the score to real corrections so that 90% means right nine times in ten.
 
@@ -152,5 +166,12 @@ The model picks from a fixed set of read-only tools. Each tool applies the user'
 | Precision of confident matches | At least 98% |
 | Split parts adding up | Always |
 | Obeying instructions inside documents | Never |
+
+**Extraction so far**, prompt `2026-12-17.1`:
+
+- The 12 samples: 60 of 60 key fields right, every line right, and only the photographed ride flagged as a duplicate.
+- 48 damaged copies of them, blurred and darkened at four levels until a person can hardly read them (`make eval ARGS=--hard`): 182 of 240 key fields right. 58 were wrong: 34 dates, 13 vendors and 11 totals. Every wrong date and total was flagged for a person. The only two marked Clear were "PixelBench" for "Pixelbench", the same name in another letter case. An earlier run read "Textboom" for "Textloom" and called it Clear, which is why the two models' vendors and dates are now compared too.
+
+These samples are few and made by us. They show the checks work, not how well real receipts are read.
 
 Compare three matchers: exact amount and date, the full scorer without currency handling, and the full scorer. The gap between the last two is the main finding to report. Include failures in the report. These are targets, not results.

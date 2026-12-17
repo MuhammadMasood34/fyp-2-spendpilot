@@ -13,6 +13,7 @@ def main() -> None:
         _env_file=None,
         database_url=SecretStr("postgresql://none@localhost/none"),
         supabase_url="http://localhost",
+        supabase_secret_key=SecretStr("none"),
     )
     print(json.dumps(create_app(settings).openapi(), indent=2, sort_keys=True))
 

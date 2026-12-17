@@ -1,12 +1,14 @@
 """Configuration mistakes: the message names the variable and never shows its value."""
 
 import asyncio
+from decimal import Decimal
 from pathlib import Path
 
 import psycopg
 import pytest
+from pydantic import SecretStr
 
-from app.config import MigrationSettings, Settings, SetupError, load_settings
+from app.config import MigrationSettings, ReaderSettings, Settings, SetupError, load_settings
 from app.db import check_database, make_engine, parse_url
 from app.jobs import make_queue
 from tests.conftest import Urls
@@ -56,12 +58,12 @@ def test_a_failed_connection_is_explained(urls: Urls, change: tuple[str, str], h
 
 
 def test_missing_variables_are_named(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    for name in ("DATABASE_URL", "NEXT_PUBLIC_SUPABASE_URL", "CORS_ORIGINS"):
+    for name in ("DATABASE_URL", "NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SECRET_KEY", "CORS_ORIGINS"):
         monkeypatch.delenv(name, raising=False)
     env = tmp_path / ".env"
     env.write_text("DATABASE_URL=\nNEXT_PUBLIC_SUPABASE_URL=\n")
     monkeypatch.setitem(Settings.model_config, "env_file", env)
-    with pytest.raises(SetupError, match="DATABASE_URL, NEXT_PUBLIC_SUPABASE_URL"):
+    with pytest.raises(SetupError, match="DATABASE_URL, NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SECRET"):
         load_settings()
 
 
@@ -72,8 +74,22 @@ def test_the_app_never_loads_the_owner_database_url() -> None:
 
 
 def test_settings_do_not_show_secrets() -> None:
-    settings = Settings(_env_file=None, database_url="postgresql://u:s3cret@h/d", supabase_url="u")
+    settings = Settings(
+        _env_file=None,
+        database_url=SecretStr("postgresql://u:s3cret@h/d"),
+        supabase_url="u",
+        supabase_secret_key=SecretStr("sb_s3cret"),
+    )
     assert "s3cret" not in repr(settings)
+    reading = ReaderSettings(
+        _env_file=None,
+        llm_provider="openai",
+        openai_api_key=SecretStr("sk-s3cret"),
+        reader_model="gpt-6-luna",
+        strong_model="gpt-6.1-terra",
+        monthly_limit_usd=Decimal(5),
+    )
+    assert "s3cret" not in repr(reading)
 
 
 def test_the_worker_runs_a_job_as_the_restricted_role(urls: Urls) -> None:
@@ -81,7 +97,9 @@ def test_the_worker_runs_a_job_as_the_restricted_role(urls: Urls) -> None:
         app = make_queue(urls.app)
         async with app.open_async():
             job = await app.configure_task("system:ping").defer_async(note="hello")
-            await app.run_worker_async(wait=False, install_signal_handlers=False)
+            await app.run_worker_async(
+                queues=["default"], wait=False, install_signal_handlers=False
+            )
             return job
 
     job = asyncio.run(run())

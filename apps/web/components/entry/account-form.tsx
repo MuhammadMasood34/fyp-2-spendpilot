@@ -111,7 +111,7 @@ export function AccountForm({ kind, next }: Props) {
       <p className="mt-6 text-ink-2">
         {words.other}{" "}
         <Link
-          href={{ pathname: words.otherPage, query: next === "/projects" ? {} : { next } }}
+          href={{ pathname: words.otherPage, query: next === "/inbox" ? {} : { next } }}
           className="text-accent underline-offset-3 hover:underline"
         >
           {words.otherAction}

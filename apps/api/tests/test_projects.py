@@ -1,7 +1,7 @@
 import logging
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -266,13 +266,13 @@ def test_every_change_writes_an_audit_event(boss: Person, database: Database) ->
 def test_if_the_audit_event_fails_the_change_is_undone(
     boss: Person, api: TestClient, database: Database
 ) -> None:
-    api_raises = api._transport.raise_server_exceptions
-    api._transport.raise_server_exceptions = False
+    api_raises = cast(Any, api._transport).raise_server_exceptions
+    cast(Any, api._transport).raise_server_exceptions = False
     try:
         with patch("app.audit.record", side_effect=RuntimeError("secret detail")):
             response = boss.post("/v1/projects", {"name": "Never saved"})
     finally:
-        api._transport.raise_server_exceptions = api_raises
+        cast(Any, api._transport).raise_server_exceptions = api_raises
     assert response.status_code == 500
     assert "secret detail" not in response.text
     assert boss.get("/v1/projects").json()["items"] == []
@@ -281,13 +281,13 @@ def test_if_the_audit_event_fails_the_change_is_undone(
 def test_logs_say_where_an_error_happened_but_not_its_text(
     boss: Person, api: TestClient, caplog: pytest.LogCaptureFixture
 ) -> None:
-    api._transport.raise_server_exceptions = False
+    cast(Any, api._transport).raise_server_exceptions = False
     try:
         with patch("app.audit.record", side_effect=RuntimeError("Key (email)=(sana@example.com)")):
             boss.post("/v1/projects", {"name": "Private name"})
         logging.getLogger("uvicorn.error").error("Exception in ASGI application\n")
     finally:
-        api._transport.raise_server_exceptions = True
+        cast(Any, api._transport).raise_server_exceptions = True
     assert "Unhandled RuntimeError in POST /projects" in caplog.text
     assert "projects.py" in caplog.text
     for private in ("sana@example.com", "Private name", "Exception in ASGI application"):
@@ -300,13 +300,13 @@ def test_if_the_commit_fails_nobody_is_told_it_worked(boss: Person, api: TestCli
     def fail(_: Session) -> None:
         raise RuntimeError
 
-    api._transport.raise_server_exceptions = False
+    cast(Any, api._transport).raise_server_exceptions = False
     event.listen(Session, "before_commit", fail)
     try:
         response = boss.post("/v1/projects", {"name": "Never saved"})
     finally:
         event.remove(Session, "before_commit", fail)
-        api._transport.raise_server_exceptions = True
+        cast(Any, api._transport).raise_server_exceptions = True
     assert response.status_code == 500
     assert boss.get("/v1/projects").json()["items"] == []
 

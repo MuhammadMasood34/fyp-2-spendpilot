@@ -16,7 +16,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.config import SetupError
 from app.db import act_as, check_database, make_engine
 from app.models import Base
-from tests.conftest import MakePerson, Person, Urls, invite, migrate, prepare_database
+from tests.conftest import MakePerson, Person, Signer, Urls, invite, migrate, prepare_database
+from tests.desk import Desk
 
 type Sessions = sessionmaker[Session]
 
@@ -33,7 +34,7 @@ NOT_TENANT = {
 
 
 @pytest.fixture(scope="module")
-def two(owner: MakePerson) -> tuple[Person, Person]:
+def two(owner: MakePerson, signer: Signer, app_sessions: Sessions) -> tuple[Person, Person]:
     """Organizations A and B, each with one row in every tenant table."""
     both = (owner("Org A"), owner("Org B"))
     for boss in both:
@@ -45,6 +46,7 @@ def two(owner: MakePerson) -> tuple[Person, Person]:
         )
         assert made.status_code == 201
         invite(boss, f"{uuid4().hex}@example.com")
+        Desk(signer, app_sessions).add_and_read(boss, "01-cloudharbor-dec.pdf")
     return both
 
 
@@ -62,7 +64,7 @@ def tenant_tables(urls: Urls) -> list[str]:
 
 def test_every_tenant_table_has_org_id_and_row_level_security(urls: Urls) -> None:
     names = tenant_tables(urls)
-    assert len(names) == 6
+    assert len(names) == 12
     with psycopg.connect(urls.admin) as connection:
         for name in [*names, "users", "organizations"]:
             secured = connection.execute(
@@ -111,12 +113,23 @@ def test_organization_a_cannot_change_organization_b(
     a, b = two
     with app_sessions() as session:
         act_as(session, org_id=a.org_id)
-        for name in ("clients", "projects", "invitations"):
-            column = "email" if name == "invitations" else "name"
+        columns = {
+            "clients": "name",
+            "projects": "name",
+            "invitations": "email",
+            "vendors": "name",
+            "documents": "file_name",
+            "receipts": "invoice_number",
+        }
+        for name, column in columns.items():
             result = session.execute(
                 text(f"update {name} set {column} = 'taken' where org_id = :org"), {"org": b.org_id}
             )
             assert result.rowcount == 0, name  # type: ignore[attr-defined]
+        result = session.execute(
+            text("delete from receipt_lines where org_id = :org"), {"org": b.org_id}
+        )
+        assert result.rowcount == 0  # type: ignore[attr-defined]
 
 
 @pytest.mark.parametrize(
@@ -127,6 +140,15 @@ def test_organization_a_cannot_change_organization_b(
         "insert into memberships (org_id, user_id, role) values (:b, :user, 'owner')",
         "insert into audit_events (org_id, action, entity, entity_id) values (:b, 'x', 'x', :b)",
         "update projects set org_id = :b",
+        "insert into vendors (org_id, name) values (:b, 'planted')",
+        "update documents set org_id = :b",
+        "update receipts set org_id = :b",
+        "insert into document_events (org_id, document_id, step, attempt, message, duration_ms) "
+        "values (:b, :b, 'x', 1, 'x', 0)",
+        "insert into receipt_lines (org_id, receipt_id, text) values (:b, :b, 'x')",
+        "insert into extractions (org_id, document_id, version, provider, model, prompt_version, "
+        "fields, confidence, input_tokens, output_tokens, cost_micros) "
+        "values (:b, :b, 9, 'x', 'x', 'x', '{}', '{}', 0, 0, 0)",
     ],
 )
 def test_organization_a_cannot_plant_rows_in_organization_b(
@@ -156,6 +178,28 @@ def test_a_project_cannot_point_at_another_organizations_client(
             "insert into projects (org_id, name, client_id) values (%s, 'x', %s)",
             [a.org_id, client],
         )
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "update receipts set vendor_id = (select id from vendors where org_id = %(b)s) "
+        "where org_id = %(a)s",
+        "update documents set duplicate_of = (select id from documents where org_id = %(b)s) "
+        "where org_id = %(a)s",
+        "update documents set project_id = (select id from projects where org_id = %(b)s) "
+        "where org_id = %(a)s",
+    ],
+)
+def test_a_receipt_cannot_point_into_another_organization(
+    urls: Urls, two: tuple[Person, Person], statement: str
+) -> None:
+    a, b = two
+    with (
+        psycopg.connect(urls.admin) as connection,
+        pytest.raises(psycopg.errors.ForeignKeyViolation),
+    ):
+        connection.execute(statement.encode(), {"a": a.org_id, "b": b.org_id})
 
 
 def test_settings_end_with_the_transaction(
@@ -213,6 +257,12 @@ def test_the_app_role_has_only_the_access_it_needs(urls: Urls) -> None:
         "clients": "INSERT SELECT UPDATE",
         "projects": "INSERT SELECT UPDATE",
         "idempotency_keys": "DELETE INSERT SELECT",
+        "vendors": "INSERT SELECT UPDATE",
+        "documents": "INSERT SELECT UPDATE",
+        "document_events": "INSERT SELECT",
+        "extractions": "INSERT SELECT",
+        "receipts": "INSERT SELECT UPDATE",
+        "receipt_lines": "DELETE INSERT SELECT",
     }
     with psycopg.connect(urls.admin) as connection:
         rows = connection.execute(
