@@ -7,8 +7,8 @@ Last updated: 17 December 2026.
 ## Where things stand
 
 - **Current phase:** Phase 1 is finished and committed locally. Nothing has been pushed.
-- **Next action:** wait for the owner to approve the Phase 2 plan, shown in chat on 17 December 2026. No Phase 2 code exists.
-- **Waiting on the owner:** the questions in that plan, and permission before any real receipt is sent to OpenAI.
+- **Next action:** build Phase 2 from "Phase 2: approved plan" below, starting at step 0. The owner approved it on 17 December 2026, so no further approval is needed to start. No Phase 2 code exists yet.
+- **Waiting on the owner:** the three short questions under "Ask before the migration", which step 1 needs. Also permission before any real receipt or bank statement is used.
 - **Supabase:** `.env` is filled in. All three migrations are applied to the development project, and the private `receipts` bucket exists. It holds test accounts ending in `@example.com` with copies of the samples. Confirm email is off there.
 
 How Phase 1 was checked, on 17 December:
@@ -46,6 +46,112 @@ At the end of each phase:
 3. If every item passes, make a local commit. The owner has given permission for these. Make sure `.env` is ignored.
 4. Update this file.
 5. Show the plan for the next phase and wait.
+
+## Phase 2: approved plan
+
+Approved by the owner on 17 December 2026, with the additions marked **(added)**. Spec: the Phase 2 prompt in `docs/ROADMAP.md`, plus the Matching section of `docs/AI.md`.
+
+**Done when:** after importing `bank-statement.csv`, the Cloudharbor and Modelyard invoices match with the card fee explained, the smaller Modelyard charge is not used, and unmatched charges are listed. The additions below must work too.
+
+**Limits that hold for the whole phase**
+
+- **Nothing is confirmed automatically (added).** The app only proposes. A person confirms every match, however high its score.
+- **OpenAI: $2 in total since Phase 1 began, not a new $2.** $0.51 is used, so $1.49 is left. Stop and ask the owner at $2. `make spending` shows the total. Matching uses no model, so this phase should need only a few cents.
+- **Use `sample-data` and made-up data only.** No real receipts or bank statements until the owner says so.
+- No push and no deploy.
+
+- [ ] **0. Repeat the 12-file upload once (added).** In Chrome, with a new account, against the real Supabase project and OpenAI. It costs about one cent. Phase 1's last change flags the receipt that was *added* later, even if it was read first. Tests cover it, but it was not repeated live. Check that only one of the two rides is flagged, and that it is the one added later. Note which was read first, because only a run where the later one finishes first really tries the fix. Three files are sent at a time, so the PDF is not always added before the photo: compare the times, not the names.
+- [ ] **1. Docs and database.** First ask the owner about "Ask before the migration" below. Then one migration with `accounts`, `statement_imports`, `charges`, `fx_rates` and `matches`, with row-level security, narrow grants and links that carry `org_id`, like migration 0003. Update `docs/ARCHITECTURE.md` in the same step. It still says `fx_rates` has no `org_id`.
+- [ ] **2. Reading a bank CSV, tests first, in `domain/`.** See "CSV import".
+- [ ] **3. Accounts and import.** Create an account with its currency and last four digits. Preview, map the columns, import. The mapping is remembered per account. Importing the same file twice adds nothing.
+- [ ] **4. Exchange rates.** See "Exchange rates". An owner can see, add and correct them.
+- [ ] **5. `domain/matching.py`, tests first.** See "Matching".
+- [ ] **6. Matching in the worker.** It runs after a receipt is read or corrected, after an import, and after a rate is added. The `matching` status is used from now on. It can run twice without harm, and it never touches a match that a person confirmed or turned down.
+- [ ] **7. Review panel.** The proposed match, its reason in plain words, the rate and fee, and the other candidates. A person confirms it, picks another, or says none fits. Each choice writes an audit event in the same transaction, and a confirmed match can be undone.
+- [ ] **8. Transactions screen.** Search, filters, a detail drawer, and the charges without a receipt. Add it to the sidebar for owners. Loading, empty, error and no-permission states.
+- [ ] **9. `make eval`** also reports precision and recall of proposed matches, and precision of confident ones, with every wrong or missing match listed. This part uses the correct values from `expected.json`, so it is free, and it must run without calling a model.
+- [ ] **10. Check.** Separation tests for every new endpoint and table, then the finish-phase steps. Commit locally if every item passes, then show the Phase 3 plan and wait.
+
+### CSV import
+
+- **Columns (added).** Either separate debit and credit columns, or one signed amount column. For a signed column, ask which sign means money out, because banks differ. Remember the answer with the mapping.
+- **Amounts (added).** Commas as thousands or lakhs, currency symbols, brackets and `Dr` or `Cr`. Reuse `domain/amounts.py`. "12,50" is unclear, so that row can't be read. Never use a float.
+- **Extra lines above the header (added).** Banks print the account name, period and balance first. Find the header row, show it in the preview, and let the person choose another. Lines below the table, such as totals, are listed as not readable rather than dropped in silence.
+- **Dates (added).** Day/month dates must work. **If a date could be read two ways, ask instead of guessing.** A row such as 13/12/2026 settles the order for its whole column, because it has only one meaning. If no row settles it, ask. If rows contradict each other, say so. An order the person chose before is reused for that account and shown in the preview.
+- **Preview (added)** shows how many rows are new, already imported, or can't be read, with the reason for each row that can't. It saves nothing. Rows that can't be read never stop the others, but the person sees them before importing.
+- **Same file twice adds nothing.** The fingerprint is the date, description, amount and an occurrence number, so two identical real charges on one day both stay, also when two statements overlap.
+- Money out is positive and refunds are negative, the same as receipts and credit notes.
+- The file is not stored. The import sends it again and the server reads it again, so the preview cannot be tampered with. Limit its size and rows. Mask card-like numbers before saving a description.
+- FastAPI needs the package `python-multipart` for form uploads, and it is not approved. Send the file as the plain request body instead.
+- Accept UTF-8 with or without a byte mark, UTF-16 and Windows-1252, and commas, semicolons or tabs.
+
+### Exchange rates
+
+Answered by the owner on 17 December 2026:
+
+- An owner types the rates for now. A live source is chosen later.
+- `fx_rates` gets an `org_id`, because typed rates belong to one organization.
+- Each rate needs a date and a source.
+- If there is no rate for the date, use the latest earlier one, up to 7 days old, and **say which date it came from**.
+- Otherwise show **"No rate for this date"** and do not guess. No match is proposed across currencies without a rate. Offer to add one, then match again.
+- **Store the rate used with each match:** the rate, its date and its source. Correcting a rate later never changes a match that was already confirmed.
+
+Choices made from that:
+
+- The date that counts is the day the charge was posted, because that is when the bank converted it.
+- A rate works in both directions. Never combine two rates to make a third.
+- A correction is a new row, and the newest one for a date wins. So the history stays, and no `version` is needed.
+- Rates are `Decimal`, never a float. The result is rounded to minor units once, at the end.
+- The samples' rate is a made-up 281.5. Because of the 7 days, type it for 4 November, 4 December and 11 December 2026, with a source that says it is sample data.
+
+### Matching
+
+- Start from the weights and limits in `docs/AI.md`. **Do not tune them to pass only the samples (added).** The samples hold 7 possible matches, far too few to tune on. If a weight has to change, the reason must be a general one and come with a new test. Any tuning uses generated pairs, split into training and test sets first.
+- **Tests beyond `sample-data` (added):**
+  - Two similar charges from one vendor, with two receipts and then with only one
+  - A charge posted days late, inside the 10 days and just outside them
+  - A missing rate, a rate exactly 7 days old, and one 8 days old
+  - A wrong vendor with a nearly equal amount, when the right charge is there and when it is missing
+- Also test with Hypothesis: the result does not depend on the order of receipts or charges, no charge is proposed twice, and no amount becomes a float.
+- Banks round to whole rupees, so a converted amount can differ slightly without being a fee.
+- The gap between the converted total and the charge is the card or exchange fee, from 0% to 6%. The bank charge is the booked cost. Refunds may carry no fee.
+- The reason is stored as data and a template writes the sentence, for example: "$638.42 is Rs 179,715.23 at 281.5. The bank took Rs 185,107, so the card fee is Rs 5,391.77, or 3.0%." If the rate is from an earlier day, the sentence says which.
+- Receipts that failed, were put away or removed, or are waiting as a possible duplicate, are not matched.
+- If the total, currency or date of a receipt changes after its match was confirmed, the match goes back to waiting for a person, with an audit event.
+
+What to expect from the samples:
+
+| | |
+|---|---|
+| Match | Cloudharbor, Modelyard (Rs 86,520, not the Rs 5,799 one), Clifton Grill, Zipway, Pixelbench in November and December, Textloom's refund |
+| Receipts with no match | The duplicate ride, Burns Road Tea Stall (cash), Northgate (file 12), and both Saddar receipts until Phase 5 |
+| Charges with no match | Six without a receipt, and Saddar's Rs 15,500 until Phase 5 |
+
+### Who sees what in Phase 2
+
+Owners import statements, type rates, see every charge and confirm matches. Members see the match on their own receipts, with that one charge, and cannot confirm it. Everything else answers as if it did not exist.
+
+### Approved packages for Phase 2
+
+SciPy, for choosing the best set of pairs, and RapidFuzz, for comparing vendor names with bank descriptions. Both only in the API and worker. SciPy brings NumPy with it. Pin exact versions.
+
+### Approved database changes for Phase 2
+
+The five tables as listed in `docs/ARCHITECTURE.md`, plus `org_id` on `fx_rates`, and the rate, its date and its source on `matches`. `accounts` gets `version`, under the existing rule for editable tables. `unique (account_id, fingerprint)` on charges was already in the architecture.
+
+### Ask before the migration
+
+These were not in the plan the owner approved. Ask once, at the start:
+
+1. `charges.base_amount_minor` may be empty while there is no rate. Without this, a statement could not be imported until every rate was typed.
+2. `charges.import_id`, so each charge shows which statement it came from.
+3. One match row for each pair of receipt and charge, and only the states `proposed`, `confirmed` and `rejected`. Keeping the rejected ones stops the app from proposing them again.
+
+### Not in this phase
+
+- No Approve button. Approval saves the match and the split together, in Phase 3.
+- One payment for several receipts, and several payments for one receipt. Both are in Phase 5.
+- A live source for exchange rates, and PDF statements.
 
 ## Phase 1: approved plan, finished
 
@@ -227,6 +333,14 @@ Pin exact versions and commit the lockfiles.
 | 17 Dec 2026 | A person's corrections are saved as extractions with provider `person`, so no columns were added. | Claude |
 | 17 Dec 2026 | 60 files per person per hour. | Claude |
 | 17 Dec 2026 | People land on the Inbox after signing in. Members no longer see a Projects link they can't use. | Claude |
+| 17 Dec 2026 | Phase 2 plan approved, with additions for CSV formats, the import preview, more matching tests and one repeat of the 12-file upload. | Owner |
+| 17 Dec 2026 | SciPy and RapidFuzz are approved. | Owner |
+| 17 Dec 2026 | An owner types exchange rates for now, each with a date and a source. `fx_rates` gets an `org_id`. Without a rate for the date, use the latest earlier one up to 7 days old and say its date. Otherwise show "No rate for this date". Store the rate used with each match. | Owner |
+| 17 Dec 2026 | If a date in a statement could be read two ways, ask. Never guess. | Owner |
+| 17 Dec 2026 | No match is ever confirmed automatically. A person confirms every one. | Owner |
+| 17 Dec 2026 | Matching weights are not tuned to pass only the samples. | Owner |
+| 17 Dec 2026 | The $2 OpenAI limit covers Phases 1 and 2 together. $1.49 was left when Phase 2 was approved. | Owner |
+| 17 Dec 2026 | The four details used in Phase 1 were the right ones: who can correct vendors, what passing `make eval` means, "Already added" without details for members, and HEIC photos. | Owner |
 
 ## Setup the owner still has to do
 
