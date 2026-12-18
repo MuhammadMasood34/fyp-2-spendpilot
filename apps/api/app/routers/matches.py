@@ -38,7 +38,11 @@ def list_candidates(
     rejected = bank.matches.of_receipt(receipt_id, REJECTED)
     hidden = {charge.id for _, charge, _ in rejected}
     if q.strip():
-        where = [says(q.strip(), parse_amount(q)), ~has_match(CONFIRMED)]
+        where = [
+            says(q.strip(), parse_amount(q)),
+            ~has_match(CONFIRMED),
+            Charge.import_id.is_not(None),  # never a cash charge
+        ]
         rows, _ = bank.charges.listed(where, limit=SHOWN, cursor=None)
         found = bank.compare(receipt_id, [row.charge for row in rows])
         by_id = {row.charge.id: row for row in rows}

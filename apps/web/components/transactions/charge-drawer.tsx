@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ChargeSplit } from "@/components/splits/charge-split";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import { Drawer } from "@/components/ui/overlay";
@@ -64,7 +65,7 @@ function Detail({ charge }: { charge: ChargeDetail }) {
   }
   if (rate) facts.push(["Rate", `${rateWords(rate)}, from ${formatDay(rate.on)}. ${rate.source}`]);
   if (fee) facts.push(["Card fee", formatMoney(fee)]);
-  facts.push(["Imported", formatDate(charge.imported_at, timezone)]);
+  if (charge.imported_at) facts.push(["Imported", formatDate(charge.imported_at, timezone)]);
 
   return (
     <>
@@ -82,6 +83,7 @@ function Detail({ charge }: { charge: ChargeDetail }) {
           No rate for this date. Until you add one, this charge is left out of every total.
         </Note>
       )}
+      <ChargeSplit charge={charge} />
       <h3 className="mt-[22px] mb-2 font-medium">Receipt</h3>
       {charge.receipts.length === 0 ? (
         <Note

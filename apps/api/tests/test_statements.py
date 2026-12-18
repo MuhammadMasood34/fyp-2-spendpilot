@@ -109,6 +109,7 @@ def test_the_preview_says_why_a_row_cannot_be_read(boss: Person) -> None:
         "already_imported": 0,
         "unreadable": 3,
         "waiting_for_rate": 1,
+        "paid_in_cash": [],
     }
 
 

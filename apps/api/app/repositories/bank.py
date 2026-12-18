@@ -26,6 +26,7 @@ from app.repositories.receipts import OPEN
 from app.repositories.tenant import TenantRepository, decode_place, encode_place
 
 PROPOSED, CONFIRMED, REJECTED = "proposed", "confirmed", "rejected"
+CASH = "cash"
 
 
 class AccountRepository(TenantRepository[Account]):
@@ -107,11 +108,15 @@ class ChargeRepository(TenantRepository[Charge]):
         )
 
     def between(self, first: date, last: date) -> Sequence[Charge]:
+        """Bank charges only: a cash charge already has its receipt."""
         return self._session.scalars(
             self._rows()
-            .where(Charge.posted_on.between(first, last))
+            .where(Charge.posted_on.between(first, last), Charge.import_id.is_not(None))
             .order_by(Charge.posted_on, Charge.id)
         ).all()
+
+    def of_import(self, import_id: UUID) -> list[Charge]:
+        return list(self._session.scalars(self._rows().where(Charge.import_id == import_id)))
 
     def needing_rate(
         self, base: Currency, pair: Collection[Currency], first: date, last: date
@@ -299,11 +304,19 @@ class MatchableRepository:
         rows = self._session.execute(self._query())
         return [(row[0], row[1], row[2]) for row in rows]
 
-    def receipt(self, receipt_id: UUID) -> tuple[Receipt, str | None, list[str] | None] | None:
-        row = self._session.execute(self._query().where(Receipt.id == receipt_id)).one_or_none()
+    def receipt(
+        self, receipt_id: UUID, *, approved_too: bool = False
+    ) -> tuple[Receipt, str | None, list[str] | None] | None:
+        """approved_too: an approved receipt keeps its confirmed match, which an owner may agree
+        to work out again with a corrected rate."""
+        query = self._query(approved_too=approved_too).where(Receipt.id == receipt_id)
+        row = self._session.execute(query).one_or_none()
         return (row[0], row[1], row[2]) if row else None
 
-    def _query(self) -> Select[Receipt, str | None, list[str] | None]:
+    def _query(
+        self, *, approved_too: bool = False
+    ) -> Select[Receipt, str | None, list[str] | None]:
+        statuses = (*OPEN, "approved") if approved_too else OPEN
         return (
             select(Receipt, Vendor.name, Vendor.aliases)
             .join(
@@ -317,8 +330,66 @@ class MatchableRepository:
                 Receipt.org_id == self._org_id,
                 Receipt.total_minor.is_not(None),
                 Receipt.issued_on.is_not(None),
-                Document.status.in_(OPEN),
+                Document.status.in_(statuses),
                 or_(Document.duplicate_of.is_(None), Document.duplicate_reason == "kept"),
             )
             .order_by(Receipt.id)
+        )
+
+
+class CashRepository:
+    """Cash accounts and the receipts paid from them."""
+
+    def __init__(self, session: Session, org_id: UUID) -> None:
+        self._session = session
+        self._org_id = org_id
+
+    def add_account(self, currency: str, name: str) -> Account | None:
+        """None when the organization already has a Cash account in this currency. The unique
+        index decides, so two requests at once still make one."""
+        return self._session.scalar(
+            insert(Account)
+            .values(org_id=self._org_id, name=name, kind=CASH, currency=currency)
+            .on_conflict_do_nothing(
+                index_elements=["org_id", "currency"], index_where=Account.kind == CASH
+            )
+            .returning(Account)
+        )
+
+    def account(self, currency: str) -> Account | None:
+        return self._session.scalar(
+            select(Account).where(
+                Account.org_id == self._org_id, Account.kind == CASH, Account.currency == currency
+            )
+        )
+
+    def receipts(self) -> list[tuple[Receipt, str | None, list[str] | None]]:
+        """Receipts confirmed to a cash charge, with their vendor's name and aliases."""
+        rows = self._session.execute(
+            select(Receipt, Vendor.name, Vendor.aliases)
+            .join(Match, and_(Match.org_id == Receipt.org_id, Match.receipt_id == Receipt.id))
+            .join(Charge, and_(Charge.org_id == Match.org_id, Charge.id == Match.charge_id))
+            .outerjoin(
+                Vendor, and_(Vendor.org_id == Receipt.org_id, Vendor.id == Receipt.vendor_id)
+            )
+            .where(
+                Receipt.org_id == self._org_id,
+                Match.state == CONFIRMED,
+                Charge.import_id.is_(None),
+                Receipt.issued_on.is_not(None),
+                Receipt.total_minor.is_not(None),
+            )
+            .order_by(Receipt.id)
+        )
+        return [(row[0], row[1], row[2]) for row in rows]
+
+    def status_of(self, receipt_id: UUID) -> str | None:
+        """The status of a receipt's document."""
+        return self._session.scalar(
+            select(Document.status)
+            .join(
+                Receipt,
+                and_(Receipt.org_id == Document.org_id, Receipt.document_id == Document.id),
+            )
+            .where(Receipt.org_id == self._org_id, Receipt.id == receipt_id)
         )

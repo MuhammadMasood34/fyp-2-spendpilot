@@ -11,6 +11,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from app.domain.matching import (
+    CONFIDENT,
     AmountFit,
     Candidate,
     ChargeFacts,
@@ -20,6 +21,7 @@ from app.domain.matching import (
     has_room,
     propose,
     score_pair,
+    vendor_of_text,
 )
 from app.domain.money import Currency
 from app.domain.rates import Rate
@@ -204,6 +206,114 @@ def test_a_description_confirmed_before_is_known() -> None:
     assert found.reasons.vendor is VendorFit.KNOWN
 
 
+# Remembering cleaned bank text (the owner's rules of 18 December 2026)
+
+NORTHWIND = "Northwind Traders"
+
+
+def taught(*texts: str, vendor: str = NORTHWIND) -> History:
+    return History(descriptions={uuid5(SPACE, vendor): list(texts)})
+
+
+def test_cleaned_text_teaches_the_next_reference_number() -> None:
+    """ "PDL4662 HOLDINGS" once taught nothing about "PDL4663 HOLDINGS"."""
+    bill = receipt("bill", NORTHWIND, DAY, 250000)
+    next_one = charge("next", "PDL4663 HOLDINGS", DAY, 250000)
+    assert propose([bill], [next_one], RATES, NOTHING) == []
+    (found,) = propose([bill], [next_one], RATES, taught("PDL4662 HOLDINGS"))
+    assert found.reasons.vendor is VendorFit.LEARNED
+
+
+def test_cleaned_text_leaves_out_generic_words_cities_and_countries() -> None:
+    bill = receipt("bill", NORTHWIND, DAY, 250000)
+    later = charge("later", "POS NWT SERVICES LAHORE PK 9921", DAY, 250000)
+    (found,) = propose([bill], [later], RATES, taught("NWT SERVICES KARACHI 4471"))
+    assert found.reasons.vendor is VendorFit.LEARNED
+
+
+def test_cleaned_text_needs_four_letters_that_identify_the_vendor() -> None:
+    bill = receipt("bill", NORTHWIND, DAY, 250000)
+    later = charge("later", "POS ABC 9921 KHI", DAY, 250000)
+    assert propose([bill], [later], RATES, taught("CARD PAYMENT ABC 4471")) == []
+
+
+def test_cleaned_text_confirmed_for_two_vendors_is_unknown_for_both() -> None:
+    bill = receipt("bill", NORTHWIND, DAY, 250000)
+    later = charge("later", "PDL4663 HOLDINGS", DAY, 250000)
+    both = History(
+        descriptions={
+            uuid5(SPACE, NORTHWIND): ["PDL4662 HOLDINGS"],
+            uuid5(SPACE, "Marina Dental"): ["PDL1200 HOLDINGS"],
+        }
+    )
+    assert propose([bill], [later], RATES, both) == []
+    other = receipt("other", "Marina Dental", DAY, 250000)
+    assert propose([other], [later], RATES, both) == []
+
+
+def test_cleaned_text_for_another_vendor_teaches_this_one_nothing() -> None:
+    bill = receipt("bill", NORTHWIND, DAY, 250000)
+    later = charge("later", "PDL4663 HOLDINGS", DAY, 250000)
+    assert propose([bill], [later], RATES, taught("PDL4662 HOLDINGS", vendor="Marina")) == []
+
+
+def test_a_match_that_relies_only_on_cleaned_text_is_never_confident() -> None:
+    bill = receipt("bill", NORTHWIND, DAY, 250000)
+    later = charge("later", "PDL4663 HOLDINGS", DAY, 250000)
+    history = taught("PDL4662 HOLDINGS")
+    (found,) = propose([bill], [later], RATES, history)
+    assert found.score >= CONFIDENT
+    assert not found.confident
+    # The same text exactly, or a name that fits by itself, can still be.
+    again = charge("again", "PDL4662 HOLDINGS", DAY, 250000)
+    (exact,) = propose([bill], [again], RATES, history)
+    assert exact.reasons.vendor is VendorFit.KNOWN
+    assert exact.confident
+    named = charge("named", "NORTHWIND TRADERS KHI", DAY, 250000)
+    (alike,) = propose([bill], [named], RATES, history)
+    assert alike.reasons.vendor is VendorFit.ALIKE
+    assert alike.confident
+
+
+# Never confident while something else could fit (the owner's rule of 18 December 2026)
+
+
+def test_never_confident_when_another_charge_could_also_be_proposed() -> None:
+    """However far ahead it scores. A 0.15 lead once let a wrong one through."""
+    bill = receipt("bill", "Summit Design Studio", DAY, 250000)
+    best = charge("best", "SUMMIT DESIGN STUDIO", DAY, 250000)
+    weaker = charge("weaker", "SUMMIT STUDIOS", DAY + days(5), 250000)
+    assert score_pair(bill, weaker, RATES, NOTHING).can_be_proposed
+    lead = (
+        score_pair(bill, best, RATES, NOTHING).score
+        - score_pair(bill, weaker, RATES, NOTHING).score
+    )
+    assert lead >= 1_500
+    (found,) = propose([bill], [best, weaker], RATES, NOTHING)
+    assert found.charge_id == best.id
+    assert not found.confident
+    (alone,) = propose([bill], [best], RATES, NOTHING)
+    assert alone.confident
+
+
+def test_never_confident_when_another_receipt_could_also_be_proposed() -> None:
+    bill = receipt("bill", "Summit Design Studio", DAY, 250000)
+    twin = receipt("twin", "Summit Design Studio", DAY - days(3), 250000)
+    paid = charge("paid", "SUMMIT DESIGN STUDIO", DAY, 250000)
+    assert score_pair(twin, paid, RATES, NOTHING).can_be_proposed
+    (found,) = propose([bill, twin], [paid], RATES, NOTHING)
+    assert found.receipt_id == bill.id
+    assert not found.confident
+
+
+def test_a_charge_that_could_not_be_proposed_is_no_rival() -> None:
+    bill = receipt("bill", "Summit Design Studio", DAY, 250000)
+    best = charge("best", "SUMMIT DESIGN STUDIO", DAY, 250000)
+    unrelated = charge("unrelated", "MARINA DENTAL", DAY, 250000)
+    (found,) = propose([bill], [best, unrelated], RATES, NOTHING)
+    assert found.confident
+
+
 # Refunds, rejections and room
 
 
@@ -285,3 +395,28 @@ def test_the_scores_reported_by_make_eval_hold() -> None:
     assert score.should == 500
     assert score.precision >= 90
     assert score.confident_precision >= 98
+
+
+# A charge with no receipt, for rules and split suggestions
+
+
+def test_a_charge_takes_its_vendor_from_text_a_person_confirmed() -> None:
+    assert vendor_of_text(taught("MODELYARD* API USAGE"), "modelyard* api-usage") == uuid5(
+        SPACE, NORTHWIND
+    )
+
+
+def test_a_charge_takes_no_vendor_from_cleaned_text_alone() -> None:
+    """Cleaned text is enough to propose a match, never to name the vendor by itself."""
+    assert vendor_of_text(taught("PDL4662 HOLDINGS"), "PDL4663 HOLDINGS") is None
+
+
+def test_text_confirmed_for_two_vendors_names_neither() -> None:
+    both = History(
+        descriptions={
+            uuid5(SPACE, NORTHWIND): ["SHARED GATEWAY"],
+            uuid5(SPACE, "Marina Dental"): ["Shared Gateway"],
+        }
+    )
+    assert vendor_of_text(both, "SHARED GATEWAY") is None
+    assert vendor_of_text(NOTHING, "SHARED GATEWAY") is None

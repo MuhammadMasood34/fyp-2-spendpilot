@@ -20,6 +20,8 @@ from app.models import (
     AuditEvent,
     Charge,
     Client,
+    ClientStatement,
+    ClientStatementLine,
     Document,
     DocumentEvent,
     Extraction,
@@ -30,6 +32,9 @@ from app.models import (
     Project,
     Receipt,
     ReceiptLine,
+    Rule,
+    SplitLine,
+    SplitSet,
     StatementImport,
     Vendor,
 )
@@ -51,6 +56,11 @@ type TenantModel = (
     | Charge
     | FxRate
     | Match
+    | Rule
+    | SplitSet
+    | SplitLine
+    | ClientStatement
+    | ClientStatementLine
 )
 
 

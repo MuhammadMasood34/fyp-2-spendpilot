@@ -13,6 +13,7 @@ from app.models import (
     AuditEvent,
     Charge,
     Client,
+    ClientStatement,
     Document,
     FxRate,
     Invitation,
@@ -21,6 +22,8 @@ from app.models import (
     Organization,
     Project,
     Receipt,
+    Rule,
+    SplitSet,
     StatementImport,
     Vendor,
 )
@@ -40,10 +43,11 @@ _FIELDS: dict[type[object], tuple[str, ...]] = {
         "headcount",
         "color_slot",
         "archived_at",
+        "billing",
         "version",
     ),
     Invitation: ("email", "role", "expires_at", "accepted_at", "revoked_at"),
-    Vendor: ("name", "aliases", "version"),
+    Vendor: ("name", "aliases", "monthly", "version"),
     Document: ("file_name", "status", "project_id", "duplicate_of", "duplicate_reason"),
     Receipt: (
         "document_id",
@@ -56,7 +60,7 @@ _FIELDS: dict[type[object], tuple[str, ...]] = {
         "kind",
         "version",
     ),
-    Account: ("name", "currency", "last4", "version"),
+    Account: ("name", "kind", "currency", "last4", "version"),
     StatementImport: ("account_id", "file_sha256", "row_count", "new_count"),
     Charge: (
         "account_id",
@@ -81,6 +85,9 @@ _FIELDS: dict[type[object], tuple[str, ...]] = {
         "fx_rate_date",
         "fx_rate_source",
     ),
+    Rule: ("priority", "conditions", "split", "enabled", "version"),
+    SplitSet: ("charge_id", "version", "method", "rule_id", "reason", "is_current"),
+    ClientStatement: ("project_id", "period", "state", "markup_bp", "total_minor", "version"),
 }
 
 
@@ -90,7 +97,7 @@ def snapshot(row: object) -> dict[str, Any]:
 
 
 def _plain(value: Any) -> Any:  # noqa: ANN401
-    if value is None or isinstance(value, int | str | list):
+    if value is None or isinstance(value, int | str | list | dict):
         return value
     if isinstance(value, Decimal):
         return format(value.normalize(), "f")  # 281.5, whether or not it came from the database

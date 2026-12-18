@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Query, Request, Response
 
 from app import audit
+from app.approvals import Approvals
 from app.context import OrgCaller, OrgCallerDep
 from app.domain.cards import mask_card_numbers
 from app.domain.checks import FIELDS
@@ -135,7 +136,8 @@ def document_out(caller: OrgCaller, document_id: UUID) -> DocumentOut:
     if found is None or progress is None:
         raise not_found("receipt")
     document, receipt, reading = found.document, found.receipt, found.reading
-    bank = receipt_match(caller, receipt) if receipt and document.status in OPEN else None
+    bank = receipt_match(caller, receipt, document) if receipt and document.status in OPEN else None
+    approval = Approvals(caller).approval_out(document, receipt) if receipt else None
     row = InboxRow(
         document,
         found.vendor_name,
@@ -160,6 +162,7 @@ def document_out(caller: OrgCaller, document_id: UUID) -> DocumentOut:
         duplicate=duplicate,
         receipt=receipt_out(caller, found),
         bank=bank,
+        approval=approval,
     )
 
 

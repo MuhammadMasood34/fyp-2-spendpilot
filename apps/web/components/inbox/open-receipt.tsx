@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ApprovePanel } from "@/components/splits/approve-panel";
 import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import { ReceiptViewer, type Mark } from "@/components/ui/receipt-viewer";
@@ -114,6 +115,18 @@ function Review({ document, progress }: ReviewProps) {
             bank={document.bank}
             unsure={document.unsure}
             suspected={document.possible_duplicate}
+          />
+        )}
+        {!busy && document.receipt && (
+          <ApprovePanel
+            key={[
+              document.id,
+              document.status,
+              document.bank?.splitting?.charge_id,
+              document.bank?.splitting?.current?.version,
+              document.bank?.splitting?.suggestion?.source,
+            ].join("-")}
+            document={document}
           />
         )}
       </div>

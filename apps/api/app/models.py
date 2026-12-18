@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy import (
     CHAR,
     BigInteger,
+    Boolean,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -121,6 +122,7 @@ class Project(Tenant, Base):
     headcount: Mapped[int | None]
     color_slot: Mapped[int | None]
     archived_at: Mapped[datetime | None]
+    billing: Mapped[str] = mapped_column(server_default=text("'billable'"))
     version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
 
 
@@ -134,6 +136,7 @@ class Vendor(Tenant, Base):
     name: Mapped[str]
     category: Mapped[str | None]
     aliases: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    monthly: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
 
 
@@ -264,10 +267,22 @@ class ReceiptLine(Tenant, Base):
 
 
 class Account(Tenant, Base):
+    """kind is bank or cash, and never changes. There is one cash account per currency."""
+
     __tablename__ = "accounts"
-    __table_args__ = (UniqueConstraint("org_id", "id", name="uq_accounts_org_id_id"),)
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_accounts_org_id_id"),
+        Index(
+            "uq_accounts_org_id_currency_cash",
+            "org_id",
+            "currency",
+            unique=True,
+            postgresql_where=text("kind = 'cash'"),
+        ),
+    )
 
     name: Mapped[str]
+    kind: Mapped[str] = mapped_column(server_default=text("'bank'"))
     currency: Mapped[str] = mapped_column(CHAR(3))
     last4: Mapped[str | None] = mapped_column(CHAR(4))
     holder_user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
@@ -318,7 +333,7 @@ class Charge(Tenant, Base):
     )
 
     account_id: Mapped[UUID]
-    import_id: Mapped[UUID]
+    import_id: Mapped[UUID | None]  # Empty only on a cash account
     vendor_id: Mapped[UUID | None]
     posted_on: Mapped[date]
     description: Mapped[str]
@@ -372,6 +387,124 @@ class Match(Tenant, Base):
     fx_rate_used: Mapped[Decimal | None] = mapped_column(Numeric(18, 8))
     fx_rate_date: Mapped[date | None]
     fx_rate_source: Mapped[str | None]
+
+
+class Rule(Tenant, Base):
+    """When a charge's vendor is conditions["vendor_id"], suggest split. A person still approves."""
+
+    __tablename__ = "rules"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_rules_org_id_id"),
+        Index("ix_rules_org_id_priority", "org_id", "priority", "created_at"),
+    )
+
+    priority: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    conditions: Mapped[dict[str, Any]]
+    split: Mapped[dict[str, Any]]
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+
+
+class SplitSet(Tenant, Base):
+    """One version of how a charge is shared. Its lines never change; only is_current does."""
+
+    __tablename__ = "split_sets"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_split_sets_org_id_id"),
+        UniqueConstraint("charge_id", "version", name="uq_split_sets_charge_id_version"),
+        ForeignKeyConstraint(
+            ["org_id", "charge_id"], ["charges.org_id", "charges.id"], name="fk_split_sets_charge"
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "rule_id"], ["rules.org_id", "rules.id"], name="fk_split_sets_rule"
+        ),
+        Index(
+            "uq_split_sets_charge_id_current",
+            "charge_id",
+            unique=True,
+            postgresql_where=text("is_current"),
+        ),
+        Index("ix_split_sets_org_id_charge_id", "org_id", "charge_id"),
+    )
+
+    charge_id: Mapped[UUID]
+    version: Mapped[int]
+    method: Mapped[str]
+    rule_id: Mapped[UUID | None]
+    reason: Mapped[str]
+    is_current: Mapped[bool] = mapped_column(Boolean)
+
+
+class SplitLine(Tenant, Base):
+    """billing is billable, included or internal. Only billable lines go to a client."""
+
+    __tablename__ = "split_lines"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_split_lines_org_id_id"),
+        ForeignKeyConstraint(
+            ["org_id", "split_set_id"],
+            ["split_sets.org_id", "split_sets.id"],
+            name="fk_split_lines_split_set",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "project_id"],
+            ["projects.org_id", "projects.id"],
+            name="fk_split_lines_project",
+        ),
+        Index("ix_split_lines_split_set_id", "split_set_id"),
+        Index("ix_split_lines_org_id_project_id", "org_id", "project_id"),
+    )
+
+    split_set_id: Mapped[UUID]
+    project_id: Mapped[UUID]
+    share_bp: Mapped[int]
+    amount_minor: Mapped[int] = mapped_column(BigInteger)
+    billing: Mapped[str]
+
+
+class ClientStatement(Tenant, Base):
+    """A draft has no lines of its own: they are worked out when it is shown. Issuing saves them,
+    with the total. period is the first day of the month."""
+
+    __tablename__ = "client_statements"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_client_statements_org_id_id"),
+        ForeignKeyConstraint(
+            ["org_id", "project_id"],
+            ["projects.org_id", "projects.id"],
+            name="fk_client_statements_project",
+        ),
+        Index("ix_client_statements_org_id_project_id", "org_id", "project_id", "period"),
+    )
+
+    project_id: Mapped[UUID]
+    period: Mapped[date]
+    state: Mapped[str] = mapped_column(server_default=text("'draft'"))
+    markup_bp: Mapped[int]
+    total_minor: Mapped[int | None] = mapped_column(BigInteger)
+    share_token_hash: Mapped[str | None]
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+
+
+class ClientStatementLine(Tenant, Base):
+    __tablename__ = "client_statement_lines"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["org_id", "statement_id"],
+            ["client_statements.org_id", "client_statements.id"],
+            name="fk_client_statement_lines_statement",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "split_line_id"],
+            ["split_lines.org_id", "split_lines.id"],
+            name="fk_client_statement_lines_split_line",
+        ),
+        Index("ix_client_statement_lines_statement_id", "statement_id"),
+        Index("ix_client_statement_lines_split_line_id", "split_line_id"),
+    )
+
+    statement_id: Mapped[UUID]
+    split_line_id: Mapped[UUID]
 
 
 class AuditEvent(Tenant, Base):

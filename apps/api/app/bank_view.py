@@ -13,6 +13,7 @@ from app.models import Account, Charge, Match
 from app.repositories.bank import CONFIRMED, ChargeRow, MatchRow
 from app.schemas import (
     AccountOut,
+    CashLookalike,
     ChargeBrief,
     ChargeDetail,
     ChargeOut,
@@ -23,6 +24,8 @@ from app.schemas import (
     MatchState,
     MissingRate,
     RateUsed,
+    SplitPanel,
+    SplitPart,
 )
 
 
@@ -38,6 +41,7 @@ def account_out(account: Account) -> AccountOut:
     return AccountOut(
         id=account.id,
         name=account.name,
+        kind="cash" if account.kind == "cash" else "bank",
         currency=Currency(account.currency),
         last4=account.last4,
     )
@@ -63,7 +67,9 @@ def charge_brief(charge: Charge, account: Account) -> ChargeBrief:
     )
 
 
-def charge_out(row: ChargeRow, matches: Sequence[MatchRow], base: Currency) -> ChargeOut:
+def charge_out(
+    row: ChargeRow, matches: Sequence[MatchRow], base: Currency, split: Sequence[SplitPart] = ()
+) -> ChargeOut:
     charge = row.charge
     if any(item.match.state == CONFIRMED for item in matches):
         status = ChargeStatus.MATCHED
@@ -87,19 +93,29 @@ def charge_out(row: ChargeRow, matches: Sequence[MatchRow], base: Currency) -> C
             )
             for item in matches
         ],
+        split=list(split),
     )
 
 
 def charge_detail(
-    row: ChargeRow, matches: Sequence[MatchRow], base: Currency, rates: Sequence[Rate]
+    row: ChargeRow,
+    matches: Sequence[MatchRow],
+    base: Currency,
+    rates: Sequence[Rate],
+    *,
+    split: Sequence[SplitPart],
+    splitting: SplitPanel,
+    paid_in_cash: CashLookalike | None,
 ) -> ChargeDetail:
     charge = row.charge
     used = _rate_behind(charge, base, rates)
     return ChargeDetail(
-        **charge_out(row, matches, base).model_dump(),
+        **charge_out(row, matches, base, split).model_dump(),
         rate=rate_used(used) if used else None,
         fee=money(charge.fee_minor, charge.currency) if charge.fee_minor else None,
-        imported_at=charge.created_at,
+        imported_at=charge.created_at if charge.import_id is not None else None,
+        paid_in_cash=paid_in_cash,
+        splitting=splitting,
     )
 
 

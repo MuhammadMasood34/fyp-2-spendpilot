@@ -100,7 +100,7 @@ Rates are typed by an owner, with a date and a source. Without one for the day, 
 | Signal | Weight | Full marks |
 |---|---|---|
 | Amount | 0.50 | Exact, or converted with the account's usual fee. A believable fee on an account whose usual fee is not known yet gets 0.8 of the marks, because anything in a 6% range would look the same |
-| Vendor | 0.30 | A bank text a person confirmed for this vendor before, otherwise RapidFuzz's token set ratio: nothing below 50, full marks from 90 |
+| Vendor | 0.30 | A bank text a person confirmed for this vendor before, otherwise RapidFuzz's token set ratio: nothing below 50, full marks from 90. From Phase 3, also full marks when only the cleaned text was confirmed (see below) |
 | Date | 0.15 | Same day, fading to zero at the edge of the window |
 | Context | 0.05 | Same account as this vendor's last match |
 
@@ -112,11 +112,13 @@ Rates are typed by an owner, with a date and a source. Without one for the day, 
 
 | Result | Action |
 |---|---|
-| Score at least 0.92 and at least 0.15 ahead of the next | Propose as confident |
+| Score at least 0.92, at least 0.15 ahead of the next, no other charge or receipt that could also be proposed for either side, and not relying on cleaned text alone | Propose as confident |
 | Score 0.60 to 0.92 | Propose, and say to look closely |
 | Below 0.60, an amount that doesn't fit, or nothing in the bank's text that points to the vendor | Leave unmatched |
 
 An exact amount alone is not enough: an ATM withdrawal or another shop can share it.
+
+**Remembering bank text** (owner's rules of 18 December 2026, in `domain/bank_text.py`). Each confirmed match teaches its bank text to its vendor, in that organization only. The history is rebuilt from confirmed matches every time, so undoing a match forgets it. Texts are compared exactly, without case and punctuation, and also cleaned: without reference numbers, generic words such as POS, PURCHASE, PAYMENT, TRANSFER, ATM and CARD, city names and two-letter country codes. At least four letters that identify the vendor must remain, or the cleaned text means nothing. Cleaned text confirmed for two vendors is unknown for both, and a match that relies only on cleaned text is never confident. So "PDL4662 HOLDINGS" now teaches "PDL4663 HOLDINGS".
 
 **Nothing is confirmed automatically.** A person confirms every match, however high its score. This is the owner's rule from 17 December 2026. A pair a person turned down is not proposed again until they undo that.
 
@@ -130,11 +132,11 @@ An exact amount alone is not enough: an ATM withdrawal or another shop can share
 2. Round all of them down.
 3. Give the leftover minor units, one each, to the shares with the largest remainders. Break ties by project order so the result never changes.
 
-For refunds, split the positive amount and negate the parts.
+Percentages go through basis points. Equal shares, headcount and receipt lines divide the amount itself by their weights, so three equal parts of Rs 24,355.00 are 8,118.34, 8,118.33 and 8,118.33, never parts worked out from rounded percentages. A fixed amount is taken as it is and must add up. For refunds, split the positive amount and negate the parts. The database checks it again: a current split's lines add up to the charge's booked cost and to 10,000 basis points.
 
 Where a suggestion comes from, in order:
 
-1. A matching rule
+1. A matching rule for the vendor. The vendor comes from the matched receipt, or with no receipt from bank text a person confirmed for exactly one vendor. Cleaned text is not enough to name it
 2. Receipt lines that name a project, API key, domain or cloud tag
 3. The last approved split for this vendor, if the last three agree
 4. The uploader's project
@@ -181,6 +183,10 @@ These samples are few and made by us. They show the checks work, not how well re
 **Matching so far** (`make eval ARGS=--matching`, free):
 
 - The samples: 7 proposed, 7 right, of the 7 receipts that have their own charge. Precision and recall 100%. The smaller Modelyard charge is not used. The two Saddar receipts share one payment and wait for Phase 5.
-- 500 made-up pairs from a fixed seed, matched month by month with a person confirming the right ones. Nothing was tuned on them: 432 proposed, 427 right, so precision 98.8% and recall 85.4%. Precision is 99.6% on the 250 marked confident. The 5 wrong ones were pairs of nearly equal dollar amounts whose bank text shared one word, such as two "WILLOW*" charges of about Rs 5,677, and one of them was marked confident. Of the 68 missed, 44 had bank text with nothing of the vendor's name, 18 had no rate, 4 were posted outside the window and 2 scored too low. Every wrong and missed match is in `apps/api/evals/matching.json`.
+- 500 made-up pairs from a fixed seed, matched month by month with a person confirming the right ones. Nothing was tuned on them. In Phase 2: 432 proposed, 427 right, so precision 98.8% and recall 85.4%; precision 99.6% on the 250 marked confident.
+- In Phase 3, with the "never confident when two fit" rule and cleaned bank text, on the same seed (20261217): 434 proposed, 429 right, precision 98.8%, recall 85.8%, and 99.5% on the 222 marked confident. The 5 wrong ones are pairs of nearly equal amounts whose bank text shares one word, such as two "WILLOW*" charges of about Rs 5,677. One is still marked confident: Summit, $20, proposed "SUMMIT* SUBSCRIPTION" while the right charge, "SUMMIT* USAGE" two days earlier, had no rate, so it could not be proposed and was not a rival. Of the 66 missed, 42 had bank text with nothing of the vendor's name, 18 had no rate, 4 were posted outside the window and 2 scored too low.
+- On a new seed (20261218), looked at once and not tuned on: 442 proposed, 439 right, precision 99.3%, recall 87.8%, and 100% of the 184 marked confident. The 3 wrong ones are two "EMBER COFFEE HOUSE" charges swapped and two Pioneer Print Works charges of the same amount a day apart. Of the 58 missed, 51 had nothing of the vendor's name, 6 were outside the window and 1 scored too low.
+
+Every wrong and missed match is in `apps/api/evals/matching.json`.
 
 Compare three matchers: exact amount and date, the full scorer without currency handling, and the full scorer. The gap between the last two is the main finding to report. Include failures in the report. These are targets, not results.

@@ -1,15 +1,25 @@
 # Progress
 
-Last updated: 17 December 2026.
+Last updated: 19 December 2026.
 
 **A new session starts here.** Read this file, then `CLAUDE.md`, `docs/` and `sample-data/README.md`.
 
 ## Where things stand
 
-- **Current phase:** Phase 2 is finished and committed locally. Nothing has been pushed.
-- **Next action:** build Phase 3 from "Phase 3: approved plan" below, starting with "Before splits". The owner approved it on 18 December 2026.
-- **Waiting on the owner:** nothing for this phase. The owner answered the database questions on 18 December 2026. Still: permission before any real receipt or bank statement is used.
-- **Supabase:** `.env` is filled in. All four migrations are applied to the development project, and the private `receipts` bucket exists. It holds test accounts ending in `@example.com` with copies of the samples. Confirm email is off there.
+- **Current phase:** Phase 3 is finished and committed locally. Nothing has been pushed.
+- **Next action:** the owner reviews the Phase 4 plan in `docs/ROADMAP.md`, then approves it or changes it. Build nothing until then.
+- **Waiting on the owner:** approval of the Phase 4 plan. Still: permission before any real receipt or bank statement is used.
+- **Supabase:** `.env` is filled in. All five migrations are applied to the development project, and the private `receipts` bucket exists. It holds test accounts ending in `@example.com` with copies of the samples, including "Rupee Studio", the organization Phase 3 was clicked through in. Confirm email is off there.
+
+How Phase 3 was checked, on 18 and 19 December:
+
+- `make check` passes: 746 API tests and 104 web tests. `make build` works.
+- Every split adds up exactly. Tests check it for every method, for refunds and with Hypothesis, and the database refuses a current split that doesn't add up. In the browser the four projects' spend added up to the three charges to the paisa: Rs 104,816.38 + 18,510.12 + 86,306.26 + 67,793.24 = Rs 277,426.
+- 16 protections were broken on purpose, one at a time. Tests noticed 15. The one they missed, a rule query without its `org_id` filter, was hidden by row-level security; the separation test now gives the other organization a charge that a missing filter would show, and notices.
+- In a headless Chrome against the real Supabase project, with a new owner, a new rupee organization and a member: four projects, two sample invoices read (about a cent), the statement imported, a rate typed, both invoices approved with their splits from the review panel, a rule made with "Always split Modelyard AI this way", that rule filling in the next Modelyard charge, which has no receipt, the split saved in the charge drawer, the project page with its forecast and working, a statement drafted with 10% handling, issued, its CSV, the locks, voided, a cash receipt marked "Paid in cash" and approved, the rate question answered both ways, and the member's view. 1440 and 390 pixels, light and dark. The Chrome extension was not connected, so this was driven through Chrome's DevTools protocol with a throwaway script, not kept.
+- Clicking found six problems that the tests had missed, now fixed with tests where they apply: saving a split from the drawer failed in the browser because the API didn't allow `PUT` across origins; "Update them too" for a corrected rate skipped approved receipts; a rule never reached a charge with no receipt; the panel kept naming the suggestion's source after a person changed the split; a cash receipt still showed the card-match wording with an "Undo the match" that is always refused; and the statement and project tables lost their Amount column on a phone.
+- `make eval ARGS=--matching`: the samples 7 of 7. The 500 pairs: 98.8% precision, 85.8% recall, 99.5% of the confident ones right. A new seed: 99.3%, 87.8% and 100%. Details are in `docs/AI.md`.
+- OpenAI use since Phase 1 began: $0.5177 of the $2 limit, 462 calls. Phase 3 used $0.0039, for the three receipts read in the browser check. Splits, rules, statements and matching use no model.
 
 How Phase 2 was checked, on 17 and 18 December:
 
@@ -55,7 +65,7 @@ At the end of each phase:
 4. Update this file.
 5. Show the plan for the next phase and wait.
 
-## Phase 3: approved plan
+## Phase 3: approved plan, finished
 
 Approved by the owner on 18 December 2026, with the owner's answers and additions marked **(owner)**. Spec: the Phase 3 prompt in `docs/ROADMAP.md`, plus the Splitting section of `docs/AI.md`.
 
@@ -69,24 +79,24 @@ Approved by the owner on 18 December 2026, with the owner's answers and addition
 
 ### Before splits (owner)
 
-- [ ] **A. Never confident when two charges fit.** If another charge could also be proposed for the receipt, or another receipt for the charge, the match is not marked confident, however far ahead it scores. Today only a lead of 0.15 is required, which is how "SUMMIT\* SUBSCRIPTION" was marked confident in the made-up set. Check it with **a new random seed** as well as the 500 pairs already looked at, and report both. Keep the weights as they are.
-- [ ] **B. Remember the bank text a person confirmed.** This already works. Each confirmed match teaches its bank text to its vendor, in this organization only, and the history is rebuilt from confirmed matches every time, so undoing the match forgets it. The tests that show it: `test_a_description_confirmed_before_is_known` in `tests/domain/test_matching.py` and `test_a_confirmed_match_teaches_the_fee_and_the_name` in `tests/test_matches.py`. Still to do:
+- [x] **A. Never confident when two charges fit.** If another charge could also be proposed for the receipt, or another receipt for the charge, the match is not marked confident, however far ahead it scores. Today only a lead of 0.15 is required, which is how "SUMMIT\* SUBSCRIPTION" was marked confident in the made-up set. Check it with **a new random seed** as well as the 500 pairs already looked at, and report both. Keep the weights as they are.
+- [x] **B. Remember the bank text a person confirmed.** This already works. Each confirmed match teaches its bank text to its vendor, in this organization only, and the history is rebuilt from confirmed matches every time, so undoing the match forgets it. The tests that show it: `test_a_description_confirmed_before_is_known` in `tests/domain/test_matching.py` and `test_a_confirmed_match_teaches_the_fee_and_the_name` in `tests/test_matches.py`. Still to do:
   - A test that undoing the match makes the text unknown again, and that another organization never learns it.
   - Today the text must be identical apart from case and punctuation, so "PDL4662 HOLDINGS" teaches nothing about "PDL4663 HOLDINGS". Also compare cleaned text, with the owner's rules under "Remembering bank text". Show each rule with a test.
-- [ ] **C. Try the "change a rate after confirming" question in Chrome**, both answers, and check the confirmed match and the charge's booked value after each.
+- [x] **C. Try the "change a rate after confirming" question in Chrome**, both answers, and check the confirmed match and the charge's booked value after each.
 
 ### Splits
 
-- [ ] **0. Docs.** Update `docs/ARCHITECTURE.md` with the tables, columns and rules below before the migration.
-- [ ] **1. `domain/splits.py`, tests first.** Basis points to exact amounts with the largest remainder method; ties go by project order, so the result never changes. Methods: percentage, fixed amount, equal shares, headcount and by receipt line. Refunds split the positive amount and negate the parts. Hypothesis tests: parts always add up to the total and to 10,000 basis points, no part is a float, and the same input always gives the same parts.
-- [ ] **2. Database.** `split_sets`, `split_lines`, `rules`, `client_statements` and `client_statement_lines`, with row-level security, narrow grants and links that carry `org_id`. Rules in the database: a current split set's lines add up to its amount and to 10,000 basis points (deferred trigger); one current split set per charge (partial unique index); a split line appears in at most one issued statement. Plus the two approved columns and the cash changes below.
-- [ ] **3. Suggested splits with their source**, in this order: a rule; receipt lines that name a project, such as `project=harbor` or `harbor-prod`; the last approved split for this vendor if the last three agree; the uploader's project; headcount. Always say the source. If none applies, ask. Do not guess.
-- [ ] **4. Approve.** In the review panel: the confirmed match, the split and the `approved` status are saved in one transaction with audit events. Undo, and a split history that keeps every earlier version. A charge waiting for an exchange rate can't be approved yet, because it has no value to split.
-- [ ] **5. Split editor** in the review panel and the charge drawer, like the prototype: percentage, amount, equal, headcount and by line, with "Always split this vendor this way".
-- [ ] **6. Rules.** A rules screen with on and off, and a preview of which charges a rule would touch. A rule fills in the split of the next charge from that vendor; a person still approves **(owner)**.
-- [ ] **7. Projects.** The list, and a project page with budget, spend and forecast (see "Forecast").
-- [ ] **8. Client statement.** Draft, issue and void, with markup from the client and CSV export. Cells that start with `=`, `+`, `-` or `@` are neutralized.
-- [ ] **9. Check.** Separation tests for every new endpoint and table, then the finish-phase steps. Commit locally if every item passes, then show the Phase 4 plan and wait.
+- [x] **0. Docs.** Update `docs/ARCHITECTURE.md` with the tables, columns and rules below before the migration.
+- [x] **1. `domain/splits.py`, tests first.** Basis points to exact amounts with the largest remainder method; ties go by project order, so the result never changes. Methods: percentage, fixed amount, equal shares, headcount and by receipt line. Refunds split the positive amount and negate the parts. Hypothesis tests: parts always add up to the total and to 10,000 basis points, no part is a float, and the same input always gives the same parts.
+- [x] **2. Database.** `split_sets`, `split_lines`, `rules`, `client_statements` and `client_statement_lines`, with row-level security, narrow grants and links that carry `org_id`. Rules in the database: a current split set's lines add up to its amount and to 10,000 basis points (deferred trigger); one current split set per charge (partial unique index); a split line appears in at most one issued statement. Plus the two approved columns and the cash changes below.
+- [x] **3. Suggested splits with their source**, in this order: a rule; receipt lines that name a project, such as `project=harbor` or `harbor-prod`; the last approved split for this vendor if the last three agree; the uploader's project; headcount. Always say the source. If none applies, ask. Do not guess.
+- [x] **4. Approve.** In the review panel: the confirmed match, the split and the `approved` status are saved in one transaction with audit events. Undo, and a split history that keeps every earlier version. A charge waiting for an exchange rate can't be approved yet, because it has no value to split.
+- [x] **5. Split editor** in the review panel and the charge drawer, like the prototype: percentage, amount, equal, headcount and by line, with "Always split this vendor this way".
+- [x] **6. Rules.** A rules screen with on and off, and a preview of which charges a rule would touch. A rule fills in the split of the next charge from that vendor; a person still approves **(owner)**.
+- [x] **7. Projects.** The list, and a project page with budget, spend and forecast (see "Forecast").
+- [x] **8. Client statement.** Draft, issue and void, with markup from the client and CSV export. Cells that start with `=`, `+`, `-` or `@` are neutralized.
+- [x] **9. Check.** Separation tests for every new endpoint and table, then the finish-phase steps. Commit locally if every item passes, then show the Phase 4 plan and wait.
 
 ### Cash and missing receipts (owner)
 
@@ -126,7 +136,7 @@ Approved database changes:
 
 Rules:
 
-- **One Cash account per currency**, created the first time it is needed. Code makes sure, under the organization's lock. No extra database index is added for it.
+- **One Cash account per currency**, created the first time it is needed. **Changed by the owner on 18 December 2026:** a unique index on accounts, `(org_id, currency)` where the kind is cash, allows only one, because two requests at the same moment could otherwise make two Cash accounts, and the fingerprint rule, which is per account, would then let the same receipt in twice. Two "Paid in cash" presses at the same moment on a new organization give one account and one charge; `tests/test_cash.py` tries it.
 - **No card fee** on cash. The booked cost is the receipt's total, converted at the rate for the receipt's date when its currency is not the organization's.
 - **A cash charge is never proposed** for another receipt, and never offered as a candidate or in a search.
 - **Only owners** mark or undo "Paid in cash". A receipt's date, currency and total must be settled first, and it can't be a possible duplicate.
@@ -472,7 +482,17 @@ Pin exact versions and commit the lockfiles.
 | 18 Dec 2026 | A match is never confident while another charge or receipt could also fit. Confirmed bank text is remembered per vendor and forgotten on undo. | Owner |
 | 18 Dec 2026 | A cash receipt becomes a charge on a Cash account, one per currency. `charges.import_id` may be empty only on a cash account, enforced by the database. `accounts.kind` is bank or cash. Only owners mark or undo "Paid in cash". | Owner |
 | 18 Dec 2026 | Cleaned bank text ignores reference numbers and generic words, needs four identifying letters, is unknown if two vendors share it, and never makes a match confident. | Owner |
-| 18 Dec 2026 | One Cash account per currency is made sure of in code, under the organization's lock, without a new database index. | Claude |
+| 18 Dec 2026 | ~~One Cash account per currency is made sure of in code, under the organization's lock, without a new database index.~~ Replaced by the next row. | Claude |
+| 18 Dec 2026 | A unique index allows one Cash account per organization and currency, so two presses at the same moment make one account and one charge. | Owner |
+| 18 Dec 2026 | Columns with a fixed set of values (`accounts.kind`, `projects.billing`, split methods, line billing, statement states) get check constraints, as the plan's tables imply. | Claude |
+| 18 Dec 2026 | A draft statement stores no lines; issuing writes them and the total. Opening a month's statement finds its draft or makes one. Rules and statements have `version` like other editable tables. | Claude |
+| 18 Dec 2026 | A cash charge says "Paid in cash" on an account called "Cash PKR" and so on, and its fingerprint is `cash:` and the receipt's id. It is left out of candidates, search and what matching learns. | Claude |
+| 18 Dec 2026 | Undoing "Paid in cash" is refused while the receipt is approved; undo the approval first. Undoing a match is refused for an approved receipt for the same reason. Pressing "Paid in cash" again returns the same result, even from an older screen. | Claude |
+| 18 Dec 2026 | Equal, headcount and receipt-line splits divide the amount itself, not rounded percentages, and restoring an earlier version keeps its exact parts when the charge hasn't changed. | Claude |
+| 18 Dec 2026 | One rule per vendor. "Always split this way" updates the vendor's rule if there is one. A rule for a fixed-amount split is stored as percentages, so it fits the next amount. | Claude |
+| 19 Dec 2026 | A charge with no receipt takes its vendor from bank text a person confirmed for exactly one vendor, compared without case or punctuation, so a rule reaches it. Cleaned text alone is never enough. A split saved as the rule suggested records the rule. | Claude |
+| 19 Dec 2026 | "Update them too" for a corrected rate includes confirmed matches of approved receipts. The bank charge stays the booked cost, so a rupee charge's split doesn't move; only the fee and the rate behind it do. | Claude |
+| 19 Dec 2026 | The API lets the browser use `PUT`, which saving a split needs. A test checks every method the API has against the browser's preflight. | Claude |
 | 18 Dec 2026 | Statements with DR or CR in their own column, renaming an account and setting the card holder move to Phase 4. | Owner |
 
 ## Setup the owner still has to do
@@ -540,8 +560,10 @@ Then run `python3 scripts/check_env.py`. Its output is safe to paste in chat.
 ## Known problems
 
 - The GitHub Actions workflow cannot be tested until the owner agrees to push. Until then, `make check` is run locally.
-- A client's name and default markup can be edited through the API, but there is no screen for it yet. It is needed by Phase 3.
-- `SplitBar` is built and tested but not used on a screen until Phase 3.
+- A client's name and default markup can be edited through the API, but there is no screen for it yet. A statement's handling can be changed on the statement itself.
+- Issuing and voiding a statement happen at one press, with no "are you sure". Voiding keeps the statement and frees its lines, so nothing is lost, but a client may already have the issued one.
+- After a statement is issued, opening "Client statement" again makes a new, empty draft for the same month, for charges that come later. It stays in the list until it is issued.
+- Not clicked through in the browser: the split history's "restore", the "No receipt" filter with a split charge, a double-counting warning on a real import (tests cover it), and 800 pixels.
 - The content security policy still allows inline scripts, which Next.js needs until nonces are added. Tighten it in Phase 8.
 - Each trip to the Supabase project takes about 165 ms from the owner's Mac, so a progress request takes 0.7 seconds, opening a receipt 1.4, and reading one about 13, of which the model is 2 to 3. It should be much faster when the API and worker are hosted in the same region as the database, so choose the Render region to match.
 - macOS sometimes remembers a failed lookup of the database's address for several minutes. `make doctor` then says the host name cannot be found although `.env` is right. Wait and try again.
@@ -551,5 +573,5 @@ Then run `python3 scripts/check_env.py`. Its output is safe to paste in chat.
 - Confirming a match, adding a rate or importing a statement takes about 6 seconds from the owner's Mac, because each makes around 35 trips to the Supabase project. It should be well under a second when hosted next to the database.
 - A statement whose direction is in its own column, such as "DR" or "CR" beside a plain amount, can't be read yet. Amounts with Dr or Cr written after them work.
 - An account can't be renamed, and the card holder can't be set, from a screen yet.
-- The 5 wrong matches in the made-up set were nearly equal dollar amounts whose bank text shared a word. One was marked confident. A person still confirms each one.
+- The 5 wrong matches in the made-up set were nearly equal dollar amounts whose bank text shared a word. One is still marked confident, because the right charge had no rate and so was not a rival. A person still confirms each one.
 - Not tested: a real iPhone or Android phone, and files with many pages from the real models. The limits for pages and size are tested.

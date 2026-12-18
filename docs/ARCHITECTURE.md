@@ -78,7 +78,11 @@ Editable tables also have `version integer not null default 1`. Every edit adds 
 
 A person's correction is saved as an extraction too, with `provider` and `model` set to `person`. So the newest extraction's `confidence` always describes the receipt as it stands, and the history shows who read what.
 
-**Cash** (from Phase 3). When an owner marks a receipt "Paid in cash", it becomes a charge on the organization's Cash account for that currency, created the first time it is needed, and a confirmed match to that receipt. It has no card fee, and is never proposed for another receipt. Its fingerprint comes from the receipt, so pressing twice adds one charge. Undoing removes the charge and its split together, keeps the audit history, and is refused when the split is on an issued client statement.
+**Cash** (from Phase 3). When an owner marks a receipt "Paid in cash", it becomes a charge on the organization's Cash account for that currency, created the first time it is needed, and a confirmed match to that receipt. The account is called "Cash PKR" and so on; the charge says "Paid in cash" and is valued at the rate for the receipt's date when its currency isn't the organization's. It has no card fee, and is never proposed for another receipt, offered as a candidate or found in a search. Its fingerprint is `cash:` and the receipt's id, so pressing twice adds one charge. A unique index allows one Cash account per organization and currency, so two presses at the same moment on a new organization also make one account, and then one charge (approved by the owner on 18 December 2026). Undoing removes the charge and its split together, keeps the audit history, and is refused while the receipt is approved or the split is on an issued client statement.
+
+**Splits** (from Phase 3). A split belongs to a bank charge, never to a receipt, because the charge is the booked cost. Each change adds a version: `split_sets` keeps every one, with `is_current` on the latest, and its lines are never changed, only replaced. Percentages become exact amounts by the largest remainder method; equal, headcount and receipt-line splits divide the amount itself by their weights, so equal parts differ by at most one minor unit. Each line takes its project's billable or included setting and can be changed; internal projects are always internal. A rule is `conditions: {"vendor_id": ...}` and a stored split, one per vendor; it only fills in a suggestion, and a person still approves. A charge's vendor comes from its matched receipt or, with no receipt, from bank text a person confirmed for exactly one vendor, compared without case or punctuation. Cleaned text is never enough for that.
+
+**Client statements** (from Phase 3). A draft stores no lines: it shows the project's billable split lines for the month that no issued statement holds. Issuing writes those lines and the total, with the markup rounded half away from zero, and locks them. Voiding frees them and keeps the statement. A draft for a month is found again rather than made twice.
 
 Money out is positive on a charge, and a refund is negative, the same as on receipts. `base_amount_minor` is a charge in the organization's currency. It is empty, never zero, while there is no rate for it: such a charge is left out of totals and counted as waiting. Adding the rate fills it in. A charge with a confirmed match keeps the rate it was confirmed with, and a corrected rate changes it only if an owner agrees. Statements are not stored, only their charges, with card-like numbers masked. Each import keeps its column mapping, which the account's next file starts from.
 
@@ -94,7 +98,10 @@ Constraints the database must enforce:
 - `unique (receipt_id, charge_id)` on matches, and only the three states. A charge takes one confirmed receipt for now; code checks that in one place, so Phase 5 can allow several.
 - One receipt per document, one extraction per document and version, one event per document, step and attempt, and only the statuses listed above.
 - Documents, receipts, their lines and their vendors, projects and originals all belong to the same organization: foreign keys that carry `org_id`.
-- A split line appears in at most one issued client statement.
+- A split line appears in at most one issued client statement (deferred trigger).
+- Split lines are never updated: the app role has no update grant on `split_lines`, and on `split_sets` only on `is_current`.
+- `unique (org_id, currency)` on accounts where `kind` is cash: one Cash account per currency (owner, 18 December 2026).
+- Only known values in `accounts.kind`, `projects.billing`, `split_sets.method`, `split_lines.billing` and `client_statements.state` (checks).
 - No insert or update on charges, splits or matches in a closed period.
 - `audit_events` accepts inserts only.
 - `unique (org_id, user_id, key)` on idempotency keys.
@@ -114,12 +121,13 @@ REST under `/v1`. The organization comes from an `X-Org-Id` header, checked agai
 | Clients | `GET, POST /clients`, `PATCH /clients/{id}` |
 | Invitations | `GET, POST /invitations`, `POST /invitations/{id}/revoke`; with a link and no `X-Org-Id`: `POST /invitations/preview`, `POST /invitations/accept` |
 | Documents | `POST /documents/upload-url`, `POST /documents`, `GET /documents`, `GET /documents/{id}`, `GET /documents/{id}/events`, `GET /documents/{id}/file`, `POST /documents/{id}/retry`, `POST /documents/{id}/reject` |
-| Review | `PATCH /receipts/{id}`, `POST /documents/{id}/resolve-duplicate`, `POST /receipts/{id}/vendor/preview`, `POST /receipts/{id}/vendor`, `GET /vendors`, `GET /project-names`; from Phase 3 `POST /receipts/{id}/approve` |
+| Review | `PATCH /receipts/{id}`, `POST /documents/{id}/resolve-duplicate`, `POST /receipts/{id}/vendor/preview`, `POST /receipts/{id}/vendor`, `GET /vendors`, `GET /project-names`; from Phase 3 `POST /receipts/{id}/approve`, `POST /receipts/{id}/approve/undo`, `POST /receipts/{id}/cash`, `POST /receipts/{id}/cash/undo` |
 | Bank | `GET, POST /accounts`, `POST /statements/preview`, `POST /statements/import`, `GET /charges`, `GET /charges/{id}`, `GET, POST /fx-rates`, `POST /fx-rates/preview` |
 | Matches | `GET /receipts/{id}/candidates`, `POST /matches`, `POST /matches/reject`, `POST /matches/{id}/undo` |
-| Splits | `PUT /charges/{id}/split`, `GET /charges/{id}/split-history`, `POST /splits/preview` |
-| Projects | `GET, POST /projects`, `GET, PATCH /projects/{id}`, `GET /projects/{id}/summary`, `POST /projects/{id}/statements` |
-| Rules | `GET, POST /rules`, `PATCH /rules/{id}`, `POST /rules/{id}/preview` |
+| Splits | `GET, PUT /charges/{id}/split`, `POST /charges/{id}/split/restore`, `GET /charges/{id}/split-history`, `POST /splits/preview` |
+| Projects | `GET, POST /projects`, `GET, PATCH /projects/{id}`, `GET /projects/{id}/summary` |
+| Statements | `GET, POST /projects/{id}/statements`, `GET, PATCH /statements/{id}`, `POST /statements/{id}/issue`, `POST /statements/{id}/void`, `GET /statements/{id}/csv` |
+| Rules | `GET, POST /rules`, `PATCH /rules/{id}`, `POST /rules/{id}/preview`, `GET /rules/vendors`, `PATCH /vendors/{id}/monthly` |
 | Overview | `GET /overview`, `GET /needs-attention` |
 | Later phases | `/subscriptions`, `/periods`, `/ask`, `/members`, `/exports` |
 

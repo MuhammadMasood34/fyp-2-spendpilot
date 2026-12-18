@@ -6,10 +6,13 @@ from fastapi import APIRouter, Query, Response
 from app import audit
 from app.context import OrgCaller, OwnerDep
 from app.domain.color_slots import free_slot
-from app.domain.money import Currency, Money
+from app.domain.dates import today_in
+from app.domain.forecast import month_after
+from app.domain.money import Currency, Money, SignedMoney
 from app.errors import ApiError, not_found, stale
 from app.idempotency import IdempotencyHeader, create_once
 from app.models import Project
+from app.repositories.splits import ProjectLineRepository
 from app.repositories.tenant import database_now, lock
 from app.repositories.work import ClientRepository, ProjectRepository
 from app.schemas import Page, ProjectEdit, ProjectIn, ProjectOut
@@ -17,7 +20,9 @@ from app.schemas import Page, ProjectEdit, ProjectIn, ProjectOut
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
-def _out(project: Project, currency: Currency, clients: dict[UUID, str]) -> ProjectOut:
+def _out(
+    project: Project, currency: Currency, clients: dict[UUID, str], spent: int = 0
+) -> ProjectOut:
     def money(amount: int | None) -> Money | None:
         return None if amount is None else Money(amount_minor=amount, currency=currency)
 
@@ -29,16 +34,29 @@ def _out(project: Project, currency: Currency, clients: dict[UUID, str]) -> Proj
         budget=money(project.budget_minor),
         monthly_fee=money(project.monthly_fee_minor),
         headcount=project.headcount,
+        billing="included" if project.billing == "included" else "billable",
         color_slot=project.color_slot,
         archived_at=project.archived_at,
         version=project.version,
+        spent_this_month=SignedMoney(amount_minor=spent, currency=currency),
     )
 
 
-def _one(project: Project, caller: OrgCaller) -> ProjectOut:
+def _spent(caller: OrgCaller, ids: list[UUID]) -> dict[UUID, int]:
+    first = today_in(caller.timezone, database_now(caller.session)).replace(day=1)
+    return ProjectLineRepository(caller.session, caller.org_id).spent(
+        ids, first, month_after(first)
+    )
+
+
+def project_out(project: Project, caller: OrgCaller) -> ProjectOut:
     ids = {project.client_id} if project.client_id else set()
     names = ClientRepository(caller.session, caller.org_id).names(ids)
-    return _out(project, caller.currency, names)
+    spent = _spent(caller, [project.id]).get(project.id, 0)
+    return _out(project, caller.currency, names, spent)
+
+
+_one = project_out
 
 
 def _minor(money: Money | None, caller: OrgCaller, field: str) -> int | None:
@@ -73,7 +91,11 @@ def list_projects(
     names = ClientRepository(caller.session, caller.org_id).names(
         {row.client_id for row in rows if row.client_id}
     )
-    return Page(items=[_out(row, caller.currency, names) for row in rows], next_cursor=next_cursor)
+    spent = _spent(caller, [row.id for row in rows])
+    return Page(
+        items=[_out(row, caller.currency, names, spent.get(row.id, 0)) for row in rows],
+        next_cursor=next_cursor,
+    )
 
 
 @router.get("/{project_id}")
@@ -99,6 +121,7 @@ def create_project(
                 budget_minor=_minor(body.budget, caller, "budget"),
                 monthly_fee_minor=_minor(body.monthly_fee, caller, "monthly_fee"),
                 headcount=body.headcount,
+                billing=body.billing,
                 color_slot=free_slot(projects.colors_in_use()) if body.client_id else None,
                 version=1,
             )
@@ -185,6 +208,10 @@ def _changes(body: ProjectEdit, project: Project, caller: OrgCaller) -> dict[str
         wanted["monthly_fee_minor"] = _minor(body.monthly_fee, caller, "monthly_fee")
     if "headcount" in sent:
         wanted["headcount"] = body.headcount
+    if "billing" in sent:
+        if body.billing is None:
+            raise ApiError(422, "invalid", "Choose billable or included.", "billing")
+        wanted["billing"] = body.billing
     if body.archived is not None and body.archived != (project.archived_at is not None):
         wanted["archived_at"] = database_now(caller.session) if body.archived else None
     return {name: value for name, value in wanted.items() if getattr(project, name) != value}

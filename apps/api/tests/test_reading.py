@@ -52,7 +52,8 @@ def test_all_twelve_samples(boss: Person, desk: Desk, urls: Urls) -> None:
 
     inbox = boss.get("/v1/documents").json()
     assert len(inbox["items"]) == inbox["waiting"] == 12
-    assert rows(urls, "select 1 from documents where status = 'approved'") == []
+    approved = "select 1 from documents where status = 'approved' and org_id = %s"
+    assert rows(urls, approved, boss.org_id) == [], "reading never approves"
 
 
 def test_every_request_says_not_to_store_it(boss: Person, desk: Desk) -> None:

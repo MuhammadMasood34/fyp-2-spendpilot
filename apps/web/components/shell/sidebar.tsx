@@ -53,6 +53,9 @@ export function Sidebar({ me }: { me: Me }) {
           <>
             <TransactionsItem on={path === "/transactions"} />
             <ProjectsItem onProjects={path === "/projects"} />
+            <Link href="/rules" className={item(path === "/rules")} aria-current={path === "/rules" ? "page" : undefined}>
+              Rules
+            </Link>
             <ProjectList />
           </>
         )}
@@ -97,7 +100,8 @@ function ProjectsItem({ onProjects }: { onProjects: boolean }) {
 /** The project names, as in the prototype. Left out on phones, where the bar is short. */
 function ProjectList() {
   const projects = useProjects();
-  const open = useSearchParams().get("project");
+  const path = usePathname();
+  const open = useSearchParams().get("project") ?? path.match(/^\/projects\/([^/]+)/)?.[1] ?? null;
   if (!projects.data?.items.length) return null;
   return (
     <div className="min-h-0 overflow-y-auto max-[760px]:hidden">
@@ -105,7 +109,7 @@ function ProjectList() {
       {projects.data.items.map((project) => (
         <Link
           key={project.id}
-          href={{ pathname: "/projects", query: { project: project.id } }}
+          href={`/projects/${project.id}`}
           className={item(open === project.id)}
           aria-current={open === project.id ? "page" : undefined}
         >

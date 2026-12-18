@@ -23,6 +23,9 @@ from app.routers import (
     people,
     projects,
     receipts,
+    rules,
+    splits,
+    statements,
 )
 from app.storage import Storage
 
@@ -87,7 +90,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.allowed_origins,
-        allow_methods=["GET", "POST", "PATCH"],
+        allow_methods=["GET", "POST", "PATCH", "PUT"],
         allow_headers=["Authorization", "Content-Type", "X-Org-Id", "Idempotency-Key"],
         expose_headers=["Idempotent-Replay"],
     )
@@ -100,7 +103,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             for status in (401, 403, 404, 409, 410, 413, 422, 429, 500, 503)
         },
     )
-    for part in (people, clients, projects, invitations, documents, receipts, bank, matches):
+    for part in (
+        people,
+        clients,
+        projects,
+        invitations,
+        documents,
+        receipts,
+        bank,
+        matches,
+        splits,
+        rules,
+        statements,
+    ):
         v1.include_router(part.router)
     app.include_router(v1)
     return app

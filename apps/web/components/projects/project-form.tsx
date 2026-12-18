@@ -16,6 +16,7 @@ export type ProjectValues = {
   budget: Money | null;
   monthly_fee: Money | null;
   headcount: number | null;
+  billing: "billable" | "included";
 };
 
 type Props = {
@@ -36,6 +37,7 @@ const FIELDS: Record<string, string> = {
   monthly_fee: "fee",
   "monthly_fee.amount_minor": "fee",
   headcount: "people",
+  billing: "billing",
 };
 
 /** The same fields for a new project and an existing one. */
@@ -51,6 +53,7 @@ export function ProjectForm({ project, action, save, children }: Props) {
   const [budget, setBudget] = useState(moneyToInput(project?.budget ?? null));
   const [fee, setFee] = useState(moneyToInput(project?.monthly_fee ?? null));
   const [people, setPeople] = useState(project?.headcount?.toString() ?? "");
+  const [billing, setBilling] = useState<ProjectValues["billing"]>(project?.billing ?? "billable");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
@@ -93,6 +96,7 @@ export function ProjectForm({ project, action, save, children }: Props) {
         budget: budgetMoney,
         monthly_fee: feeMoney,
         headcount: people.trim() === "" ? null : Number(people),
+        billing,
       });
     } catch (error) {
       const field = error instanceof ApiError && error.field ? FIELDS[error.field] : undefined;
@@ -164,6 +168,18 @@ export function ProjectForm({ project, action, save, children }: Props) {
         onChange={(event) => setBudget(event.target.value)}
         error={errors.budget}
       />
+      {!internal && (
+        <SelectField
+          label="Its costs"
+          hint="Each split line starts with this, and can be changed. Only billable costs go on the client's statement."
+          value={billing}
+          onChange={(event) => setBilling(event.target.value as ProjectValues["billing"])}
+          error={errors.billing}
+        >
+          <option value="billable">Billable to the client</option>
+          <option value="included">Included in the fee</option>
+        </SelectField>
+      )}
       {!internal && (
         <TextField
           label="Monthly fee"

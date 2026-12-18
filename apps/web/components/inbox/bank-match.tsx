@@ -23,7 +23,8 @@ export function BankMatch({ receipt, bank, unsure, suspected }: Props) {
   return (
     <section>
       <h2 className="mt-[22px] font-medium">Bank match</h2>
-      {role === "owner" ? (
+      {role === "owner" && bank.paid_in_cash ? null : role === "owner" ? (
+        // Paid in cash: the note under this heading says so, and how to undo it.
         <OwnerMatch receipt={receipt} bank={bank} unsure={unsure} suspected={suspected} />
       ) : (
         <MemberMatch receipt={receipt} bank={bank} />

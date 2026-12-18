@@ -13,11 +13,13 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
+from functools import cached_property
 from uuid import UUID
 
 from rapidfuzz import fuzz
 from scipy.optimize import linear_sum_assignment
 
+from app.domain.bank_text import cleaned
 from app.domain.money import Currency
 from app.domain.rates import Rate, convert, exact_value, find_rate
 from app.domain.vendors import clean_name
@@ -29,7 +31,6 @@ DAYS_BEFORE, DAYS_AFTER = 3, 10
 MAX_FEE_BP = 600
 PROPOSE = 6_000
 CONFIDENT = 9_200
-CLEAR_LEAD = 1_500
 
 # A converted amount with a believable fee, when the account's usual fee is not known yet. It is
 # weaker than an exact amount, because anything in a 6% range would look the same.
@@ -49,6 +50,7 @@ class AmountFit(StrEnum):
 
 class VendorFit(StrEnum):
     KNOWN = "known"  # A person confirmed this description for this vendor before.
+    LEARNED = "learned"  # Only its cleaned text was confirmed for this vendor before.
     ALIKE = "alike"
     DIFFERENT = "different"
 
@@ -80,6 +82,33 @@ class History:
     descriptions: Mapping[UUID, Collection[str]] = field(default_factory=dict)  # by vendor
     last_account: Mapping[UUID, UUID] = field(default_factory=dict)  # by vendor
     usual_fee_bp: Mapping[UUID, int] = field(default_factory=dict)  # by account
+
+    @cached_property
+    def exact(self) -> Mapping[UUID, frozenset[str]]:
+        """Confirmed text by vendor, without case or punctuation."""
+        return {
+            vendor: frozenset(clean_name(text) for text in texts)
+            for vendor, texts in self.descriptions.items()
+        }
+
+    @cached_property
+    def cleaned(self) -> Mapping[str, UUID]:
+        """Whose cleaned text this is. Text confirmed for two vendors is unknown for both."""
+        owners: dict[str, set[UUID]] = defaultdict(set)
+        for vendor, texts in self.descriptions.items():
+            for text in texts:
+                if (words := cleaned(text)) is not None:
+                    owners[words].add(vendor)
+        return {words: next(iter(found)) for words, found in owners.items() if len(found) == 1}
+
+
+def vendor_of_text(history: History, description: str) -> UUID | None:
+    """The one vendor a person confirmed this bank text for, compared without case or
+    punctuation. Cleaned text is not enough here, and text confirmed for two vendors names none.
+    """
+    text = clean_name(description)
+    owners = [vendor for vendor, texts in history.exact.items() if text in texts]
+    return owners[0] if len(owners) == 1 else None
 
 
 @dataclass(frozen=True)
@@ -221,14 +250,18 @@ def _dropped_cents(taken: int, exact: Decimal) -> bool:
 
 def _vendor(receipt: ReceiptFacts, charge: ChargeFacts, history: History) -> tuple[VendorFit, int]:
     description = clean_name(charge.description)
-    known = history.descriptions.get(receipt.vendor_id, ()) if receipt.vendor_id else ()
-    if description in {clean_name(text) for text in known}:
+    vendor = receipt.vendor_id
+    if vendor is not None and description in history.exact.get(vendor, ()):
         return VendorFit.KNOWN, FULL
     alike = max(
         (int(fuzz.token_set_ratio(clean_name(name), description)) for name in receipt.names),
         default=0,
     )
     marks = min(FULL, max(0, (alike - ALIKE_FROM) * FULL // (ALIKE_FULL - ALIKE_FROM)))
+    if marks < FULL and vendor is not None:
+        words = cleaned(charge.description)
+        if words is not None and history.cleaned.get(words) == vendor:
+            return VendorFit.LEARNED, FULL
     return (VendorFit.ALIKE if marks else VendorFit.DIFFERENT), marks
 
 
@@ -318,13 +351,17 @@ def _best_set(group: list[Candidate]) -> list[Candidate]:
 
 
 def _with_confidence(chosen: Candidate, pairs: list[Candidate]) -> Candidate:
-    rivals = [
-        pair.score
-        for pair in pairs
-        if pair is not chosen
+    """Confident only when nothing else could have been proposed for either side, however far
+    ahead this pair scores, and never on cleaned bank text alone. The owner's rules of 18 December
+    2026."""
+    rivals = any(
+        pair is not chosen
         and (pair.receipt_id == chosen.receipt_id or pair.charge_id == chosen.charge_id)
-    ]
-    sure = chosen.score >= CONFIDENT and chosen.score - max(rivals, default=0) >= CLEAR_LEAD
+        for pair in pairs
+    )
+    sure = (
+        chosen.score >= CONFIDENT and not rivals and chosen.reasons.vendor is not VendorFit.LEARNED
+    )
     return Candidate(
         chosen.receipt_id, chosen.charge_id, chosen.score, chosen.reasons, chosen.rate, sure
     )

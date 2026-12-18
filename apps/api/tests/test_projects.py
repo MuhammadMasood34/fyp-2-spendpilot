@@ -78,6 +78,8 @@ def test_a_project_round_trip(boss: Person) -> None:
         "color_slot": 1,
         "archived_at": None,
         "version": 1,
+        "billing": "billable",
+        "spent_this_month": usd(0),
     }
     assert boss.get(f"/v1/projects/{made.json()['id']}").json() == made.json()
     assert boss.get("/v1/projects").json() == {"items": [made.json()], "next_cursor": None}
@@ -93,6 +95,7 @@ def test_a_project_round_trip(boss: Person) -> None:
         ({"name": "x", "budget": {"amount_minor": -1, "currency": "USD"}}, "budget.amount_minor"),
         ({"name": "x", "budget": {"amount_minor": 1, "currency": "PKR"}}, "budget"),
         ({"name": "x", "headcount": 2.5}, "headcount"),
+        ({"name": "x", "billing": "internal"}, "billing"),
         ({"name": "x", "org_id": str(uuid4())}, "org_id"),
     ],
 )

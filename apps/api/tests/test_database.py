@@ -18,7 +18,8 @@ from app.db import act_as, check_database, make_engine
 from app.models import Base
 from tests.conftest import MakePerson, Person, Signer, Urls, invite, migrate, prepare_database
 from tests.desk import Desk
-from tests.teller import STATEMENT, bring_in, open_account, type_sample_rates
+from tests.splitter import approve, issue, shares, statement_for
+from tests.teller import STATEMENT, bring_in, document, open_account, type_sample_rates
 
 type Sessions = sessionmaker[Session]
 
@@ -47,9 +48,16 @@ def two(owner: MakePerson, signer: Signer, app_sessions: Sessions) -> tuple[Pers
         )
         assert made.status_code == 201
         invite(boss, f"{uuid4().hex}@example.com")
-        Desk(signer, app_sessions).add_and_read(boss, "01-cloudharbor-dec.pdf")
+        read = Desk(signer, app_sessions).add_and_read(boss, "01-cloudharbor-dec.pdf")
         bring_in(boss, open_account(boss), STATEMENT)
         type_sample_rates(boss)
+        # A split, a rule and an issued statement
+        project = made.json()["id"]
+        opened = document(boss, read["id"])
+        approved = approve(boss, opened, shares((project, 10_000)), always=True)
+        assert approved.status_code == 200, approved.text
+        statement = statement_for(boss, project, opened["bank"]["match"]["charge"]["posted_on"])
+        assert issue(boss, statement).status_code == 200
     return both
 
 
@@ -67,7 +75,7 @@ def tenant_tables(urls: Urls) -> list[str]:
 
 def test_every_tenant_table_has_org_id_and_row_level_security(urls: Urls) -> None:
     names = tenant_tables(urls)
-    assert len(names) == 17
+    assert len(names) == 22
     with psycopg.connect(urls.admin) as connection:
         for name in [*names, "users", "organizations"]:
             secured = connection.execute(
@@ -126,13 +134,23 @@ def test_organization_a_cannot_change_organization_b(
             "accounts": "name",
             "charges": "description",
             "matches": "fx_rate_source",
+            "client_statements": "state",
         }
-        for name, column in columns.items():
+        changes = [f"{column} = 'taken'" for column in columns.values()]
+        changes += ["enabled = false", "is_current = false"]
+        for name, change in zip([*columns, "rules", "split_sets"], changes, strict=True):
             result = session.execute(
-                text(f"update {name} set {column} = 'taken' where org_id = :org"), {"org": b.org_id}
+                text(f"update {name} set {change} where org_id = :org"), {"org": b.org_id}
             )
             assert result.rowcount == 0, name  # type: ignore[attr-defined]
-        for name in ("receipt_lines", "matches"):
+        for name in (
+            "receipt_lines",
+            "matches",
+            "charges",
+            "split_sets",
+            "split_lines",
+            "client_statement_lines",
+        ):
             result = session.execute(
                 text(f"delete from {name} where org_id = :org"), {"org": b.org_id}
             )
@@ -163,6 +181,17 @@ def test_organization_a_cannot_change_organization_b(
         "insert into extractions (org_id, document_id, version, provider, model, prompt_version, "
         "fields, confidence, input_tokens, output_tokens, cost_micros) "
         "values (:b, :b, 9, 'x', 'x', 'x', '{}', '{}', 0, 0, 0)",
+        "insert into rules (org_id, conditions, split) values (:b, '{}', '{}')",
+        "insert into split_sets (org_id, charge_id, version, method, reason, is_current) "
+        "values (:b, :b, 9, 'equal', 'x', false)",
+        "insert into split_lines (org_id, split_set_id, project_id, share_bp, amount_minor, "
+        "billing) values (:b, :b, :b, 0, 0, 'internal')",
+        "insert into client_statements (org_id, project_id, period, markup_bp) "
+        "values (:b, :b, '2026-12-01', 0)",
+        "insert into client_statement_lines (org_id, statement_id, split_line_id) "
+        "values (:b, :b, :b)",
+        "update rules set org_id = :b",
+        "update client_statements set org_id = :b",
     ],
 )
 def test_organization_a_cannot_plant_rows_in_organization_b(
@@ -206,6 +235,14 @@ def test_a_project_cannot_point_at_another_organizations_client(
         "update charges set fingerprint = id::text, account_id = "
         "(select id from accounts where org_id = %(b)s) where org_id = %(a)s",
         "update documents set project_id = (select id from projects where org_id = %(b)s) "
+        "where org_id = %(a)s",
+        "insert into split_lines (org_id, split_set_id, project_id, share_bp, amount_minor, "
+        "billing) select %(a)s, (select id from split_sets where org_id = %(a)s limit 1), "
+        "(select id from projects where org_id = %(b)s), 0, 0, 'internal'",
+        "insert into client_statement_lines (org_id, statement_id, split_line_id) select %(a)s, "
+        "(select id from client_statements where org_id = %(a)s), "
+        "(select id from split_lines where org_id = %(b)s)",
+        "update client_statements set project_id = (select id from projects where org_id = %(b)s) "
         "where org_id = %(a)s",
     ],
 )
@@ -281,11 +318,16 @@ def test_the_app_role_has_only_the_access_it_needs(urls: Urls) -> None:
         "extractions": "INSERT SELECT",
         "receipts": "INSERT SELECT UPDATE",
         "receipt_lines": "DELETE INSERT SELECT",
-        "accounts": "INSERT SELECT UPDATE",
+        "accounts": "INSERT SELECT",  # and UPDATE of some columns, below
         "statement_imports": "INSERT SELECT",
-        "charges": "INSERT SELECT UPDATE",
+        "charges": "DELETE INSERT SELECT UPDATE",
         "fx_rates": "INSERT SELECT",
         "matches": "DELETE INSERT SELECT UPDATE",
+        "rules": "INSERT SELECT UPDATE",
+        "split_sets": "DELETE INSERT SELECT",  # and UPDATE of is_current, below
+        "split_lines": "DELETE INSERT SELECT",
+        "client_statements": "INSERT SELECT UPDATE",
+        "client_statement_lines": "DELETE INSERT SELECT",
     }
     with psycopg.connect(urls.admin) as connection:
         rows = connection.execute(
@@ -294,6 +336,21 @@ def test_the_app_role_has_only_the_access_it_needs(urls: Urls) -> None:
             "where grantee = 'spendpilot_app' and table_name not like 'procrastinate%' group by 1"
         )
         assert dict(rows.fetchall()) == expected
+
+
+def test_some_columns_can_never_change(urls: Urls) -> None:
+    """An account's kind, and a split's lines, never change once made."""
+    with psycopg.connect(urls.admin) as connection:
+        rows = connection.execute(
+            "select table_name::text, string_agg(column_name::text, ' ' order by column_name) "
+            "from information_schema.column_privileges "
+            "where grantee = 'spendpilot_app' and privilege_type = 'UPDATE' "
+            "and table_name in ('accounts', 'split_sets', 'split_lines') group by 1"
+        )
+        assert dict(rows.fetchall()) == {
+            "accounts": "holder_user_id last4 name version",
+            "split_sets": "is_current",
+        }
 
 
 @pytest.mark.parametrize("role", ["anon", "authenticated", "service_role"])

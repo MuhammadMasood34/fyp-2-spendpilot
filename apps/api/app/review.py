@@ -1,13 +1,14 @@
 """A receipt as the review panel shows it: the values, and how sure we are of each."""
 
-from app.bank import Bank
+from app.approvals import Approvals
+from app.bank import Bank, is_cash
 from app.bank_view import match_out
 from app.context import OrgCaller
 from app.domain.checks import Checked, Doubt
 from app.domain.matching import AmountFit, Candidate, VendorFit
 from app.domain.money import Currency, SignedMoney
 from app.domain.vendors import similar_vendor
-from app.models import Receipt
+from app.models import Document, Receipt
 from app.receipts import as_it_stands
 from app.repositories.bank import CONFIRMED, PROPOSED, REJECTED
 from app.repositories.receipts import (
@@ -73,7 +74,7 @@ def receipt_out(caller: OrgCaller, found: OpenDocument) -> ReceiptOut | None:
     )
 
 
-def receipt_match(caller: OrgCaller, receipt: Receipt) -> ReceiptMatch:
+def receipt_match(caller: OrgCaller, receipt: Receipt, document: Document) -> ReceiptMatch:
     """The bank side of a receipt. A member sees a charge only once it is confirmed, because a
     proposal could still turn out to be somebody else's."""
     bank = Bank(caller.session, caller.org_id, caller.user.id, caller.currency)
@@ -81,6 +82,7 @@ def receipt_match(caller: OrgCaller, receipt: Receipt) -> ReceiptMatch:
     by_state = {match.state: (match, charge, account) for match, charge, account in rows}
     shown = by_state.get(CONFIRMED)
     waiting = shown is None and PROPOSED in by_state
+    cash = shown is not None and is_cash(shown[1])
     if caller.sees_only is not None:
         return ReceiptMatch(
             match=match_out(*shown) if shown else None,
@@ -88,15 +90,22 @@ def receipt_match(caller: OrgCaller, receipt: Receipt) -> ReceiptMatch:
             missing_rate=None,
             turned_down=0,
             bank_has_charges=False,
+            splitting=None,
+            paid_in_cash=cash,
+            cash_lookalike=None,
         )
     shown = shown or by_state.get(PROPOSED)
     near = [] if shown else bank.candidates(receipt.id)
+    approvals = Approvals(caller, bank)
     return ReceiptMatch(
         match=match_out(*shown) if shown else None,
         waiting=waiting,
         missing_rate=_missing_rate(bank, receipt, near),
         turned_down=sum(match.state == REJECTED for match, _, _ in rows),
         bank_has_charges=bool(shown or near) or bank.charges.any(),
+        splitting=approvals.panel(receipt, document),
+        paid_in_cash=cash,
+        cash_lookalike=approvals.lookalike(receipt.id) if cash else None,
     )
 
 

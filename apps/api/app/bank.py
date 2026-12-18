@@ -31,7 +31,7 @@ from app.domain.matching import (
     same_direction,
     score_pair,
 )
-from app.domain.money import Currency
+from app.domain.money import Currency, SignedMoney
 from app.domain.rates import USABLE_DAYS, Rate, convert, find_rate
 from app.domain.statement import ReadStatement
 from app.errors import ApiError, not_found
@@ -40,6 +40,7 @@ from app.repositories.bank import (
     CONFIRMED,
     PROPOSED,
     REJECTED,
+    CashRepository,
     ChargeRepository,
     ConfirmedPair,
     ImportRepository,
@@ -48,6 +49,7 @@ from app.repositories.bank import (
     RateRepository,
 )
 from app.repositories.tenant import lock
+from app.splits import SplitBook
 
 # An id, and the row before and after.
 type Change = tuple[UUID, dict[str, Any] | None, dict[str, Any] | None]
@@ -56,6 +58,8 @@ type Change = tuple[UUID, dict[str, Any] | None, dict[str, Any] | None]
 FEES_TO_LEARN_FROM = 20
 # These have to be settled first, because the match is worked out from them.
 MUST_BE_CLEAR = ("total", "currency", "issued_on")
+PAID_IN_CASH = "Paid in cash"
+APPROVED = "approved"
 
 
 @dataclass(frozen=True)
@@ -91,6 +95,8 @@ class Bank:
         self.matches = MatchRepository(session, org_id)
         self.rates = RateRepository(session, org_id)
         self._matchable = MatchableRepository(session, org_id)
+        self.splits = SplitBook(session, org_id, actor_id, base)
+        self._cash = CashRepository(session, org_id)
 
     def take_turns(self) -> None:
         """The same lock as for receipts: what one person decides changes what others may."""
@@ -206,6 +212,7 @@ class Bank:
         return row
 
     def _set_values(self, charges: Iterable[Charge], rates: Sequence[Rate]) -> None:
+        charges = list(charges)
         changes = []
         for charge in charges:
             before = audit.snapshot(charge)
@@ -216,12 +223,14 @@ class Bank:
             changes.append((charge.id, before, audit.snapshot(charge)))
         self._session.flush()
         self._record_many("charge.valued", changes)
+        for charge in charges:
+            self.splits.follow(charge)
 
     def _use_rate(self, pairs: Sequence[ConfirmedPair], rates: Sequence[Rate]) -> None:
         """An owner agreed to work these confirmed matches out again."""
         history = history_of(self.matches.confirmed())
         for item in pairs:
-            found = self._matchable.receipt(item.receipt.id)
+            found = self._matchable.receipt(item.receipt.id, approved_too=True)
             if found is None:
                 continue
             candidate = score_pair(
@@ -329,7 +338,7 @@ class Bank:
         return [
             score_pair(receipt, _charge_facts(charge), rates, history)
             for charge in charges
-            if same_direction(receipt, _charge_facts(charge))
+            if same_direction(receipt, _charge_facts(charge)) and not is_cash(charge)
         ]
 
     # What a person decides
@@ -389,6 +398,12 @@ class Bank:
     def undo(self, match: Match) -> None:
         """Take back a decision. Matching then looks at the pair again, like any other."""
         if match.state == CONFIRMED:
+            self._refuse_if_approved(match.receipt_id)
+            charge = self.charges.get(match.charge_id)
+            if charge is not None and is_cash(charge):
+                raise ApiError(
+                    409, "paid_in_cash", "This receipt was paid in cash. Undo that instead."
+                )
             self._reopen(match, "match.undone")
             return
         if match.state != REJECTED:
@@ -400,8 +415,12 @@ class Bank:
 
     def release(self, receipt_id: UUID) -> None:
         """What the match was worked out from has changed, so a person has to look again."""
-        for match, _, _ in self.matches.of_receipt(receipt_id, CONFIRMED):
-            self._reopen(match, "match.reopened")
+        for match, charge, _ in self.matches.of_receipt(receipt_id, CONFIRMED):
+            if is_cash(charge):
+                # The cash charge was the receipt's own total. It has to be marked again.
+                self.undo_cash(receipt_id)
+            else:
+                self._reopen(match, "match.reopened")
 
     def _reopen(self, match: Match, action: str) -> None:
         charge = self.charges.get_for_update(match.charge_id)
@@ -416,6 +435,136 @@ class Bank:
         self._session.flush()
         self._record(action, match.id, before, audit.snapshot(match))
         self._record("charge.unmatched", charge.id, charge_before, audit.snapshot(charge))
+        self.splits.follow(charge)
+
+    def _refuse_if_approved(self, receipt_id: UUID) -> None:
+        if self._cash.status_of(receipt_id) == APPROVED:
+            raise ApiError(409, "approved", "This receipt is approved. Undo the approval first.")
+
+    # Cash
+
+    def cash_account(self, currency: Currency) -> Account:
+        """The organization's Cash account in this currency, made the first time it is needed.
+
+        A unique index allows one per currency, so two requests at once still make one.
+        """
+        made = self._cash.add_account(currency.value, f"Cash {currency}")
+        if made is not None:
+            self._record("account.created", made.id, after=audit.snapshot(made))
+            return made
+        found = self._cash.account(currency.value)
+        assert found is not None  # noqa: S101 - the insert found it there
+        return found
+
+    def mark_cash(self, receipt: Receipt, checked: Checked) -> Charge:
+        """Book the receipt from its own total, as a charge on the Cash account, confirmed to it.
+
+        Pressing it twice gives the same charge: its fingerprint comes from the receipt.
+        """
+        found = self._matchable.receipt(receipt.id)
+        if found is None or any(name in checked.unsure for name in MUST_BE_CLEAR):
+            raise ApiError(
+                409,
+                "not_ready",
+                "Settle this receipt's date, currency, total and possible duplicate first.",
+            )
+        mine = self.matches.of_receipt(receipt.id, CONFIRMED)
+        if mine:
+            charge = mine[0][1]
+            if is_cash(charge):
+                return charge
+            raise ApiError(
+                409, "already_matched", "This receipt already has a bank charge. Undo that first."
+            )
+        facts = _receipt_facts(*found)
+        account = self.cash_account(facts.currency)
+        rates = self.rates.all()
+        base_minor, rate = self._value(facts.total_minor, facts.currency, facts.issued_on, rates)
+        added = self.charges.add_new(
+            [
+                {
+                    "account_id": account.id,
+                    "import_id": None,
+                    "posted_on": facts.issued_on,
+                    "description": PAID_IN_CASH,
+                    "amount_minor": facts.total_minor,
+                    "currency": facts.currency.value,
+                    "base_amount_minor": base_minor,
+                    "fx_rate_used": rate,
+                    "fingerprint": f"cash:{receipt.id}",
+                    "vendor_id": receipt.vendor_id,
+                }
+            ]
+        )
+        if not added:
+            raise ApiError(409, "already_paid_in_cash", "This receipt is already paid in cash.")
+        charge = added[0]
+        self._record("charge.paid_in_cash", charge.id, after=audit.snapshot(charge))
+        candidate = score_pair(facts, _charge_facts(charge), rates, history_of([]))
+        self._decide(replace(candidate, confident=False), CONFIRMED, charge)
+        return charge
+
+    def undo_cash(self, receipt_id: UUID) -> None:
+        """Remove the cash charge, its match and its split together. The history keeps them."""
+        self._refuse_if_approved(receipt_id)
+        mine = [row for row in self.matches.of_receipt(receipt_id, CONFIRMED) if is_cash(row[1])]
+        if not mine:
+            raise ApiError(409, "not_paid_in_cash", "This receipt isn't marked as paid in cash.")
+        match, charge, _ = mine[0]
+        locked = self.charges.get_for_update(charge.id)
+        assert locked is not None  # noqa: S101 - the match holds it
+        self.splits.remove_all(locked)
+        self._record("match.removed", match.id, audit.snapshot(match), None)
+        self._session.delete(match)
+        self._session.flush()
+        self._record("charge.removed", locked.id, audit.snapshot(locked), None)
+        self._session.delete(locked)
+        self._session.flush()
+
+    def cash_receipts(self) -> list[tuple[ReceiptFacts, UUID]]:
+        """Receipts paid in cash, with their document."""
+        return [
+            (_receipt_facts(receipt, vendor, aliases), receipt.document_id)
+            for receipt, vendor, aliases in self._cash.receipts()
+        ]
+
+    def cash_receipt_of(self, document_id: UUID) -> tuple[str | None, SignedMoney] | None:
+        """The vendor and total of a receipt paid in cash, by its document."""
+        for facts, found in self.cash_receipts():
+            if found == document_id:
+                return (
+                    facts.names[0] if facts.names else None,
+                    SignedMoney(amount_minor=facts.total_minor, currency=facts.currency),
+                )
+        return None
+
+    def cash_lookalikes(self, charges: Sequence[Charge]) -> list[tuple[UUID, Charge]]:
+        """Bank charges that fit a receipt paid in cash: document and charge. Only a warning."""
+        bank = [_charge_facts(charge) for charge in charges if not is_cash(charge)]
+        if not bank:
+            return []
+        rates, history = self.rates.all(), history_of(self.matches.confirmed())
+        by_id = {charge.id: charge for charge in charges}
+        found: list[tuple[UUID, Charge]] = []
+        for facts, document_id in self.cash_receipts():
+            for candidate in rank(facts, bank, rates, history):
+                if candidate.can_be_proposed:
+                    found.append((document_id, by_id[candidate.charge_id]))
+                    break
+        return found
+
+    def lookalike_for_cash(self, receipt_id: UUID) -> Charge | None:
+        """A bank charge that fits this cash receipt."""
+        cash = [facts for facts, _ in self.cash_receipts() if facts.id == receipt_id]
+        if not cash:
+            return None
+        facts = cash[0]
+        near = self.charges.between(
+            facts.issued_on - timedelta(days=DAYS_BEFORE),
+            facts.issued_on + timedelta(days=DAYS_AFTER),
+        )
+        found = self.cash_lookalikes(list(near))
+        return found[0][1] if found else None
 
     def _decide(self, candidate: Candidate, state: str, charge: Charge) -> Match:
         match = self.matches.pair(candidate.receipt_id, candidate.charge_id)
@@ -473,6 +622,11 @@ class Bank:
         )
 
 
+def is_cash(charge: Charge) -> bool:
+    """Only a cash account's charges come from no statement. The database makes sure."""
+    return charge.import_id is None
+
+
 def _fill(match: Match, candidate: Candidate, amount_minor: int) -> None:
     rate = candidate.rate
     match.matched_minor = amount_minor
@@ -499,6 +653,8 @@ def history_of(confirmed: Sequence[ConfirmedPair]) -> History:
     last_account: dict[UUID, UUID] = {}
     fees: dict[UUID, list[int]] = defaultdict(list)
     for item in confirmed:
+        if is_cash(item.charge):
+            continue  # "Paid in cash" teaches nothing about bank text or fees
         vendor_id, reasons = item.receipt.vendor_id, item.match.reasons
         if vendor_id is not None:
             descriptions[vendor_id].add(item.charge.description)

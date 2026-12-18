@@ -307,6 +307,25 @@ def test_a_confirmed_match_teaches_the_fee_and_the_name(boss: Person, desk: Desk
     assert cloud["bank"]["match"]
 
 
+def test_undoing_a_match_forgets_its_bank_text_and_no_other_organization_learns_it(
+    owner: MakePerson, boss: Person, desk: Desk
+) -> None:
+    november, december = ready(boss, desk, NOV, DEC)
+    assert december["bank"]["match"]["reasons"]["vendor"] != "known"
+    confirmed = confirm(boss, november)
+    assert confirmed.status_code == 200
+    assert document(boss, december["id"])["bank"]["match"]["reasons"]["vendor"] == "known"
+
+    other = owner("Another Studio", "USD")
+    (theirs,) = ready(other, desk, DEC)
+    assert theirs["bank"]["match"]["reasons"]["vendor"] != "known", "learned in one org only"
+
+    undone = boss.post(f"/v1/matches/{confirmed.json()['bank']['match']['id']}/undo")
+    assert undone.status_code == 200
+    after = document(boss, december["id"])["bank"]["match"]["reasons"]
+    assert after["vendor"] != "known", "undoing the match forgets the text"
+
+
 def test_matching_again_writes_nothing_new(boss: Person, desk: Desk, urls: Urls) -> None:
     ready(boss, desk, CLOUD, MODEL, NOV)
     before = len(audit(urls, boss, "match.%"))

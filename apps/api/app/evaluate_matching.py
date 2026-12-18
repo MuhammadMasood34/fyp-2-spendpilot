@@ -50,6 +50,9 @@ SAMPLE_RATES = [
 ]
 # Never look at these results to choose a weight. Make another seed for that.
 TEST_SEED, PAIRS = 20261217, 500
+# A second set, made on 18 December 2026 to check the rule that a match is never confident while
+# something else could fit. Nothing is tuned on it either.
+NEW_SEED = 20261218
 
 
 @dataclass
@@ -206,7 +209,8 @@ def made_up(seed: int = TEST_SEED, pairs: int = PAIRS) -> Score:
     chance.shuffle(names)
     vendors = names[:90]
     rates = _rates(chance)
-    score = Score(f"{pairs} made-up pairs")
+    title = f"{pairs} made-up pairs" if seed == TEST_SEED else f"{pairs} made-up pairs, seed {seed}"
+    score = Score(title)
     history = History()
     confirmed: list[tuple[ReceiptFacts, ChargeFacts, Candidate]] = []
     months = 6
@@ -373,16 +377,16 @@ def summary(score: Score) -> dict[str, Any]:
 
 def run(results: Path) -> bool:
     """Print both scores, save every wrong and missed match, and say whether it passed."""
-    sample, more = samples(), made_up()
+    sample, more, fresh = samples(), made_up(), made_up(NEW_SEED)
     print("\nMatching receipts to bank charges. No model is used.")
-    for score in (sample, more):
+    for score in (sample, more, fresh):
         show(score)
     passed = conditions(sample)
     print()
     for name, ok in passed.items():
         print(f"  {'PASS' if ok else 'FAIL'}  {name}")
     file = results / "matching.json"
-    content = {score.name: summary(score) for score in (sample, more)}
+    content = {score.name: summary(score) for score in (sample, more, fresh)}
     file.write_text(json.dumps(content, indent=1, ensure_ascii=False) + "\n")
     print(f"\nSaved to apps/api/evals/{file.name}")
     return all(passed.values())

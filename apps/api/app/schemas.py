@@ -121,14 +121,19 @@ class ClientOut(BaseModel):
     version: int
 
 
+ProjectBilling = Literal["billable", "included"]
+
+
 class ProjectIn(Input):
-    """A project with no client is internal."""
+    """A project with no client is internal. billing matters only for a client project: whether
+    its costs go on the client's statement, or are included in the fee."""
 
     name: Name
     client_id: UUID | None = None
     budget: Money | None = None
     monthly_fee: Money | None = None
     headcount: Headcount | None = None
+    billing: ProjectBilling = "billable"
 
 
 class ProjectEdit(Input):
@@ -140,6 +145,7 @@ class ProjectEdit(Input):
     budget: Money | None = None
     monthly_fee: Money | None = None
     headcount: Headcount | None = None
+    billing: ProjectBilling | None = None
     archived: bool | None = None
 
 
@@ -151,9 +157,12 @@ class ProjectOut(BaseModel):
     budget: Money | None
     monthly_fee: Money | None
     headcount: int | None
+    billing: ProjectBilling
     color_slot: int | None
     archived_at: datetime | None
     version: int
+    spent_this_month: SignedMoney
+    """What its splits come to so far this month, in the organization's currency."""
 
 
 class InvitationIn(Input):
@@ -207,6 +216,7 @@ class AccountIn(Input):
 class AccountOut(BaseModel):
     id: UUID
     name: str
+    kind: Literal["bank", "cash"]
     currency: Currency
     last4: str | None
 
@@ -267,6 +277,8 @@ class StatementImported(BaseModel):
     already_imported: int
     unreadable: int
     waiting_for_rate: int
+    paid_in_cash: list["CashLookalike"]
+    """New charges that fit a receipt marked paid in cash. Keeping both would count it twice."""
 
 
 RateValue = Annotated[str, AfterValidator(_rate)]
@@ -360,6 +372,11 @@ class ReceiptMatch(BaseModel):
     """The bank side of one receipt. match is the confirmed or proposed charge."""
 
     match: MatchOut | None
+    splitting: "SplitPanel | None"
+    """The split of the matched charge, for an owner. Empty for a member."""
+    paid_in_cash: bool
+    cash_lookalike: ChargeBrief | None
+    """A bank charge that fits this cash receipt. Keeping both would count it twice."""
     waiting: bool
     """An owner still has to look at a proposal. Members are told only this."""
     missing_rate: MissingRate | None
@@ -405,6 +422,15 @@ class ChargeReceipt(BaseModel):
     total: SignedMoney | None
 
 
+class SplitPart(BaseModel):
+    """One project's share of a charge, for showing beside it."""
+
+    project_id: UUID
+    project_name: str
+    color_slot: int | None
+    share_bp: int
+
+
 class ChargeOut(ChargeBrief):
     """booked is empty while there is no rate. It is never zero instead."""
 
@@ -412,12 +438,27 @@ class ChargeOut(ChargeBrief):
     status: ChargeStatus
     booked: SignedMoney | None
     receipts: list[ChargeReceipt]
+    split: list[SplitPart]
+    """Empty until someone splits it."""
+
+
+class CashLookalike(BaseModel):
+    """A bank charge that fits a receipt someone marked as paid in cash."""
+
+    document_id: UUID
+    vendor_name: str | None
+    total: SignedMoney
+    charge: ChargeBrief
 
 
 class ChargeDetail(ChargeOut):
     rate: RateUsed | None
     fee: SignedMoney | None
-    imported_at: datetime
+    imported_at: datetime | None
+    """Empty for cash, which comes from no statement."""
+    paid_in_cash: CashLookalike | None
+    """A receipt marked paid in cash that this charge fits. Nothing is merged by itself."""
+    splitting: "SplitPanel"
 
 
 class ChargePage(Page[ChargeOut]):
@@ -428,6 +469,315 @@ class ChargePage(Page[ChargeOut]):
     waiting_for_rate: int
     months: list[date]
     missing_rates: list[MissingRate]
+
+
+# Splits
+
+
+class VendorName(BaseModel):
+    id: UUID
+    name: str
+
+
+class SplitMethod(StrEnum):
+    PERCENTAGE = "percentage"
+    AMOUNT = "amount"
+    EQUAL = "equal"
+    HEADCOUNT = "headcount"
+    BY_LINE = "by_line"
+
+
+class Billing(StrEnum):
+    BILLABLE = "billable"
+    INCLUDED = "included"
+    INTERNAL = "internal"
+
+
+ShareBp = Annotated[int, Field(strict=True, ge=0, le=10_000)]
+Weight = Annotated[int, Field(strict=True, ge=0, le=10**15)]
+
+
+class SplitPartIn(Input):
+    """What each method needs: percentage a share_bp, amount an amount, by_line a weight (what the
+    project's receipt lines come to). Equal and headcount need only the project. billing is the
+    project's own setting when it is left out; an internal project is always internal."""
+
+    project_id: UUID
+    share_bp: ShareBp | None = None
+    amount: SignedMoney | None = None
+    weight: Weight | None = None
+    billing: Literal["billable", "included"] | None = None
+
+
+class SplitIn(Input):
+    method: SplitMethod
+    parts: Annotated[list[SplitPartIn], Field(min_length=1, max_length=50)]
+
+
+class SplitLineOut(BaseModel):
+    """amount is empty while the charge is waiting for a rate."""
+
+    project_id: UUID
+    project_name: str
+    color_slot: int | None
+    share_bp: int
+    amount: SignedMoney | None
+    billing: Billing
+    weight: int | None = None
+
+
+class StatementRef(BaseModel):
+    id: UUID
+    project_id: UUID
+    project_name: str
+    period: date
+
+
+class SplitOut(BaseModel):
+    version: int
+    method: SplitMethod
+    reason: str
+    rule_id: UUID | None
+    created_at: datetime
+    lines: list[SplitLineOut]
+    issued_on: StatementRef | None
+    """The issued client statement that holds this split. It can't change until that is voided."""
+
+
+class SuggestionSource(StrEnum):
+    RULE = "rule"
+    LINES = "lines"
+    LAST_SPLITS = "last_splits"
+    UPLOADER = "uploader"
+    HEADCOUNT = "headcount"
+
+
+class SuggestedSplit(BaseModel):
+    source: SuggestionSource
+    reason: str
+    method: SplitMethod
+    rule_id: UUID | None
+    lines: list[SplitLineOut]
+
+
+class SplitPanel(BaseModel):
+    """How the cost of one charge is shared, or could be."""
+
+    charge_id: UUID
+    booked: SignedMoney | None
+    """What is split. Empty while the charge is waiting for a rate, and then it can't be split."""
+    current: SplitOut | None
+    suggestion: SuggestedSplit | None
+    """None when the charge is already split, or when nothing says how. Then a person chooses."""
+
+
+class SplitSave(Input):
+    """based_on is the version of the split that was on screen, or null when there was none."""
+
+    based_on: Annotated[int, Field(strict=True, ge=1)] | None
+    split: SplitIn
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = None
+
+
+class SplitRestore(Input):
+    based_on: Annotated[int, Field(strict=True, ge=1)] | None
+    version: Annotated[int, Field(strict=True, ge=1)]
+
+
+class SplitPreviewIn(Input):
+    charge_id: UUID
+    split: SplitIn
+
+
+class SplitPreview(BaseModel):
+    lines: list[SplitLineOut]
+
+
+class SplitHistory(BaseModel):
+    """Every version, newest first."""
+
+    versions: list[SplitOut]
+
+
+# Approving and cash
+
+
+class ApproveIn(Input):
+    """Confirm the match if it isn't yet, save the split, and approve, all at once.
+
+    Leave split out to keep the split the charge already has. always makes a rule from it for the
+    receipt's vendor."""
+
+    version: Version
+    charge_id: UUID
+    split: SplitIn | None = None
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = None
+    always: bool = False
+
+
+class ReceiptVersion(Input):
+    version: Version
+
+
+class Approval(BaseModel):
+    """How an approved receipt was booked."""
+
+    charge: ChargeBrief
+    booked: SignedMoney
+    split: SplitOut | None
+
+
+# Rules
+
+
+class RuleSplitIn(Input):
+    """percentage keeps the shares. equal and headcount work the shares out for each charge from
+    these projects. by_line uses the receipt's lines when they name projects, and these shares
+    when they don't."""
+
+    method: Literal["percentage", "equal", "headcount", "by_line"]
+    parts: Annotated[list[SplitPartIn], Field(min_length=1, max_length=50)]
+
+
+class RuleIn(Input):
+    vendor_id: UUID
+    split: RuleSplitIn
+
+
+class RuleEdit(Input):
+    version: Version
+    enabled: bool | None = None
+    split: RuleSplitIn | None = None
+
+
+class RulePart(BaseModel):
+    project_id: UUID
+    project_name: str
+    color_slot: int | None
+    share_bp: int
+    archived: bool
+
+
+class RuleOut(BaseModel):
+    id: UUID
+    vendor: VendorName
+    method: Literal["percentage", "equal", "headcount", "by_line"]
+    parts: list[RulePart]
+    enabled: bool
+    usable: bool
+    """False when one of its projects is archived. Then it fills in nothing."""
+    version: int
+
+
+class VendorFacts(BaseModel):
+    """A vendor as the rules screen shows it."""
+
+    id: UUID
+    name: str
+    monthly: bool
+    """Marked by an owner as a monthly subscription, for the forecast."""
+    version: int
+
+
+class VendorMonthly(Input):
+    version: Version
+    monthly: bool
+
+
+class RulePreview(BaseModel):
+    """Charges from this vendor with no split yet, which the rule would fill in."""
+
+    charges: list[ChargeBrief]
+    lines: list[SplitLineOut]
+    """The shares it would suggest, for one charge of 100%."""
+
+
+# Projects and client statements
+
+
+class ProjectCharge(BaseModel):
+    charge_id: UUID
+    posted_on: date
+    vendor_name: str | None
+    description: str
+    share_bp: int
+    amount: SignedMoney
+    billing: Billing
+    status: ChargeStatus
+    paid_in_cash: bool
+
+
+class ForecastSubscription(BaseModel):
+    vendor_name: str
+    amount: SignedMoney
+    charged: bool
+
+
+class ForecastOut(BaseModel):
+    """The working: subscriptions once, then the rest per day times the days left."""
+
+    total: SignedMoney
+    subscriptions: list[ForecastSubscription]
+    rest_so_far: SignedMoney
+    days_passed: int
+    days_left: int
+    rest_later: SignedMoney
+
+
+class ProjectSummary(BaseModel):
+    project: ProjectOut
+    month: date
+    spent: SignedMoney
+    charges: list[ProjectCharge]
+    forecast: ForecastOut | None
+    """None in the first five days of the month: not enough data yet."""
+    months: list[date]
+
+
+class StatementState(StrEnum):
+    DRAFT = "draft"
+    ISSUED = "issued"
+    VOIDED = "voided"
+
+
+class StatementIn(Input):
+    period: Annotated[date, Field(description="Any day in the month")]
+
+
+class StatementEdit(Input):
+    version: Version
+    markup_bp: MarkupBp
+
+
+class StatementBrief(BaseModel):
+    id: UUID
+    period: date
+    state: StatementState
+    total: SignedMoney | None
+    """Empty while it is a draft, whose lines can still change."""
+    version: int
+    created_at: datetime
+
+
+class StatementLineOut(BaseModel):
+    split_line_id: UUID
+    charge_id: UUID
+    posted_on: date
+    item: str
+    share_bp: int
+    amount: SignedMoney
+
+
+class StatementOut(StatementBrief):
+    project_id: UUID
+    project_name: str
+    client_name: str | None
+    organization_name: str
+    markup_bp: int
+    lines: list[StatementLineOut]
+    costs: SignedMoney
+    markup: SignedMoney
+    to_invoice: SignedMoney
 
 
 # Documents and receipts
@@ -490,11 +840,6 @@ class DocumentAdded(BaseModel):
 class DocumentPage(Page[DocumentRow]):
     waiting: int
     """How many are waiting for a person, on every page together."""
-
-
-class VendorName(BaseModel):
-    id: UUID
-    name: str
 
 
 class Place(BaseModel):
@@ -573,6 +918,8 @@ class DocumentOut(DocumentRow, Progress):
     duplicate: DuplicateOut | None
     receipt: ReceiptOut | None
     bank: ReceiptMatch | None
+    approval: Approval | None
+    """Set once the receipt is approved. Members see only that it is."""
 
 
 class FileOut(BaseModel):
@@ -638,3 +985,8 @@ class VendorCorrection(VendorChoice):
 class Health(BaseModel):
     status: Literal["ok", "unavailable"]
     database: Literal["ok", "unavailable"]
+
+
+ChargeDetail.model_rebuild()
+ReceiptMatch.model_rebuild()
+StatementImported.model_rebuild()

@@ -12,12 +12,12 @@
  },
  "500 made-up pairs": {
   "should": 500,
-  "proposed": 432,
-  "right": 427,
+  "proposed": 434,
+  "right": 429,
   "precision_percent": 98.8,
-  "recall_percent": 85.4,
-  "confident": 250,
-  "confident_right": 249,
+  "recall_percent": 85.8,
+  "confident": 222,
+  "confident_right": 221,
   "wrong": [
    {
     "receipt": "Summit Design Studio, USD 20.00, 2026-03-04",
@@ -222,11 +222,6 @@
     "why": "nothing in the bank's text points to the vendor"
    },
    {
-    "receipt": "Summit Pharmacy, USD 1,532.41, 2026-04-17",
-    "charge": "SUMMITPHARMACY.EXAMPLE IE, PKR 452,827.00, 2026-04-18",
-    "why": "nothing in the bank's text points to the vendor"
-   },
-   {
     "receipt": "Ember Courier, PKR 9,900.00, 2026-04-23",
     "charge": "PDL5456 HOLDINGS ISLAMABAD, PKR 9,900.00, 2026-04-23",
     "why": "nothing in the bank's text points to the vendor"
@@ -239,11 +234,6 @@
    {
     "receipt": "Granite Kitchen, USD 1,632.01, 2026-04-11",
     "charge": "PDL4347 HOLDINGS SG, PKR 486,915.00, 2026-04-12",
-    "why": "nothing in the bank's text points to the vendor"
-   },
-   {
-    "receipt": "Tundra Coffee House, USD 49.00, 2026-04-28",
-    "charge": "TUNDRACOFFEEHOUSE.EXAMPLE LAHORE, PKR 14,677.00, 2026-05-01",
     "why": "nothing in the bank's text points to the vendor"
    },
    {
@@ -395,6 +385,330 @@
     "receipt": "Raven Design Studio, PKR 999.00, 2026-06-08",
     "charge": "PDL3686 HOLDINGS SG, PKR 999.00, 2026-06-09",
     "why": "nothing in the bank's text points to the vendor"
+   }
+  ]
+ },
+ "500 made-up pairs, seed 20261218": {
+  "should": 500,
+  "proposed": 442,
+  "right": 439,
+  "precision_percent": 99.3,
+  "recall_percent": 87.8,
+  "confident": 184,
+  "confident_right": 184,
+  "wrong": [
+   {
+    "receipt": "Ember Coffee House, USD 19.00, 2026-02-14",
+    "proposed": "SQ *EMBER COFFEE HOUSE, PKR 5,599.00, 2026-02-16",
+    "right": "EMBER COFFEE HOUSE US, PKR 5,594.00, 2026-02-22",
+    "why": "it scored 0.92",
+    "confident": "no"
+   },
+   {
+    "receipt": "Ember Coffee House, USD 19.00, 2026-02-16",
+    "proposed": "EMBER COFFEE HOUSE US, PKR 5,594.00, 2026-02-22",
+    "right": "SQ *EMBER COFFEE HOUSE, PKR 5,599.00, 2026-02-16",
+    "why": "it scored 0.86",
+    "confident": "no"
+   },
+   {
+    "receipt": "Pioneer Print Works, PKR 9,900.00, 2026-03-24",
+    "proposed": "PIONEER PRINT WORKS KHI, PKR 9,900.00, 2026-03-24",
+    "right": "PIONEER* SUBSCRIPTION, PKR 9,900.00, 2026-03-25",
+    "why": "it scored 0.95",
+    "confident": "no"
+   }
+  ],
+  "missed": [
+   {
+    "receipt": "Pioneer Design Studio, PKR 1,900.00, 2026-01-03",
+    "charge": "PIONEERDESIGNSTUDIO.EXAMPLE ISLAMABAD, PKR 1,900.00, 2026-01-08",
+    "why": "scored below 0.60: a weak name, posted 5 days later"
+   },
+   {
+    "receipt": "Falcon Coffee House, USD 49.00, 2026-01-25",
+    "charge": "FALCONCOFFEEHOUSE.EXAMPLE KHI, PKR 14,166.00, 2026-02-01",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Falcon Coffee House, USD 19.00, 2026-01-26",
+    "charge": "FALCONCOFFEEHOUSE.EXAMPLE ISLAMABAD, PKR 5,486.00, 2026-01-26",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Umber Rides, USD 19.00, 2026-01-17",
+    "charge": "PDL6639 HOLDINGS KHI, PKR 5,501.00, 2026-01-17",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Indigo Hosting, USD 53.37, 2026-01-21",
+    "charge": "INDIGOHOSTING.EXAMPLE IE, PKR 15,679.00, 2026-01-21",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Umber Analytics, PKR 999.00, 2026-01-12",
+    "charge": "UMBERANALYTICS.EXAMPLE ISLAMABAD, PKR 999.00, 2026-01-13",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Delta Cloud, USD 99.00, 2026-01-19",
+    "charge": "DELTACLOUD.EXAMPLE SG, PKR 29,078.00, 2026-01-21",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Summit Software, PKR -4,900.00, 2026-01-06",
+    "charge": "SUMMITSOFTWARE.EXAMPLE LAHORE, PKR -4,900.00, 2026-01-06",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Falcon Coffee House, USD 19.00, 2026-01-06",
+    "charge": "FALCONCOFFEEHOUSE.EXAMPLE LAHORE, PKR 5,487.00, 2026-01-09",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Ember Kitchen, PKR 239,202.00, 2026-01-23",
+    "charge": "PDL6023 HOLDINGS SG, PKR 239,202.00, 2026-01-27",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Quartz Print Works, USD 19.00, 2026-01-01",
+    "charge": "PDL9546 HOLDINGS KHI, PKR 5,532.00, 2026-01-01",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Zenith Software, USD 99.00, 2026-02-13",
+    "charge": "PDL5068 HOLDINGS SG, PKR 29,149.00, 2026-02-13",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Lantern Cloud, PKR 4,900.00, 2026-02-26",
+    "charge": "PDL4391 HOLDINGS KHI, PKR 4,900.00, 2026-02-28",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Kestrel Security, USD 1,762.50, 2026-02-21",
+    "charge": "PDL7593 HOLDINGS LAHORE, PKR 519,930.00, 2026-02-21",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Zenith Security, USD 49.00, 2026-02-17",
+    "charge": "PDL9636 HOLDINGS IE, PKR 14,457.00, 2026-02-20",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Raven Kitchen, PKR 1,900.00, 2026-02-01",
+    "charge": "PDL2501 HOLDINGS US, PKR 1,900.00, 2026-02-04",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Lantern Analytics, USD 20.00, 2026-02-05",
+    "charge": "LANTERNANALYTICS.EXAMPLE LAHORE, PKR 5,880.00, 2026-02-05",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Delta Pharmacy, USD -506.27, 2026-02-12",
+    "charge": "PDL2119 HOLDINGS IE, PKR -142,895.00, 2026-02-13",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Kestrel Security, USD 19.00, 2026-02-21",
+    "charge": "SQ *KESTREL SECURITY, PKR 5,538.00, 2026-03-05",
+    "why": "posted outside the 3 days before to 10 days after"
+   },
+   {
+    "receipt": "Nimbus Books, PKR 999.00, 2026-02-28",
+    "charge": "PDL6874 HOLDINGS SG, PKR 999.00, 2026-03-05",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Falcon Analytics, PKR 4,900.00, 2026-02-23",
+    "charge": "PDL2340 HOLDINGS KHI, PKR 4,900.00, 2026-02-23",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Falcon Books, PKR 4,900.00, 2026-02-09",
+    "charge": "PDL6969 HOLDINGS ISLAMABAD, PKR 4,900.00, 2026-02-20",
+    "why": "posted outside the 3 days before to 10 days after"
+   },
+   {
+    "receipt": "Raven Kitchen, USD 99.00, 2026-02-04",
+    "charge": "PDL7606 HOLDINGS IE, PKR 28,686.00, 2026-02-04",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Summit Books, USD 20.00, 2026-03-11",
+    "charge": "PDL1909 HOLDINGS US, PKR 5,841.00, 2026-03-11",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Summit Books, USD 135.96, 2026-03-22",
+    "charge": "SUMMITBOOKS.EXAMPLE IE, PKR 39,697.00, 2026-03-22",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Pioneer Print Works, USD 99.00, 2026-03-23",
+    "charge": "PDL6609 HOLDINGS SG, PKR 28,915.00, 2026-04-02",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Quartz Books, PKR 999.00, 2026-03-03",
+    "charge": "QUARTZBOOKS.EXAMPLE LAHORE, PKR 999.00, 2026-03-12",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Lantern Cloud, PKR 4,900.00, 2026-03-05",
+    "charge": "LANTERNCLOUD.EXAMPLE SG, PKR 4,900.00, 2026-03-05",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Umber Rides, PKR 4,900.00, 2026-03-23",
+    "charge": "PDL9376 HOLDINGS ISLAMABAD, PKR 4,900.00, 2026-03-29",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Harbor Rides, PKR 1,900.00, 2026-03-09",
+    "charge": "PDL1536 HOLDINGS IE, PKR 1,900.00, 2026-03-09",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Lantern Courier, PKR 4,900.00, 2026-03-12",
+    "charge": "PDL1131 HOLDINGS KHI, PKR 4,900.00, 2026-03-15",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Maple Books, USD 99.00, 2026-03-12",
+    "charge": "PDL4141 HOLDINGS KHI, PKR 29,269.00, 2026-03-18",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Quartz Pharmacy, PKR 2,000.00, 2026-03-12",
+    "charge": "QUARTZPHARMACY.EXAMPLE IE, PKR 2,000.00, 2026-03-12",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Nimbus Print Works, USD 187.47, 2026-03-10",
+    "charge": "PDL9879 HOLDINGS SG, PKR 54,608.00, 2026-03-14",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Umber Courier, USD 20.00, 2026-03-11",
+    "charge": "PDL7761 HOLDINGS KHI, PKR 5,909.00, 2026-03-11",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Summit Books, USD 19.00, 2026-04-07",
+    "charge": "PDL8803 HOLDINGS SG, PKR 5,623.00, 2026-04-07",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Summit Security, USD 9.99, 2026-04-02",
+    "charge": "SUMMITSECURITY.EXAMPLE SG, PKR 2,958.00, 2026-04-04",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Pioneer Design Studio, PKR 9,900.00, 2026-04-20",
+    "charge": "PDL4462 HOLDINGS ISLAMABAD, PKR 9,900.00, 2026-04-20",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Orchid Pharmacy, PKR 1,900.00, 2026-04-20",
+    "charge": "PDL8612 HOLDINGS KHI, PKR 1,900.00, 2026-04-24",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Falcon Books, USD 19.00, 2026-04-09",
+    "charge": "FALCONBOOKS.EXAMPLE SG, PKR 5,639.00, 2026-04-09",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Raven Pharmacy, PKR 91,987.00, 2026-04-19",
+    "charge": "RAVEN* ORDER, PKR 91,987.00, 2026-04-30",
+    "why": "posted outside the 3 days before to 10 days after"
+   },
+   {
+    "receipt": "Indigo Software, USD 1,502.87, 2026-04-07",
+    "charge": "PDL9914 HOLDINGS LAHORE, PKR 440,076.00, 2026-04-14",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Raven Coffee House, PKR 82,299.00, 2026-04-02",
+    "charge": "PDL8234 HOLDINGS ISLAMABAD, PKR 82,299.00, 2026-04-05",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Orchid Rides, USD 19.00, 2026-05-23",
+    "charge": "PDL8698 HOLDINGS ISLAMABAD, PKR 5,614.00, 2026-05-27",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Nimbus Books, USD 49.00, 2026-05-05",
+    "charge": "NIMBUS* SUBSCRIPTION, PKR 14,476.00, 2026-05-16",
+    "why": "posted outside the 3 days before to 10 days after"
+   },
+   {
+    "receipt": "Pioneer Software, PKR 1,900.00, 2026-05-06",
+    "charge": "PDL5915 HOLDINGS US, PKR 1,900.00, 2026-05-10",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Raven Coffee House, PKR 2,000.00, 2026-05-25",
+    "charge": "PDL8878 HOLDINGS US, PKR 2,000.00, 2026-06-04",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Orchid Courier, PKR 999.00, 2026-05-26",
+    "charge": "ORCHIDCOURIER.EXAMPLE US, PKR 999.00, 2026-05-28",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Juniper Software, PKR 1,900.00, 2026-05-21",
+    "charge": "PDL3447 HOLDINGS KHI, PKR 1,900.00, 2026-05-23",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Tundra Cloud, USD 9.99, 2026-05-26",
+    "charge": "PDL7949 HOLDINGS LAHORE, PKR 2,943.00, 2026-05-27",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Indigo Software, USD 19.00, 2026-05-07",
+    "charge": "INDIGO* ORDER, PKR 5,606.00, 2026-05-18",
+    "why": "posted outside the 3 days before to 10 days after"
+   },
+   {
+    "receipt": "Violet Software, USD 19.00, 2026-06-22",
+    "charge": "VIOLETSOFTWARE.EXAMPLE LAHORE, PKR 5,733.00, 2026-06-23",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Harbor Hosting, PKR 2,000.00, 2026-06-23",
+    "charge": "PDL3881 HOLDINGS SG, PKR 2,000.00, 2026-06-23",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Ember Books, USD 802.66, 2026-06-08",
+    "charge": "PDL4554 HOLDINGS ISLAMABAD, PKR 238,139.00, 2026-06-12",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Nimbus Print Works, PKR 2,000.00, 2026-06-11",
+    "charge": "PDL2091 HOLDINGS SG, PKR 2,000.00, 2026-06-11",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Umber Stationers, USD 20.00, 2026-06-10",
+    "charge": "PDL3021 HOLDINGS KHI, PKR 6,045.00, 2026-06-19",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Orchid Books, USD 20.00, 2026-06-14",
+    "charge": "ORCHIDBOOKS.EXAMPLE ISLAMABAD, PKR 5,940.00, 2026-06-24",
+    "why": "nothing in the bank's text points to the vendor"
+   },
+   {
+    "receipt": "Delta Coffee House, PKR 82,635.00, 2026-06-07",
+    "charge": "DELTACOFFEEHOUSE.EXAMPLE IE, PKR 82,635.00, 2026-06-19",
+    "why": "posted outside the 3 days before to 10 days after"
    }
   ]
  }

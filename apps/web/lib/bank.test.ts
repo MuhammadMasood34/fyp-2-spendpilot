@@ -15,6 +15,7 @@ const account = {
   name: "Card",
   currency: "PKR" as const,
   last4: "4242",
+    kind: "bank" as const,
 };
 const charge = (amount_minor: number, posted_on = "2026-12-14") => ({
   id: "c",

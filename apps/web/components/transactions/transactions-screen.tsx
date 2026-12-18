@@ -8,6 +8,7 @@ import { Note } from "@/components/ui/note";
 import { Pill } from "@/components/ui/pill";
 import { Loading, Message, PageHead, Skeleton } from "@/components/ui/states";
 import { StatusDot } from "@/components/ui/status-dot";
+import { SplitBar } from "@/components/ui/split-bar";
 import { Table, Td, Th } from "@/components/ui/table";
 import type { Charge, ChargeStatus } from "@/lib/api/client";
 import { messageOf } from "@/lib/api/errors";
@@ -203,6 +204,7 @@ function ChargeTable({ charges }: { charges: Charge[] }) {
           <Th>Vendor</Th>
           <Th>Date</Th>
           <Th className="max-[760px]:hidden">Receipt</Th>
+          <Th className="w-[140px] max-[1100px]:hidden">Split</Th>
           <Th className="text-right">Amount</Th>
         </tr>
       </thead>
@@ -228,6 +230,19 @@ function ChargeTable({ charges }: { charges: Charge[] }) {
             <Td className="whitespace-nowrap">{formatDay(charge.posted_on)}</Td>
             <Td className="max-[760px]:hidden">
               <Status charge={charge} />
+            </Td>
+            <Td className="max-[1100px]:hidden">
+              {charge.split.length > 0 ? (
+                <SplitBar
+                  parts={charge.split.map((part) => ({
+                    name: part.project_name,
+                    colorSlot: part.color_slot,
+                    shareBp: part.share_bp,
+                  }))}
+                />
+              ) : (
+                <span className="text-small text-ink-3">Not split</span>
+              )}
             </Td>
             <Td className="text-right whitespace-nowrap tabular-nums">
               {charge.booked ? formatMoney(charge.booked) : "No rate"}

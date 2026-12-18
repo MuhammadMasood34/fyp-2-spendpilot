@@ -12,9 +12,11 @@ from pydantic import ValidationError
 from sqlalchemy import ColumnElement, and_
 
 from app import audit
+from app.approvals import Approvals
 from app.bank import Bank
 from app.bank_view import (
     account_out,
+    charge_brief,
     charge_detail,
     charge_out,
     missing_rates,
@@ -52,6 +54,7 @@ from app.repositories.tenant import database_now
 from app.schemas import (
     AccountIn,
     AccountOut,
+    CashLookalike,
     ChargeDetail,
     ChargePage,
     ChargeStatus,
@@ -60,6 +63,7 @@ from app.schemas import (
     RateOut,
     RatePreview,
     RateSave,
+    SplitPart,
     StatementDateChoice,
     StatementImported,
     StatementLine,
@@ -148,7 +152,7 @@ def preview_statement(
     account_id: UUID, caller: OwnerDep, file: Statement, mapping: MappingQuery = ""
 ) -> StatementPreview:
     """Read a file and say what an import would do. Nothing is saved, not even the file."""
-    account = _account(caller, account_id)
+    account = _account(caller, account_id, for_import=True)
     table, read, remembered = _read(caller, account, file, _mapping(mapping))
     prints = {row.fingerprint for row in read.rows}
     known = bank_of(caller).charges.known(account.id, prints)
@@ -197,27 +201,52 @@ def import_statement(
     """Read the file again and save what is new. The same file twice adds nothing."""
     bank = bank_of(caller)
     bank.take_turns()
-    account = _account(caller, account_id)
+    account = _account(caller, account_id, for_import=True)
     table, read, _ = _read(caller, account, file, _mapping(mapping))
     if read.questions:
         raise ApiError(422, "unanswered", "Answer the questions about this file first.", "mapping")
     titles = _masked(table[read.mapping.header_row])
     saved, already = bank.import_statement(account, read, titles, hashlib.sha256(file).hexdigest())
+    lookalikes: list[CashLookalike] = []
     if saved is not None:
         bank.run_matching()
+        new = bank.charges.of_import(saved.id)
+        lookalikes = [
+            _lookalike(caller, document_id, charge, account)
+            for document_id, charge in bank.cash_lookalikes(new)
+        ]
     waiting = bank.charges.totals([Charge.account_id == account.id]).waiting_for_rate
     return StatementImported(
         new=saved.new_count if saved else 0,
         already_imported=already,
         unreadable=len(read.bad),
         waiting_for_rate=waiting,
+        paid_in_cash=lookalikes,
     )
 
 
-def _account(caller: OrgCaller, account_id: UUID) -> Account:
+def _lookalike(
+    caller: OrgCaller, document_id: UUID, charge: Charge, account: Account
+) -> CashLookalike:
+    """A bank charge beside the cash receipt it fits."""
+    found = bank_of(caller).cash_receipt_of(document_id)
+    vendor, total = found if found else (None, None)
+    return CashLookalike(
+        document_id=document_id,
+        vendor_name=vendor,
+        total=total if total is not None else money(charge.amount_minor, charge.currency),
+        charge=charge_brief(charge, account),
+    )
+
+
+def _account(caller: OrgCaller, account_id: UUID, *, for_import: bool = False) -> Account:
     account = AccountRepository(caller.session, caller.org_id).get(account_id)
     if account is None:
         raise not_found("account")
+    if for_import and account.kind == "cash":
+        raise ApiError(
+            422, "cash_account", "A Cash account has no statements. Choose a bank account."
+        )
     return account
 
 
@@ -285,10 +314,16 @@ def list_charges(
         where.append(and_(Charge.posted_on >= first, Charge.posted_on < after))
     rows, next_cursor = bank.charges.listed(where, limit=limit, cursor=cursor)
     matches = bank.matches.of_charges(row.charge.id for row in rows)
+    parts = split_parts(bank, [row.charge.id for row in rows])
     totals = bank.charges.totals(where)
     waiting = bank.charges.without_value() if totals.waiting_for_rate else []
     return ChargePage(
-        items=[charge_out(row, matches.get(row.charge.id, []), caller.currency) for row in rows],
+        items=[
+            charge_out(
+                row, matches.get(row.charge.id, []), caller.currency, parts.get(row.charge.id, [])
+            )
+            for row in rows
+        ],
         next_cursor=next_cursor,
         charges=totals.charges,
         booked=money(totals.base_minor, caller.currency),
@@ -305,7 +340,37 @@ def get_charge(charge_id: UUID, caller: OwnerDep) -> ChargeDetail:
     if row is None:
         raise not_found("charge")
     matches = bank.matches.of_charges([charge_id]).get(charge_id, [])
-    return charge_detail(row, matches, caller.currency, bank.rates.all())
+    approvals = Approvals(caller, bank)
+    found = bank.cash_lookalikes([row.charge])
+    paid_in_cash = None
+    if found:
+        document_id, charge = found[0]
+        paid_in_cash = _lookalike(caller, document_id, charge, row.account)
+    return charge_detail(
+        row,
+        matches,
+        caller.currency,
+        bank.rates.all(),
+        split=split_parts(bank, [charge_id]).get(charge_id, []),
+        splitting=approvals.charge_panel(row.charge),
+        paid_in_cash=paid_in_cash,
+    )
+
+
+def split_parts(bank: Bank, charge_ids: list[UUID]) -> dict[UUID, list[SplitPart]]:
+    projects = bank.splits.projects()
+    return {
+        charge_id: [
+            SplitPart(
+                project_id=line.project_id,
+                project_name=projects[line.project_id].name,
+                color_slot=projects[line.project_id].color_slot,
+                share_bp=line.share_bp,
+            )
+            for line in version.lines
+        ]
+        for charge_id, version in bank.splits.splits.current_of(charge_ids).items()
+    }
 
 
 # Exchange rates

@@ -34,6 +34,10 @@ class ProjectRepository(TenantRepository[Project]):
         )
         return [slot for slot in slots if slot is not None]
 
+    def in_order(self) -> list[Project]:
+        """Every project, archived too, in the order they were made."""
+        return list(self._session.scalars(self._rows().order_by(Project.created_at, Project.id)))
+
 
 class InvitationRepository(TenantRepository[Invitation]):
     model = Invitation

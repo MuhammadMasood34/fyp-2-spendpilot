@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.bank import Bank
@@ -15,7 +16,7 @@ from app.db import make_engine, make_sessions
 from app.domain.duplicates import Fingerprint
 from app.domain.money import Currency
 from app.models import Charge
-from app.repositories.bank import AccountRepository, ImportRepository
+from app.repositories.bank import AccountRepository, CashRepository, ImportRepository
 from app.repositories.people import OrganizationRepository
 from app.repositories.receipts import (
     DocumentRepository,
@@ -24,9 +25,17 @@ from app.repositories.receipts import (
     ReceiptRepository,
     VendorRepository,
 )
+from app.repositories.splits import (
+    ProjectLineRepository,
+    RuleRepository,
+    SplitRepository,
+    StatementRepository,
+    last_event,
+)
 from app.repositories.work import ClientRepository, InvitationRepository, ProjectRepository
 from tests.conftest import MakePerson, Person, Signer, Urls, invite
 from tests.desk import Desk
+from tests.splitter import issue, shares, split_charge, statement_for
 from tests.teller import (
     STATEMENT,
     bring_in,
@@ -49,6 +58,8 @@ class Target:
     invitation: dict[str, Any]
     document: dict[str, Any]
     charge: dict[str, Any]
+    rule: dict[str, Any]
+    statement: dict[str, Any]
 
     @property
     def secrets(self) -> list[str]:
@@ -68,6 +79,8 @@ class Target:
             self.charge["id"],
             self.charge["account"]["id"],
             self.document["bank"]["match"]["id"],
+            self.rule["id"],
+            self.statement["id"],
         ]
 
     def fill(self, path: str) -> str:
@@ -80,6 +93,9 @@ class Target:
             receipt=self.document["receipt"]["id"],
             charge=self.charge["id"],
             match=self.document["bank"]["match"]["id"],
+            rule=self.rule["id"],
+            statement=self.statement["id"],
+            vendor=self.document["receipt"]["vendor"]["id"],
         )
 
 
@@ -97,9 +113,18 @@ def b(owner: MakePerson, signer: Signer, app_sessions: sessionmaker[Session]) ->
     document = Desk(signer, app_sessions).add_and_read(boss, SECRET_FILE)
     bring_in(boss, open_account(boss, name="Secret account"), STATEMENT)
     type_sample_rates(boss)
+    charge = charge_called(boss, "CLOUDHARBOR")
+    project_id = project.json()["id"]
+    assert split_charge(boss, charge["id"], shares((project_id, 10_000))).status_code == 200
+    vendor = boss.get(f"/v1/documents/{document['id']}").json()["receipt"]["vendor"]["id"]
+    rule = boss.post(
+        "/v1/rules", {"vendor_id": vendor, "split": shares((project_id, 10_000))}
+    ).json()
+    statement = statement_for(boss, project_id, charge["posted_on"])
+    statement = issue(boss, statement).json()
     document = boss.get(f"/v1/documents/{document['id']}").json()
     charge = charge_called(boss, "CLOUDHARBOR")
-    return Target(boss, project.json(), client, invitation, document, charge)
+    return Target(boss, project.json(), client, invitation, document, charge, rule, statement)
 
 
 def shows_nothing(response: Any, b: Target) -> None:
@@ -122,6 +147,8 @@ def shows_nothing(response: Any, b: Target) -> None:
         "/v1/charges",
         "/v1/charges?q=cloud",
         "/v1/fx-rates",
+        "/v1/rules",
+        "/v1/rules/vendors",
     ],
 )
 def test_lists_hold_only_your_own(a: Person, b: Target, path: str) -> None:
@@ -190,6 +217,37 @@ def ask(person: Person, method: str, path: str, body: Any, **options: Any) -> An
     return person.request(method, path, json=body, **options)
 
 
+VERSION = {"version": 1}
+EQUAL = {"method": "equal", "parts": [{"project_id": NOBODY}]}
+SHEET = {"version": 1, "markup_bp": 0}
+# Phase 3: approving, cash, splits, rules and client statements. Owners only.
+SPLIT_ENDPOINTS = [
+    ("POST", "/v1/receipts/{receipt}/approve", {**VERSION, "charge_id": NOBODY}),
+    ("POST", "/v1/receipts/{receipt}/approve/undo", VERSION),
+    ("POST", "/v1/receipts/{receipt}/cash", VERSION),
+    ("POST", "/v1/receipts/{receipt}/cash/undo", VERSION),
+    ("GET", "/v1/charges/{charge}/split", None),
+    ("PUT", "/v1/charges/{charge}/split", {"based_on": 1, "split": EQUAL}),
+    ("POST", "/v1/charges/{charge}/split/restore", {"based_on": 1, "version": 1}),
+    ("GET", "/v1/charges/{charge}/split-history", None),
+    ("POST", "/v1/splits/preview", {"charge_id": NOBODY, "split": EQUAL}),
+    ("GET", "/v1/rules", None),
+    ("POST", "/v1/rules", {"vendor_id": NOBODY, "split": EQUAL}),
+    ("PATCH", "/v1/rules/{rule}", {**VERSION, "enabled": False}),
+    ("POST", "/v1/rules/{rule}/preview", None),
+    ("GET", "/v1/rules/vendors", None),
+    ("PATCH", "/v1/vendors/{vendor}/monthly", {**VERSION, "monthly": True}),
+    ("GET", "/v1/projects/{project}/summary", None),
+    ("GET", "/v1/projects/{project}/statements", None),
+    ("POST", "/v1/projects/{project}/statements", {"period": "2026-12-01"}),
+    ("GET", "/v1/statements/{statement}", None),
+    ("PATCH", "/v1/statements/{statement}", SHEET),
+    ("POST", "/v1/statements/{statement}/issue", SHEET),
+    ("POST", "/v1/statements/{statement}/void", SHEET),
+    ("GET", "/v1/statements/{statement}/csv", None),
+]
+ONE_OF_THEIRS = [item for item in SPLIT_ENDPOINTS if "{" in item[1]]
+
 ORG_ENDPOINTS = [
     ("GET", "/v1/projects", None),
     ("POST", "/v1/projects", {"name": "x"}),
@@ -214,6 +272,7 @@ ORG_ENDPOINTS = [
     ("POST", "/v1/matches", {**PAIR, "charge_id": NOBODY}),
     ("POST", "/v1/matches/reject", {**PAIR, "charge_ids": [NOBODY]}),
     ("POST", "/v1/matches/{match}/undo", None),
+    *SPLIT_ENDPOINTS,
 ]
 
 NAME = {"name": "x"}
@@ -312,6 +371,84 @@ def test_their_bank_side_looks_like_it_does_not_exist(a: Person, b: Target, desk
         shows_nothing(response, b)
     assert b.boss.get(f"/v1/documents/{b.document['id']}").json() == b.document
     assert b.boss.get("/v1/charges?q=planted").json()["charges"] == 0
+
+
+def everything_of(b: Target) -> list[Any]:
+    """What B sees of its own splits, rules and statement."""
+    return [
+        b.boss.get(f"/v1/documents/{b.document['id']}").json(),
+        b.boss.get(f"/v1/charges/{b.charge['id']}").json(),
+        b.boss.get(f"/v1/charges/{b.charge['id']}/split-history").json(),
+        b.boss.get("/v1/rules").json(),
+        b.boss.get("/v1/rules/vendors").json(),
+        b.boss.get(f"/v1/statements/{b.statement['id']}").json(),
+        b.boss.get(f"/v1/projects/{b.project['id']}/statements").json(),
+    ]
+
+
+@pytest.mark.parametrize(("method", "path", "body"), ONE_OF_THEIRS)
+def test_their_splits_rules_and_statements_look_like_they_do_not_exist(
+    a: Person, b: Target, method: str, path: str, body: Any
+) -> None:
+    before = everything_of(b)
+    theirs = a.request(method, b.fill(path), json=body)
+    nothing = a.request(
+        method,
+        path.format(
+            receipt=uuid4(),
+            charge=uuid4(),
+            rule=uuid4(),
+            vendor=uuid4(),
+            project=uuid4(),
+            statement=uuid4(),
+        ),
+        json=body,
+    )
+    assert theirs.status_code == nothing.status_code == 404, (path, theirs.text)
+    assert theirs.json() == nothing.json()
+    shows_nothing(theirs, b)
+    assert everything_of(b) == before
+
+
+def test_their_projects_vendors_and_charges_cannot_be_used_in_yours(
+    owner: MakePerson, b: Target, desk: Desk
+) -> None:
+    a = owner("Org C")  # its own, because it imports a statement
+    before = everything_of(b)
+    mine = a.post("/v1/projects", {"name": "Mine"}).json()
+    bring_in(a, open_account(a), STATEMENT)
+    type_sample_rates(a)
+    own_charge = charge_called(a, "CLOUDHARBOR")["id"]
+    theirs = shares((b.project["id"], 10_000))
+    for method, path, body, code in (
+        ("PUT", f"/v1/charges/{own_charge}/split", {"based_on": None, "split": theirs}, 422),
+        ("POST", "/v1/splits/preview", {"charge_id": own_charge, "split": theirs}, 422),
+        ("POST", "/v1/splits/preview", {"charge_id": b.charge["id"], "split": EQUAL}, 404),
+        (
+            "POST",
+            "/v1/rules",
+            {
+                "vendor_id": b.document["receipt"]["vendor"]["id"],
+                "split": shares((mine["id"], 10_000)),
+            },
+            422,
+        ),
+    ):
+        response = a.request(method, path, json=body)
+        assert response.status_code == code, (path, response.text)
+        shows_nothing(response, b)
+    opened = desk.add_and_read(a, "07-pixelbench-dec.pdf")
+    stolen = a.post(
+        f"/v1/receipts/{opened['receipt']['id']}/approve",
+        {
+            "version": opened["receipt"]["version"],
+            "charge_id": b.charge["id"],
+            "split": shares((mine["id"], 10_000)),
+        },
+    )
+    assert stolen.status_code == 404
+    shows_nothing(stolen, b)
+    assert everything_of(b) == before
 
 
 def test_a_rate_in_one_organization_changes_nothing_in_another(a: Person, b: Target) -> None:
@@ -437,6 +574,8 @@ def test_the_first_lock_holds_without_the_second(urls: Urls, a: Person, b: Targe
         assert bank.matches.undecided_and_rejected() == []
         assert all(rate.rate == 1 for rate in bank.rates.all())
         assert bank.candidates(receipt_id) == []
+        projects = ProjectRepository(session, a.org_id).in_order()
+        assert {project.org_id for project in projects} <= {a.org_id}
         accounts = AccountRepository(session, a.org_id).in_order()
         assert {account.org_id for account in accounts} <= {a.org_id}
         assert ImportRepository(session, a.org_id).latest(UUID(b.charge["account"]["id"])) is None
@@ -445,4 +584,57 @@ def test_the_first_lock_holds_without_the_second(urls: Urls, a: Person, b: Targe
         assert UUID(b.project["id"]) not in {project_id for project_id, _ in names.active()}
         assert ClientRepository(session, a.org_id).names({UUID(b.client["id"])}) == {}
         assert OrganizationRepository(session).membership(b.boss.org_id, uuid4()) is None  # type: ignore[arg-type]
+        splits = SplitRepository(session, a.org_id)
+        assert splits.current(charge_id) is None
+        assert splits.current_for_update(charge_id) is None
+        assert splits.versions(charge_id) == []
+        assert splits.version(charge_id, 1) is None
+        assert splits.current_of([charge_id]) == {}
+        assert splits.next_version(charge_id) == 1
+        assert splits.recent_for_vendor(vendor_id, uuid4(), 3) == []
+        assert splits.delete_for_charge(charge_id) == []
+        assert SplitRepository(session, b.boss.org_id).current(charge_id)  # type: ignore[arg-type]
+        lines = ProjectLineRepository(session, a.org_id)
+        project_id = UUID(b.project["id"])
+        assert lines.of_project(project_id, *span) == []
+        assert lines.spent([project_id], *span) == {}
+        assert {vendor for vendor, _, _ in lines.charges_by_vendor(*span)} <= set()
+        theirs_lines = ProjectLineRepository(session, b.boss.org_id).of_project(project_id, *span)  # type: ignore[arg-type]
+        assert theirs_lines
+        assert lines.by_ids([item.line.id for item in theirs_lines]) == []
+        rules = RuleRepository(session, a.org_id)
+        assert rules.get(UUID(b.rule["id"])) is None
+        assert rules.in_order() == []
+        assert rules.for_vendor(vendor_id, enabled_only=False) == []
+        assert rules.vendors() == [] or {v.org_id for v in rules.vendors()} == {a.org_id}
+        # Give B an unsplit charge from that vendor, in this transaction only, so a missing
+        # filter would show it.
+        lone = session.scalar(
+            select(Charge)
+            .where(Charge.org_id == b.boss.org_id, Charge.vendor_id.is_(None))
+            .limit(1)
+        )
+        assert lone is not None
+        lone.vendor_id = vendor_id
+        session.flush()
+        assert RuleRepository(session, b.boss.org_id).unsplit_charges(vendor_id, 10)  # type: ignore[arg-type]
+        assert rules.unsplit_charges(vendor_id, 10) == []
+        assert RuleRepository(session, b.boss.org_id).unsplit_without_vendor(500)  # type: ignore[arg-type]
+        assert {charge.org_id for charge, _ in rules.unsplit_without_vendor(500)} <= {a.org_id}
+        statements = StatementRepository(session, a.org_id)
+        statement_id = UUID(b.statement["id"])
+        assert statements.get(statement_id) is None
+        assert statements.of_project(project_id) == []
+        assert statements.draft_for(project_id, date(2026, 12, 1)) is None
+        assert statements.line_ids(statement_id) == []
+        assert statements.held(item.line.id for item in theirs_lines) == []
+        assert statements.forget_voided([item.line.id for item in theirs_lines]) == []
+        assert statements.taken_line_ids(uuid4()) == set()
+        cash = CashRepository(session, a.org_id)
+        assert cash.receipts() == []
+        assert cash.status_of(receipt_id) is None
+        assert cash.account("PKR") is None or cash.account("PKR").org_id == a.org_id  # type: ignore[union-attr]
+        assert last_event(session, a.org_id, document_id, "document.approved") is None
+        assert last_event(session, a.org_id, statement_id, "statement.issued") is None
+        assert last_event(session, b.boss.org_id, statement_id, "statement.issued")  # type: ignore[arg-type]
     engine.dispose()

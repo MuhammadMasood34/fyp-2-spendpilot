@@ -8,7 +8,7 @@ import { cardClass } from "@/components/ui/card";
 import { cn } from "@/components/ui/cn";
 import { ListRow } from "@/components/ui/list-row";
 import { Pill } from "@/components/ui/pill";
-import { ProjectDot } from "@/components/ui/project-color";
+import { ProjectDot, projectColor } from "@/components/ui/project-color";
 import { Loading, Message, PageHead, Skeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import type { Project } from "@/lib/api/client";
@@ -134,32 +134,35 @@ function OwnerProjects({ openProject }: { openProject: string | null }) {
 }
 
 function ProjectCard({ project }: { project: Project }) {
-  const { budget, monthly_fee: fee, headcount } = project;
+  const { budget, monthly_fee: fee, headcount, spent_this_month: spent } = project;
   const facts = [
     project.client_name ?? "Internal",
     fee && `${formatMoney(fee, { trim: true })} monthly fee`,
     headcount !== null && (headcount === 1 ? "1 person" : `${headcount} people`),
   ];
   return (
-    <Link
-      href={{ pathname: "/projects", query: { project: project.id } }}
-      scroll={false}
-      className={cn(cardClass, "block hover:border-line-strong")}
-    >
+    <Link href={`/projects/${project.id}`} className={cn(cardClass, "block hover:border-line-strong")}>
       <h2 className="mb-3.5 flex items-center gap-2">
         <ProjectDot slot={project.color_slot} />
         <span className="truncate">{project.name}</span>
       </h2>
-      {budget ? (
-        <>
-          <p className="text-figure tabular-nums">{formatMoney(budget, { trim: true })}</p>
-          <p className="text-ink-2">monthly tool budget</p>
-        </>
-      ) : (
-        <>
-          <p className="text-figure text-ink-2">No budget</p>
-          <p className="text-ink-2">Open to set one</p>
-        </>
+      <p className="text-figure tabular-nums">{formatMoney(spent, { trim: true })}</p>
+      <p className="text-ink-2">
+        {budget
+          ? `spent this month, of a ${formatMoney(budget, { trim: true })} budget`
+          : "spent this month, no budget set"}
+      </p>
+      {budget && budget.amount_minor > 0 && (
+        <div
+          role="img"
+          aria-label={`${Math.round((spent.amount_minor * 100) / budget.amount_minor)}% of the budget`}
+          className="mt-2 h-1.5 overflow-hidden rounded-[3px] bg-selected"
+        >
+          <span
+            className={cn("block h-full", spent.amount_minor > budget.amount_minor ? "bg-bad" : projectColor(project.color_slot))}
+            style={{ width: `${Math.min(100, (spent.amount_minor * 100) / budget.amount_minor)}%` }}
+          />
+        </div>
       )}
       <p className="mt-3 truncate text-small text-ink-2 tabular-nums">
         {facts.filter(Boolean).join(", ")}
