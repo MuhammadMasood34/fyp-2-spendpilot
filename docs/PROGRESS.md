@@ -8,7 +8,7 @@ Last updated: 17 December 2026.
 
 - **Current phase:** Phase 2 is finished and committed locally. Nothing has been pushed.
 - **Next action:** build Phase 3 from "Phase 3: approved plan" below, starting with "Before splits". The owner approved it on 18 December 2026.
-- **Waiting on the owner:** the two questions under "Ask before the migration", which step 2 needs. Also permission before any real receipt or bank statement is used.
+- **Waiting on the owner:** nothing for this phase. The owner answered the database questions on 18 December 2026. Still: permission before any real receipt or bank statement is used.
 - **Supabase:** `.env` is filled in. All four migrations are applied to the development project, and the private `receipts` bucket exists. It holds test accounts ending in `@example.com` with copies of the samples. Confirm email is off there.
 
 How Phase 2 was checked, on 17 and 18 December:
@@ -65,7 +65,6 @@ Approved by the owner on 18 December 2026, with the owner's answers and addition
 
 - **OpenAI: $2 in total since Phase 1 began (owner).** $0.5138 was used when this plan was approved. Stop and ask at $2. This phase should need no model calls.
 - A person approves every receipt and every match. A rule only fills in a split **(owner)**.
-- **Waiting on the owner before the migration:** the two questions under "Ask before the migration".
 - Use `sample-data` and made-up data only. No push and no deploy.
 
 ### Before splits (owner)
@@ -73,14 +72,14 @@ Approved by the owner on 18 December 2026, with the owner's answers and addition
 - [ ] **A. Never confident when two charges fit.** If another charge could also be proposed for the receipt, or another receipt for the charge, the match is not marked confident, however far ahead it scores. Today only a lead of 0.15 is required, which is how "SUMMIT\* SUBSCRIPTION" was marked confident in the made-up set. Check it with **a new random seed** as well as the 500 pairs already looked at, and report both. Keep the weights as they are.
 - [ ] **B. Remember the bank text a person confirmed.** This already works. Each confirmed match teaches its bank text to its vendor, in this organization only, and the history is rebuilt from confirmed matches every time, so undoing the match forgets it. The tests that show it: `test_a_description_confirmed_before_is_known` in `tests/domain/test_matching.py` and `test_a_confirmed_match_teaches_the_fee_and_the_name` in `tests/test_matches.py`. Still to do:
   - A test that undoing the match makes the text unknown again, and that another organization never learns it.
-  - Today the text must be identical apart from case and punctuation, so "PDL4662 HOLDINGS" teaches nothing about "PDL4663 HOLDINGS". Also compare with reference numbers left out, when at least four letters remain. Show it with a test.
+  - Today the text must be identical apart from case and punctuation, so "PDL4662 HOLDINGS" teaches nothing about "PDL4663 HOLDINGS". Also compare cleaned text, with the owner's rules under "Remembering bank text". Show each rule with a test.
 - [ ] **C. Try the "change a rate after confirming" question in Chrome**, both answers, and check the confirmed match and the charge's booked value after each.
 
 ### Splits
 
 - [ ] **0. Docs.** Update `docs/ARCHITECTURE.md` with the tables, columns and rules below before the migration.
 - [ ] **1. `domain/splits.py`, tests first.** Basis points to exact amounts with the largest remainder method; ties go by project order, so the result never changes. Methods: percentage, fixed amount, equal shares, headcount and by receipt line. Refunds split the positive amount and negate the parts. Hypothesis tests: parts always add up to the total and to 10,000 basis points, no part is a float, and the same input always gives the same parts.
-- [ ] **2. Database.** `split_sets`, `split_lines`, `rules`, `client_statements` and `client_statement_lines`, with row-level security, narrow grants and links that carry `org_id`. Rules in the database: a current split set's lines add up to its amount and to 10,000 basis points (deferred trigger); one current split set per charge (partial unique index); a split line appears in at most one issued statement. Plus the two approved columns and the answers to "Ask before the migration".
+- [ ] **2. Database.** `split_sets`, `split_lines`, `rules`, `client_statements` and `client_statement_lines`, with row-level security, narrow grants and links that carry `org_id`. Rules in the database: a current split set's lines add up to its amount and to 10,000 basis points (deferred trigger); one current split set per charge (partial unique index); a split line appears in at most one issued statement. Plus the two approved columns and the cash changes below.
 - [ ] **3. Suggested splits with their source**, in this order: a rule; receipt lines that name a project, such as `project=harbor` or `harbor-prod`; the last approved split for this vendor if the last three agree; the uploader's project; headcount. Always say the source. If none applies, ask. Do not guess.
 - [ ] **4. Approve.** In the review panel: the confirmed match, the split and the `approved` status are saved in one transaction with audit events. Undo, and a split history that keeps every earlier version. A charge waiting for an exchange rate can't be approved yet, because it has no value to split.
 - [ ] **5. Split editor** in the review panel and the charge drawer, like the prototype: percentage, amount, equal, headcount and by line, with "Always split this vendor this way".
@@ -91,7 +90,7 @@ Approved by the owner on 18 December 2026, with the owner's answers and addition
 
 ### Cash and missing receipts (owner)
 
-- A receipt is booked from its own total only when **a person marks it "Paid in cash"**. Nothing marks it by itself.
+- A receipt is booked from its own total only when **an owner marks it "Paid in cash"**. Nothing marks it by itself. How cash is stored is under "Cash" below.
 - If a bank charge that fits a cash receipt is imported later, **warn about double counting**: in the review panel, on the charge, and in the import result. Never merge them by itself.
 - A charge can be split and approved without a receipt. It **stays on the "No receipt" list**. When its receipt is added later and matched, the receipt is approved with the charge's split as it is.
 
@@ -116,12 +115,36 @@ Approved by the owner on 18 December 2026, with the owner's answers and addition
 - **A split on an issued statement can't be changed or undone.** Refuse, and say which statement holds it and that voiding it would free the split.
 - The read-only link for the client comes later.
 
-### Ask before the migration
+### Cash, answered by the owner on 18 December 2026
 
-These are needed to build the owner's answers, but are not yet approved:
+**A cash receipt becomes a charge on a Cash account**, already confirmed to that receipt. Rates, splits, totals and statements then work as for card spending, and Transactions shows cash too.
 
-1. **Where a cash receipt's cost lives.** Splits, totals and statements all hang off a bank charge, and a cash receipt has none. Claude recommends: when a person marks a receipt "Paid in cash", it is recorded as a charge on a "Cash" account of the receipt's currency, confirmed to that receipt. Then exchange rates, splits, totals and statements work the same way, and Transactions shows cash spend too. This needs `charges.import_id` to be empty for these charges, and `accounts.kind`, bank or cash, so statements can't be imported into a cash account. The other way is `split_sets.receipt_id`, with every total and statement needing two paths.
-2. **What "Paid in cash" is stored as.** With the recommendation above, the cash charge and its confirmed match are the record, so no column is needed on receipts. Undoing "Paid in cash" removes the charge, unless its split is on an issued statement.
+Approved database changes:
+
+- `charges.import_id` may be empty, **only for charges on a cash account. The database enforces it:** a trigger on charges refuses an empty `import_id` on a bank account, and a filled one on a cash account, so no statement can be imported into a cash account.
+- `accounts.kind`, bank or cash. The app role cannot change it after an account is made, because the update grant leaves that column out.
+
+Rules:
+
+- **One Cash account per currency**, created the first time it is needed. Code makes sure, under the organization's lock. No extra database index is added for it.
+- **No card fee** on cash. The booked cost is the receipt's total, converted at the rate for the receipt's date when its currency is not the organization's.
+- **A cash charge is never proposed** for another receipt, and never offered as a candidate or in a search.
+- **Only owners** mark or undo "Paid in cash". A receipt's date, currency and total must be settled first, and it can't be a possible duplicate.
+- **Undoing removes the charge and its split together.** The audit history stays. It is refused when the split is on an issued statement, saying which one.
+- **Pressing "Paid in cash" twice creates one charge.** The cash charge's fingerprint comes from the receipt, so the existing unique fingerprint per account allows only one.
+- **"Paid in cash" is the cash charge and its confirmed match.** Receipts get no new column.
+- If a bank charge that fits a cash receipt is imported later, warn about double counting, as planned. It is only a warning; nothing is merged or proposed.
+
+### Remembering bank text, answered by the owner on 18 December 2026
+
+- Texts are compared exactly, after case and punctuation, and also **cleaned**: without reference numbers and without generic words. The generic words are POS, PURCHASE, PAYMENT, TRANSFER, ATM, CARD, words like them, city names and two-letter country codes. **At least four letters that identify the vendor must remain**, or the cleaned text means nothing.
+- **If the same cleaned text was confirmed for two different vendors, it is unknown** for both.
+- **A match that relies only on cleaned text is never marked confident.**
+- Tests for all three, plus the two that were missing: undoing a match forgets its text, and another organization never learns it.
+
+### The "never confident" rule
+
+Approved. Report it on the 500 pairs and on a new seed. **Do not tune on either (owner).**
 
 ### Who sees what in Phase 3
 
@@ -447,6 +470,9 @@ Pin exact versions and commit the lockfiles.
 | 18 Dec 2026 | A rule fills in a split; a person still approves. | Owner |
 | 18 Dec 2026 | Client statements start as drafts. Issuing locks the lines; voiding frees them and keeps the statement. A split on an issued statement can't be changed or undone. | Owner |
 | 18 Dec 2026 | A match is never confident while another charge or receipt could also fit. Confirmed bank text is remembered per vendor and forgotten on undo. | Owner |
+| 18 Dec 2026 | A cash receipt becomes a charge on a Cash account, one per currency. `charges.import_id` may be empty only on a cash account, enforced by the database. `accounts.kind` is bank or cash. Only owners mark or undo "Paid in cash". | Owner |
+| 18 Dec 2026 | Cleaned bank text ignores reference numbers and generic words, needs four identifying letters, is unknown if two vendors share it, and never makes a match confident. | Owner |
+| 18 Dec 2026 | One Cash account per currency is made sure of in code, under the organization's lock, without a new database index. | Claude |
 | 18 Dec 2026 | Statements with DR or CR in their own column, renaming an account and setting the card holder move to Phase 4. | Owner |
 
 ## Setup the owner still has to do

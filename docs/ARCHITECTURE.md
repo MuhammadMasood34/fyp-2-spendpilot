@@ -54,16 +54,16 @@ Editable tables also have `version integer not null default 1`. Every edit adds 
 | `memberships` | `user_id`, `role` |
 | `invitations` | `email`, `role`, `token_hash`, `expires_at`, `accepted_at`, `revoked_at`, `invited_by` |
 | `clients` | `name`, `default_markup_bp`, `version` |
-| `projects` | `client_id` (null for internal), `name`, `budget_minor`, `monthly_fee_minor`, `headcount`, `color_slot`, `archived_at`, `version` |
-| `vendors` | `name`, `category`, `aliases text[]`, `version` |
+| `projects` | `client_id` (null for internal), `name`, `budget_minor`, `monthly_fee_minor`, `headcount`, `color_slot`, `archived_at`, `version`; from Phase 3 whether its costs are billable or included in the fee, starting as billable |
+| `vendors` | `name`, `category`, `aliases text[]`, `version`; from Phase 3 a column an owner sets to mark the vendor as monthly |
 | `documents` | `storage_path`, `sha256`, `image_hash`, `source`, `uploaded_by`, `status`, `file_name`, `content_type`, `size_bytes`, `page_count`, `project_id`, `duplicate_of`, `duplicate_reason`, `failure_reason` |
 | `document_events` | `document_id`, `step`, `attempt`, `message`, `duration_ms` |
 | `extractions` | `document_id`, `version`, `provider`, `model`, `prompt_version`, `fields jsonb`, `confidence jsonb`, `input_tokens`, `output_tokens`, `cost_micros` |
 | `receipts` | `document_id`, `vendor_id`, `issued_on`, `currency`, `total_minor`, `tax_minor`, `invoice_number`, `kind` (receipt, invoice, credit note), `version`. Totals of credit notes are negative. |
 | `receipt_lines` | `receipt_id`, `text`, `amount_minor`, `suggested_project_id` |
-| `accounts` | `name`, `currency`, `last4`, `holder_user_id`, `version` |
+| `accounts` | `name`, `kind` (bank or cash, from Phase 3, never changed), `currency`, `last4`, `holder_user_id`, `version` |
 | `statement_imports` | `account_id`, `file_sha256`, `mapping jsonb`, `row_count`, `new_count` |
-| `charges` | `account_id`, `import_id`, `vendor_id`, `posted_on`, `description`, `amount_minor`, `currency`, `base_amount_minor`, `fx_rate_used`, `fee_minor`, `category`, `fingerprint`; `period_id` arrives with `periods` in Phase 7 |
+| `charges` | `account_id`, `import_id` (empty only on a cash account), `vendor_id`, `posted_on`, `description`, `amount_minor`, `currency`, `base_amount_minor`, `fx_rate_used`, `fee_minor`, `category`, `fingerprint`; `period_id` arrives with `periods` in Phase 7 |
 | `fx_rates` | `date`, `from`, `to`, `rate numeric(18,8)`, `source`. Never changed: a correction is a new row, and the newest for a date counts |
 | `matches` | `receipt_id`, `charge_id`, `matched_minor`, `score`, `reasons jsonb`, `state` (proposed, confirmed, rejected), `decided_by`, `fx_rate_used`, `fx_rate_date`, `fx_rate_source` |
 | `split_sets` | `charge_id`, `version`, `method`, `rule_id`, `reason`, `is_current` |
@@ -78,6 +78,8 @@ Editable tables also have `version integer not null default 1`. Every edit adds 
 
 A person's correction is saved as an extraction too, with `provider` and `model` set to `person`. So the newest extraction's `confidence` always describes the receipt as it stands, and the history shows who read what.
 
+**Cash** (from Phase 3). When an owner marks a receipt "Paid in cash", it becomes a charge on the organization's Cash account for that currency, created the first time it is needed, and a confirmed match to that receipt. It has no card fee, and is never proposed for another receipt. Its fingerprint comes from the receipt, so pressing twice adds one charge. Undoing removes the charge and its split together, keeps the audit history, and is refused when the split is on an issued client statement.
+
 Money out is positive on a charge, and a refund is negative, the same as on receipts. `base_amount_minor` is a charge in the organization's currency. It is empty, never zero, while there is no rate for it: such a charge is left out of totals and counted as waiting. Adding the rate fills it in. A charge with a confirmed match keeps the rate it was confirmed with, and a corrected rate changes it only if an owner agrees. Statements are not stored, only their charges, with card-like numbers masked. Each import keeps its column mapping, which the account's next file starts from.
 
 A project with no `client_id` is internal. Project amounts are in the organization's `base_currency`. `color_slot` is 1 to 3: the first three active client projects get one, every other project has none and shows as gray. Archiving frees the color for the next project. A restored project gets a free color, or comes back gray if none is left.
@@ -88,6 +90,7 @@ Constraints the database must enforce:
 - One current split set per charge (partial unique index).
 - `unique (account_id, fingerprint)` on charges. The fingerprint includes date, description, amount, and an occurrence number, so two identical real charges on one day both survive.
 - `unique (org_id, sha256)` on documents.
+- A charge has an `import_id` exactly when its account is a bank account. A trigger enforces it, because a check can't look at the account. The app role can't change `accounts.kind`.
 - `unique (receipt_id, charge_id)` on matches, and only the three states. A charge takes one confirmed receipt for now; code checks that in one place, so Phase 5 can allow several.
 - One receipt per document, one extraction per document and version, one event per document, step and attempt, and only the statuses listed above.
 - Documents, receipts, their lines and their vendors, projects and originals all belong to the same organization: foreign keys that carry `org_id`.
