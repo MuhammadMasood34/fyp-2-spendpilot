@@ -66,6 +66,9 @@ Done when: you can go from an uploaded receipt to a client statement, every spli
 
 ## Phase 4: Demo
 
+**Split by the owner on 19 December 2026.** Phase 4A finishes the app; its approved plan is in `docs/PROGRESS.md` and replaces the prompt below where they differ. Phase 4B is deployment with Docker on AWS instead of Render and Vercel, and is not started until the owner says so.
+
+
 ```
 Read docs/DESIGN.md and compare every screen with design/prototype.html at 1440, 800 and 390 pixels wide, in both themes. Plan Phase 4.
 

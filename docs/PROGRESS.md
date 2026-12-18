@@ -6,9 +6,9 @@ Last updated: 19 December 2026.
 
 ## Where things stand
 
-- **Current phase:** Phase 3 is finished and committed locally. Nothing has been pushed.
-- **Next action:** the owner reviews the Phase 4 plan in `docs/ROADMAP.md`, then approves it or changes it. Build nothing until then.
-- **Waiting on the owner:** approval of the Phase 4 plan. Still: permission before any real receipt or bank statement is used.
+- **Current phase:** Phase 4A, being built from "Phase 4A: approved plan" below. Phase 3 is finished and committed locally. Nothing has been pushed.
+- **Next action:** build Phase 4A in the order of its sections. Don't start Phase 4B.
+- **Waiting on the owner:** nothing for Phase 4A. Ask before changing a confirmed match's rate in the owner's own organization.
 - **Supabase:** `.env` is filled in. All five migrations are applied to the development project, and the private `receipts` bucket exists. It holds test accounts ending in `@example.com` with copies of the samples, including "Rupee Studio", the organization Phase 3 was clicked through in. Confirm email is off there.
 
 How Phase 3 was checked, on 18 and 19 December:
@@ -64,6 +64,21 @@ At the end of each phase:
 3. If every item passes, make a local commit. The owner has given permission for these. Make sure `.env` is ignored.
 4. Update this file.
 5. Show the plan for the next phase and wait.
+
+## Phase 4A: approved plan
+
+Approved by the owner on 19 December 2026. It replaces anything older that conflicts, including the Phase 4 prompt in `docs/ROADMAP.md`. Phase 4B is Docker and AWS instead of Render and Vercel; don't start it.
+
+**Limits:** stop only for another package, another database change, or OpenAI spending above the $2 total since Phase 1. Make small choices and note them. No push, no deploy. Commit locally only if everything passes.
+
+- [ ] **1. Fix first.** A receipt stayed on "Waiting to be read", and the red "1 issue" button showed an error. Find the cause of both, fix them, add tests. If a receipt waits over 30 seconds, say it is taking longer than usual and offer a retry.
+- [ ] **2. Automatic exchange rates, replacing typed rates.** Fetch from Frankfurter (api.frankfurter.dev, v2), with the State Bank of Pakistan for PKR. Free, no key; read its docs first. Use the rate for the day the bank posted the charge, otherwise the latest earlier one up to 7 days old, showing its date. Save the date and source in `fx_rates`, so each is fetched once. Remove the Exchange rates screen. Only when the service fails or has no rate, show one field, "1 USD = ___ PKR", and refuse a value that is backwards or far from recent rates. The owner's Anthropic invoice in Luna Corp. shows Rs 0.07, probably from a backwards rate: correct wrong rates on unconfirmed items and list them; ask the owner before changing confirmed ones. Add a test. The sample company and tests keep the made-up 281.5 and never call the service.
+- [ ] **3. Clearer review panel.** One plain line each for what the bank match, the split and "Billable" mean. When Approve is disabled, say why and offer the next step, such as importing a statement or "Paid in cash". With one project only, say "All of this goes to Logistics" and don't mention headcount.
+- [ ] **4. Overview.** The opening sentence, the receipt drop area, the running total against last month, the "Needs you" list and the project bars. No fake question box. A month switcher that opens on the current month; a sample company opens on its latest month with data.
+- [ ] **5. Sample company.** Separate from the person's own company and clearly labelled. Approved: one `is_sample` column on organizations, false by default, set only at creation. Reset works only on a sample company, only for its owner, and asks first; the server enforces it. Loaded from saved readings with no OpenAI calls. The demo path's receipts are left out, so they can be uploaded live.
+- [ ] **6. Finish and fix.** Loading, empty, error and no-permission states on every screen. Issue and Void ask first, and issuing leaves no empty draft. A possible charge with no rate means a match can't be confident; check with a third random seed, and don't tune on any seed. DR/CR in a separate column, renaming an account, setting the card holder. Click through restoring an earlier split and the cash double-counting warning.
+- [ ] **7. Test.** Playwright is approved, for development only. Cover the whole demo path. Compare every screen with the prototype at 1440, 800 and 390 pixels, in light and dark.
+- [ ] **Finish.** The finish-phase checks. Report pass or fail per section, the demo path run twice in a row with the time of each step, OpenAI spending and a short list to click through.
 
 ## Phase 3: approved plan, finished
 
