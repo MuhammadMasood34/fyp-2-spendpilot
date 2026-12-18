@@ -7,8 +7,8 @@ Last updated: 17 December 2026.
 ## Where things stand
 
 - **Current phase:** Phase 2 is finished and committed locally. Nothing has been pushed.
-- **Next action:** wait for the owner to approve the Phase 3 plan, shown in chat on 18 December 2026. No Phase 3 code exists.
-- **Waiting on the owner:** that approval, and permission before any real receipt or bank statement is used.
+- **Next action:** build Phase 3 from "Phase 3: approved plan" below, starting with "Before splits". The owner approved it on 18 December 2026.
+- **Waiting on the owner:** the two questions under "Ask before the migration", which step 2 needs. Also permission before any real receipt or bank statement is used.
 - **Supabase:** `.env` is filled in. All four migrations are applied to the development project, and the private `receipts` bucket exists. It holds test accounts ending in `@example.com` with copies of the samples. Confirm email is off there.
 
 How Phase 2 was checked, on 17 and 18 December:
@@ -54,6 +54,88 @@ At the end of each phase:
 3. If every item passes, make a local commit. The owner has given permission for these. Make sure `.env` is ignored.
 4. Update this file.
 5. Show the plan for the next phase and wait.
+
+## Phase 3: approved plan
+
+Approved by the owner on 18 December 2026, with the owner's answers and additions marked **(owner)**. Spec: the Phase 3 prompt in `docs/ROADMAP.md`, plus the Splitting section of `docs/AI.md`.
+
+**Done when:** you can go from an uploaded receipt to a client statement, every split adds up exactly, and a rule applies itself to the next charge. The additions below must work too.
+
+**Limits that hold for the whole phase**
+
+- **OpenAI: $2 in total since Phase 1 began (owner).** $0.5138 was used when this plan was approved. Stop and ask at $2. This phase should need no model calls.
+- A person approves every receipt and every match. A rule only fills in a split **(owner)**.
+- **Waiting on the owner before the migration:** the two questions under "Ask before the migration".
+- Use `sample-data` and made-up data only. No push and no deploy.
+
+### Before splits (owner)
+
+- [ ] **A. Never confident when two charges fit.** If another charge could also be proposed for the receipt, or another receipt for the charge, the match is not marked confident, however far ahead it scores. Today only a lead of 0.15 is required, which is how "SUMMIT\* SUBSCRIPTION" was marked confident in the made-up set. Check it with **a new random seed** as well as the 500 pairs already looked at, and report both. Keep the weights as they are.
+- [ ] **B. Remember the bank text a person confirmed.** This already works. Each confirmed match teaches its bank text to its vendor, in this organization only, and the history is rebuilt from confirmed matches every time, so undoing the match forgets it. The tests that show it: `test_a_description_confirmed_before_is_known` in `tests/domain/test_matching.py` and `test_a_confirmed_match_teaches_the_fee_and_the_name` in `tests/test_matches.py`. Still to do:
+  - A test that undoing the match makes the text unknown again, and that another organization never learns it.
+  - Today the text must be identical apart from case and punctuation, so "PDL4662 HOLDINGS" teaches nothing about "PDL4663 HOLDINGS". Also compare with reference numbers left out, when at least four letters remain. Show it with a test.
+- [ ] **C. Try the "change a rate after confirming" question in Chrome**, both answers, and check the confirmed match and the charge's booked value after each.
+
+### Splits
+
+- [ ] **0. Docs.** Update `docs/ARCHITECTURE.md` with the tables, columns and rules below before the migration.
+- [ ] **1. `domain/splits.py`, tests first.** Basis points to exact amounts with the largest remainder method; ties go by project order, so the result never changes. Methods: percentage, fixed amount, equal shares, headcount and by receipt line. Refunds split the positive amount and negate the parts. Hypothesis tests: parts always add up to the total and to 10,000 basis points, no part is a float, and the same input always gives the same parts.
+- [ ] **2. Database.** `split_sets`, `split_lines`, `rules`, `client_statements` and `client_statement_lines`, with row-level security, narrow grants and links that carry `org_id`. Rules in the database: a current split set's lines add up to its amount and to 10,000 basis points (deferred trigger); one current split set per charge (partial unique index); a split line appears in at most one issued statement. Plus the two approved columns and the answers to "Ask before the migration".
+- [ ] **3. Suggested splits with their source**, in this order: a rule; receipt lines that name a project, such as `project=harbor` or `harbor-prod`; the last approved split for this vendor if the last three agree; the uploader's project; headcount. Always say the source. If none applies, ask. Do not guess.
+- [ ] **4. Approve.** In the review panel: the confirmed match, the split and the `approved` status are saved in one transaction with audit events. Undo, and a split history that keeps every earlier version. A charge waiting for an exchange rate can't be approved yet, because it has no value to split.
+- [ ] **5. Split editor** in the review panel and the charge drawer, like the prototype: percentage, amount, equal, headcount and by line, with "Always split this vendor this way".
+- [ ] **6. Rules.** A rules screen with on and off, and a preview of which charges a rule would touch. A rule fills in the split of the next charge from that vendor; a person still approves **(owner)**.
+- [ ] **7. Projects.** The list, and a project page with budget, spend and forecast (see "Forecast").
+- [ ] **8. Client statement.** Draft, issue and void, with markup from the client and CSV export. Cells that start with `=`, `+`, `-` or `@` are neutralized.
+- [ ] **9. Check.** Separation tests for every new endpoint and table, then the finish-phase steps. Commit locally if every item passes, then show the Phase 4 plan and wait.
+
+### Cash and missing receipts (owner)
+
+- A receipt is booked from its own total only when **a person marks it "Paid in cash"**. Nothing marks it by itself.
+- If a bank charge that fits a cash receipt is imported later, **warn about double counting**: in the review panel, on the charge, and in the import result. Never merge them by itself.
+- A charge can be split and approved without a receipt. It **stays on the "No receipt" list**. When its receipt is added later and matched, the receipt is approved with the charge's split as it is.
+
+### Billable or included (owner)
+
+- **One new column, approved:** each client project has a setting, "billable" or "included in the fee". It starts as billable.
+- Each split line takes its project's setting and can be changed per line. Internal projects are always internal.
+- Only billable lines go on a client statement.
+
+### Forecast (owner)
+
+- **A vendor counts as a subscription** if it was charged once in each of the last two months for a similar amount, within 30% **(owner)**.
+- **One new column, approved:** an owner can also mark a vendor as monthly by hand.
+- The forecast counts a subscription once for the month: what was charged, or the expected amount if it has not come yet. The rest of the spend so far is projected over the days left.
+- **Show how it was worked out:** the subscriptions with their amounts, and the rest per day times the days left.
+- During **the first 5 days of a month**, show "Not enough data yet" instead of a projection.
+
+### Client statements (owner)
+
+- A statement starts as a **draft**. Issuing it **locks its lines**.
+- To correct an issued statement, an owner **voids** it. That frees its lines and keeps the statement in the history.
+- **A split on an issued statement can't be changed or undone.** Refuse, and say which statement holds it and that voiding it would free the split.
+- The read-only link for the client comes later.
+
+### Ask before the migration
+
+These are needed to build the owner's answers, but are not yet approved:
+
+1. **Where a cash receipt's cost lives.** Splits, totals and statements all hang off a bank charge, and a cash receipt has none. Claude recommends: when a person marks a receipt "Paid in cash", it is recorded as a charge on a "Cash" account of the receipt's currency, confirmed to that receipt. Then exchange rates, splits, totals and statements work the same way, and Transactions shows cash spend too. This needs `charges.import_id` to be empty for these charges, and `accounts.kind`, bank or cash, so statements can't be imported into a cash account. The other way is `split_sets.receipt_id`, with every total and statement needing two paths.
+2. **What "Paid in cash" is stored as.** With the recommendation above, the cash charge and its confirmed match are the record, so no column is needed on receipts. Undoing "Paid in cash" removes the charge, unless its split is on an issued statement.
+
+### Who sees what in Phase 3
+
+Owners do everything in this phase. Members see their own receipts as before, including whether one was approved, but not splits, projects, budgets, rules or statements.
+
+### Leave for Phase 4 (owner)
+
+Statements with DR or CR in a separate column, renaming an account, and setting the card holder.
+
+### Not in this phase
+
+- Splitting by hours, usage, API key mappings or cloud tags beyond what receipt lines say. Those are Launch features.
+- The client's read-only statement link, and statements as PDF.
+- Closing months. Until then nothing is locked by period.
 
 ## Phase 2: approved plan, finished
 
@@ -359,6 +441,13 @@ Pin exact versions and commit the lockfiles.
 | 18 Dec 2026 | A believable fee on an account whose usual fee isn't known yet gets 0.8 of the amount marks. The usual fee is the middle of the account's last 20 confirmed purchases. | Claude |
 | 18 Dec 2026 | A receipt can be confirmed only when its date, currency and total are settled, and not while it is a possible duplicate. | Claude |
 | 18 Dec 2026 | `POST /matches/{id}/undo` instead of `DELETE /matches/{id}`, because nothing is deleted. Candidates are listed per receipt. | Claude |
+| 18 Dec 2026 | Phase 3 plan approved. Cash receipts and charges without a receipt are allowed, with the safeguards in the plan. | Owner |
+| 18 Dec 2026 | Each client project is "billable" or "included in the fee", starting as billable and changeable per split line. One new column. | Owner |
+| 18 Dec 2026 | A vendor is a subscription if charged once in each of the last two months within 30%, or if an owner marks it monthly. One new column. The forecast shows its working and says "Not enough data yet" in the first 5 days of a month. | Owner |
+| 18 Dec 2026 | A rule fills in a split; a person still approves. | Owner |
+| 18 Dec 2026 | Client statements start as drafts. Issuing locks the lines; voiding frees them and keeps the statement. A split on an issued statement can't be changed or undone. | Owner |
+| 18 Dec 2026 | A match is never confident while another charge or receipt could also fit. Confirmed bank text is remembered per vendor and forgotten on undo. | Owner |
+| 18 Dec 2026 | Statements with DR or CR in their own column, renaming an account and setting the card holder move to Phase 4. | Owner |
 
 ## Setup the owner still has to do
 
