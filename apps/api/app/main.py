@@ -10,12 +10,25 @@ from fastapi.routing import APIRoute
 from app.auth import TokenVerifier
 from app.config import Settings, load_settings
 from app.db import check_database, make_engine, make_sessions
-from app.errors import ErrorBody, install_error_handlers
+from app.domain.statement import MAX_BYTES
+from app.errors import ErrorBody, install_error_handlers, respond
 from app.jobs import ReadingQueue
-from app.routers import clients, documents, health, invitations, people, projects, receipts
+from app.routers import (
+    bank,
+    clients,
+    documents,
+    health,
+    invitations,
+    matches,
+    people,
+    projects,
+    receipts,
+)
 from app.storage import Storage
 
 VARIABLE = "DATABASE_URL"
+# A bank statement, with room for the rest of the request.
+MAX_BODY_BYTES = MAX_BYTES + 100_000
 
 
 def _operation_id(route: APIRoute) -> str:
@@ -49,6 +62,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_error_handlers(app)
 
     @app.middleware("http")
+    async def limit_size(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        """Refuse a large body before reading it. Receipts go to storage, not through here."""
+        length = request.headers.get("Content-Length", "0")
+        if "Transfer-Encoding" in request.headers or not length.isdigit():
+            return respond(411, "no_length", "The request didn't say how large it is.")
+        if int(length) > MAX_BODY_BYTES:
+            return respond(413, "too_large", "This file is larger than 5 MB. Use a smaller one.")
+        return await call_next(request)
+
+    @app.middleware("http")
     async def security_headers(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
@@ -71,10 +96,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     v1 = APIRouter(
         prefix="/v1",
         responses={
-            status: {"model": ErrorBody} for status in (401, 403, 404, 409, 410, 422, 429, 500, 503)
+            status: {"model": ErrorBody}
+            for status in (401, 403, 404, 409, 410, 413, 422, 429, 500, 503)
         },
     )
-    for part in (people, clients, projects, invitations, documents, receipts):
+    for part in (people, clients, projects, invitations, documents, receipts, bank, matches):
         v1.include_router(part.router)
     app.include_router(v1)
     return app

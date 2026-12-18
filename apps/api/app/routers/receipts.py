@@ -19,6 +19,7 @@ from app.repositories.receipts import (
     ReceiptRepository,
     VendorRepository,
 )
+from app.routers.bank import bank_of
 from app.routers.documents import document_out
 from app.schemas import (
     DocumentOut,
@@ -41,7 +42,15 @@ def edit_receipt(receipt_id: UUID, body: ReceiptEdit, caller: OrgCallerDep) -> D
     _check_version(receipt, body.version)
     changes, touched = _changes(body, receipt)
     if changes:
+        bank = bank_of(caller)
+        moved = any(
+            name in changes and getattr(receipt, name) != changes[name]
+            for name in ("total_minor", "currency", "issued_on")
+        )
         book.edit(document, receipt, changes, touched)
+        if moved:
+            bank.release(receipt.id)
+        bank.run_matching()
     return document_out(caller, document.id)
 
 
@@ -65,6 +74,7 @@ def correct_vendor(receipt_id: UUID, body: VendorCorrection, caller: OrgCallerDe
     plan = _plan(caller, book, receipt, body)
     if body.apply_to == "this":
         book.correct_vendor_here(document, receipt, plan)
+        _match_again(caller)
         return document_out(caller, document.id)
     if caller.role is not Role.OWNER:
         raise ApiError(403, "no_permission", "Only an owner can change other receipts.")
@@ -74,6 +84,7 @@ def correct_vendor(receipt_id: UUID, body: VendorCorrection, caller: OrgCallerDe
             409, "count_changed", f"This changes {many}. Check the number and confirm again."
         )
     book.correct_vendor_everywhere(document, receipt, plan)
+    _match_again(caller)
     return document_out(caller, document.id)
 
 
@@ -97,6 +108,13 @@ def list_project_names(caller: OrgCallerDep) -> list[ProjectName]:
     """For choosing a project when adding a receipt. Never budgets, fees or spend."""
     names = ProjectNameRepository(caller.session, caller.org_id).active()
     return [ProjectName(id=project_id, name=name) for project_id, name in names]
+
+
+def _match_again(caller: OrgCaller) -> None:
+    """A vendor's name is part of every match."""
+    bank = bank_of(caller)
+    bank.follow_vendors()
+    bank.run_matching()
 
 
 def _open(caller: OrgCaller, receipt_id: UUID) -> tuple[ReceiptBook, Document, Receipt]:

@@ -15,6 +15,7 @@ import { useOrganization } from "@/lib/organization";
 type Schemas = components["schemas"];
 
 export const inboxKey = (orgId: string) => [orgId, "inbox"] as const;
+export const bankKey = (orgId: string) => [orgId, "bank"] as const;
 const documentKey = (orgId: string, id: string) => [...inboxKey(orgId), "document", id] as const;
 
 const BEING_READ: DocumentStatus[] = ["uploaded", "reading", "checking", "matching"];
@@ -104,9 +105,11 @@ export function useDocumentFile(documentId: string, hasPages: boolean) {
 }
 
 /** Show the saved receipt at once, then refresh the lists and anything else that changed. */
-function keep(queries: QueryClient, orgId: string, document: InboxDocument) {
+export function keep(queries: QueryClient, orgId: string, document: InboxDocument) {
   queries.setQueryData(documentKey(orgId, document.id), document);
   void queries.invalidateQueries({ queryKey: inboxKey(orgId) });
+  // Anything that changes a receipt can change which bank charge it belongs to.
+  void queries.invalidateQueries({ queryKey: bankKey(orgId) });
   void queries.invalidateQueries({ queryKey: [orgId, "vendors"] });
 }
 

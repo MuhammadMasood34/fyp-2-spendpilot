@@ -12,6 +12,7 @@ from uuid import UUID
 
 from sqlalchemy import (
     ColumnElement,
+    ScalarSelect,
     Select,
     TextClause,
     and_,
@@ -34,6 +35,7 @@ from app.models import (
     Document,
     DocumentEvent,
     Extraction,
+    Match,
     Project,
     Receipt,
     ReceiptLine,
@@ -55,6 +57,21 @@ class InboxRow:
     currency: str | None
     total_minor: int | None
     checks: dict[str, Any] | None
+    match_state: str | None = None
+
+
+def _match_state() -> ScalarSelect[str | None]:
+    """Confirmed if any match is, otherwise proposed if any is. "confirmed" sorts first."""
+    return (
+        select(func.min(Match.state))
+        .where(
+            Match.org_id == Receipt.org_id,
+            Match.receipt_id == Receipt.id,
+            Match.state.in_(("confirmed", "proposed")),
+        )
+        .correlate(Receipt)
+        .scalar_subquery()
+    )
 
 
 @dataclass(frozen=True)
@@ -174,7 +191,9 @@ class DocumentRepository(TenantRepository[Document]):
             return None
         return rows[0][0], [row[1] for row in rows if row[1] is not None]
 
-    def _inbox_rows(self) -> Select[Document, str | None, str | None, int | None, Any]:
+    def _inbox_rows(
+        self,
+    ) -> Select[Document, str | None, str | None, int | None, Any, str | None]:
         newest = (
             select(Extraction.confidence["fields"].label("fields"))
             .where(Extraction.org_id == Document.org_id, Extraction.document_id == Document.id)
@@ -192,7 +211,9 @@ class DocumentRepository(TenantRepository[Document]):
                 Vendor, and_(Vendor.org_id == Document.org_id, Vendor.id == Receipt.vendor_id)
             )
             .outerjoin(newest, literal(True))
-            .add_columns(Vendor.name, Receipt.currency, Receipt.total_minor, newest.c.fields)
+            .add_columns(
+                Vendor.name, Receipt.currency, Receipt.total_minor, newest.c.fields, _match_state()
+            )
         )
 
     def waiting(self) -> int:

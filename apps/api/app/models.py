@@ -1,6 +1,7 @@
 """Tables as Python classes. The migrations are the source of truth; a test compares the two."""
 
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -12,6 +13,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    Numeric,
     Text,
     UniqueConstraint,
     func,
@@ -259,6 +261,117 @@ class ReceiptLine(Tenant, Base):
     text: Mapped[str]
     amount_minor: Mapped[int | None] = mapped_column(BigInteger)
     suggested_project_id: Mapped[UUID | None]
+
+
+class Account(Tenant, Base):
+    __tablename__ = "accounts"
+    __table_args__ = (UniqueConstraint("org_id", "id", name="uq_accounts_org_id_id"),)
+
+    name: Mapped[str]
+    currency: Mapped[str] = mapped_column(CHAR(3))
+    last4: Mapped[str | None] = mapped_column(CHAR(4))
+    holder_user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+
+
+def _account_link(table: str) -> ForeignKeyConstraint:
+    return ForeignKeyConstraint(
+        ["org_id", "account_id"], ["accounts.org_id", "accounts.id"], name=f"fk_{table}_account"
+    )
+
+
+class StatementImport(Tenant, Base):
+    """One import that added something. mapping also answers for the account's next file."""
+
+    __tablename__ = "statement_imports"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_statement_imports_org_id_id"),
+        _account_link("statement_imports"),
+        Index("ix_statement_imports_account_id", "account_id", "created_at"),
+    )
+
+    account_id: Mapped[UUID]
+    file_sha256: Mapped[str]
+    mapping: Mapped[dict[str, Any]]
+    row_count: Mapped[int]
+    new_count: Mapped[int]
+
+
+class Charge(Tenant, Base):
+    """Money the bank took, or gave back when negative. base_amount_minor is what it is booked at
+    in the organization's currency. It is empty, never zero, until there is an exchange rate."""
+
+    __tablename__ = "charges"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_charges_org_id_id"),
+        UniqueConstraint("account_id", "fingerprint", name="uq_charges_account_id_fingerprint"),
+        _account_link("charges"),
+        ForeignKeyConstraint(
+            ["org_id", "import_id"],
+            ["statement_imports.org_id", "statement_imports.id"],
+            name="fk_charges_import",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "vendor_id"], ["vendors.org_id", "vendors.id"], name="fk_charges_vendor"
+        ),
+        Index("ix_charges_org_id_posted_on", "org_id", "posted_on", "id"),
+    )
+
+    account_id: Mapped[UUID]
+    import_id: Mapped[UUID]
+    vendor_id: Mapped[UUID | None]
+    posted_on: Mapped[date]
+    description: Mapped[str]
+    amount_minor: Mapped[int] = mapped_column(BigInteger)
+    currency: Mapped[str] = mapped_column(CHAR(3))
+    base_amount_minor: Mapped[int | None] = mapped_column(BigInteger)
+    fx_rate_used: Mapped[Decimal | None] = mapped_column(Numeric(18, 8))
+    fee_minor: Mapped[int | None] = mapped_column(BigInteger)
+    category: Mapped[str | None]
+    fingerprint: Mapped[str]
+
+
+class FxRate(Tenant, Base):
+    """1 `base` is worth `rate` `quote`. A correction is a new row, and the newest one counts."""
+
+    __tablename__ = "fx_rates"
+    __table_args__ = (Index("ix_fx_rates_org_id_date", "org_id", "date"),)
+
+    on: Mapped[date] = mapped_column("date")
+    base: Mapped[str] = mapped_column("from", CHAR(3))
+    quote: Mapped[str] = mapped_column("to", CHAR(3))
+    rate: Mapped[Decimal] = mapped_column(Numeric(18, 8))
+    source: Mapped[str]
+
+
+class Match(Tenant, Base):
+    """One pair of receipt and charge, with the rate it was worked out with."""
+
+    __tablename__ = "matches"
+    __table_args__ = (
+        UniqueConstraint("receipt_id", "charge_id", name="uq_matches_receipt_id_charge_id"),
+        ForeignKeyConstraint(
+            ["org_id", "receipt_id"],
+            ["receipts.org_id", "receipts.id"],
+            name="fk_matches_receipt",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "charge_id"], ["charges.org_id", "charges.id"], name="fk_matches_charge"
+        ),
+        Index("ix_matches_charge_id", "charge_id"),
+        Index("ix_matches_org_id_state", "org_id", "state"),
+    )
+
+    receipt_id: Mapped[UUID]
+    charge_id: Mapped[UUID]
+    matched_minor: Mapped[int] = mapped_column(BigInteger)
+    score: Mapped[Decimal] = mapped_column(Numeric(5, 4))
+    reasons: Mapped[dict[str, Any]]
+    state: Mapped[str]
+    decided_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    fx_rate_used: Mapped[Decimal | None] = mapped_column(Numeric(18, 8))
+    fx_rate_date: Mapped[date | None]
+    fx_rate_source: Mapped[str | None]
 
 
 class AuditEvent(Tenant, Base):

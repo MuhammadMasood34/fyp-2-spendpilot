@@ -3,7 +3,7 @@ import { DOUBT_WORDS, stateWords } from "./inbox-words";
 import { accepted, isHeic } from "./photo";
 
 describe("stateWords", () => {
-  const ready = { status: "ready", possible_duplicate: false, unsure: [] } as const;
+  const ready = { status: "ready", possible_duplicate: false, unsure: [], match: null } as const;
   const words = (change: object) => stateWords({ ...ready, unsure: [], ...change });
 
   it.each([
@@ -12,6 +12,9 @@ describe("stateWords", () => {
     [{ status: "needs_check", unsure: ["issued_on", "total"] }, "Date and total need a check"],
     [{ status: "needs_check", unsure: ["vendor", "issued_on", "total"] }, "3 things need a check"],
     [{ status: "needs_check", unsure: ["total"], possible_duplicate: true }, "Possible duplicate"],
+    [{ match: "proposed" }, "Bank match to confirm"],
+    [{ match: "confirmed" }, "Matched to the bank"],
+    [{ status: "needs_check", unsure: ["total"], match: "proposed" }, "Total needs a check"],
     [{ status: "failed" }, "Couldn't be read"],
     [{ status: "duplicate" }, "Removed as a duplicate"],
     [{ status: "uploaded" }, "Waiting to be read"],

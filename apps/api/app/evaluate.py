@@ -7,6 +7,7 @@ the Makefile. Results are saved per prompt version in apps/api/evals.
   make eval ARGS="--each-model"    also each model alone over every file, to compare cost and time
   make eval ARGS="--hard"          damaged copies only, until totals are misread. The samples are
                                    easy, so this is what tests "wrong is never marked Clear".
+  make eval ARGS="--matching"      only matching receipts to bank charges. Free: it calls no model
 """
 
 import argparse
@@ -22,6 +23,7 @@ from uuid import UUID, uuid4
 
 from PIL import Image, ImageFilter
 
+from app import evaluate_matching
 from app.config import ReaderSettings, SetupError, load_reader_settings
 from app.domain.checks import Checked, Context, check
 from app.domain.draft import ReceiptDraft
@@ -349,7 +351,10 @@ def main(arguments: Sequence[str] | None = None) -> int:
     parser.add_argument("--hard", action="store_true", help="read damaged copies instead")
     parser.add_argument("--effort", choices=get_args(Effort), default="none")
     parser.add_argument("--save-answers", action="store_true", help="keep answers for the tests")
+    parser.add_argument("--matching", action="store_true", help="only matching, which is free")
     options = parser.parse_args(arguments)
+    if options.matching:
+        return 0 if evaluate_matching.run(RESULTS) else 1
 
     answers: dict[str, Any] = {}
     reading = [""]
@@ -394,6 +399,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
             (ANSWERS / f"{name}.json").write_text(json.dumps(body, indent=1) + "\n")
     print(f"\nSaved to {save(runs, options.effort, hard=options.hard).relative_to(API.parents[1])}")
     print(f"OpenAI use so far: {dollars(ledger.total_micros())} of {dollars(ledger.limit_micros)}")
+    if not options.hard:
+        passed = evaluate_matching.run(RESULTS) and passed
     print("PASSED" if passed else "FAILED")
     return 0 if passed else 1
 

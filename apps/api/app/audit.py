@@ -1,19 +1,27 @@
 """The audit trail. Call record() in the same transaction as the change it describes."""
 
+from collections.abc import Sequence
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import insert
 from sqlalchemy.orm import Session
 
 from app.models import (
+    Account,
     AuditEvent,
+    Charge,
     Client,
     Document,
+    FxRate,
     Invitation,
+    Match,
     Membership,
     Organization,
     Project,
     Receipt,
+    StatementImport,
     Vendor,
 )
 from app.repositories.tenant import TenantRepository
@@ -48,19 +56,76 @@ _FIELDS: dict[type[object], tuple[str, ...]] = {
         "kind",
         "version",
     ),
+    Account: ("name", "currency", "last4", "version"),
+    StatementImport: ("account_id", "file_sha256", "row_count", "new_count"),
+    Charge: (
+        "account_id",
+        "import_id",
+        "posted_on",
+        "description",
+        "amount_minor",
+        "currency",
+        "vendor_id",
+        "base_amount_minor",
+        "fx_rate_used",
+        "fee_minor",
+    ),
+    FxRate: ("on", "base", "quote", "rate", "source"),
+    Match: (
+        "receipt_id",
+        "charge_id",
+        "matched_minor",
+        "score",
+        "state",
+        "fx_rate_used",
+        "fx_rate_date",
+        "fx_rate_source",
+    ),
 }
 
 
 def snapshot(row: object) -> dict[str, Any]:
     values = {name: getattr(row, name) for name in _FIELDS[type(row)]}
-    return {
-        name: value if value is None or isinstance(value, int | str | list) else str(value)
-        for name, value in values.items()
-    }
+    return {name: _plain(value) for name, value in values.items()}
+
+
+def _plain(value: Any) -> Any:  # noqa: ANN401
+    if value is None or isinstance(value, int | str | list):
+        return value
+    if isinstance(value, Decimal):
+        return format(value.normalize(), "f")  # 281.5, whether or not it came from the database
+    return str(value)
 
 
 class _AuditRepository(TenantRepository[AuditEvent]):
     model = AuditEvent
+
+
+def record_many(
+    session: Session,
+    *,
+    org_id: UUID,
+    actor_id: UUID | None,
+    action: str,
+    changes: Sequence[tuple[UUID, dict[str, Any] | None, dict[str, Any] | None]],
+) -> None:
+    """The same event for many rows, in one trip. Each change is an id, before and after."""
+    if changes:
+        session.execute(
+            insert(AuditEvent),
+            [
+                {
+                    "org_id": org_id,
+                    "actor_id": actor_id,
+                    "action": action,
+                    "entity": action.partition(".")[0],
+                    "entity_id": entity_id,
+                    "before": before,
+                    "after": after,
+                }
+                for entity_id, before, after in changes
+            ],
+        )
 
 
 def record(

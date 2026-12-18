@@ -1,0 +1,396 @@
+"""Accounts, bank statements, charges and exchange rates. Owners only."""
+
+import hashlib
+from dataclasses import asdict, replace
+from datetime import date
+from decimal import Decimal
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import APIRouter, Body, Query, Response
+from pydantic import ValidationError
+from sqlalchemy import ColumnElement, and_
+
+from app import audit
+from app.bank import Bank
+from app.bank_view import (
+    account_out,
+    charge_detail,
+    charge_out,
+    missing_rates,
+    money,
+    rate_text,
+    rate_used,
+)
+from app.context import OrgCaller, OwnerDep
+from app.domain.amounts import parse_amount
+from app.domain.cards import mask_card_numbers
+from app.domain.dates import today_in
+from app.domain.money import Currency
+from app.domain.rates import Rate
+from app.domain.statement import (
+    Mapping,
+    ReadStatement,
+    UnreadableStatement,
+    columns_of,
+    read_statement,
+    suggest,
+    table_of,
+)
+from app.errors import ApiError, not_found
+from app.idempotency import IdempotencyHeader, create_once
+from app.models import Account, Charge
+from app.repositories.bank import (
+    CONFIRMED,
+    PROPOSED,
+    AccountRepository,
+    ImportRepository,
+    has_match,
+    says,
+)
+from app.repositories.tenant import database_now
+from app.schemas import (
+    AccountIn,
+    AccountOut,
+    ChargeDetail,
+    ChargePage,
+    ChargeStatus,
+    Page,
+    RateIn,
+    RateOut,
+    RatePreview,
+    RateSave,
+    StatementDateChoice,
+    StatementImported,
+    StatementLine,
+    StatementMapping,
+    StatementPreview,
+)
+
+router = APIRouter(tags=["bank"])
+
+SHOWN_LINES = 200
+SHOWN_TOP = 15
+
+Statement = Annotated[bytes, Body(media_type="text/csv", description="The bank's CSV file")]
+MappingQuery = Annotated[
+    str,
+    Query(
+        max_length=1000,
+        description="A StatementMapping as JSON: answers about the columns. Empty the first time",
+    ),
+]
+
+
+def _mapping(text: str) -> StatementMapping | None:
+    if not text:
+        return None
+    try:
+        return StatementMapping.model_validate_json(text)
+    except ValidationError:
+        raise ApiError(422, "invalid", "Choose the columns again.", "mapping") from None
+
+
+def bank_of(caller: OrgCaller) -> Bank:
+    return Bank(caller.session, caller.org_id, caller.user.id, caller.currency)
+
+
+# Accounts
+
+
+@router.get("/accounts")
+def list_accounts(caller: OwnerDep) -> list[AccountOut]:
+    rows = AccountRepository(caller.session, caller.org_id).in_order()
+    return [account_out(row) for row in rows]
+
+
+@router.post("/accounts", status_code=201)
+def create_account(
+    body: AccountIn, caller: OwnerDep, response: Response, idempotency_key: IdempotencyHeader = None
+) -> AccountOut:
+    def create() -> tuple[UUID, AccountOut]:
+        account = AccountRepository(caller.session, caller.org_id).add(
+            Account(
+                name=mask_card_numbers(body.name),
+                currency=body.currency.value,
+                last4=body.last4,
+                version=1,
+            )
+        )
+        audit.record(
+            caller.session,
+            org_id=caller.org_id,
+            actor_id=caller.user.id,
+            action="account.created",
+            entity_id=account.id,
+            after=audit.snapshot(account),
+        )
+        return caller.org_id, account_out(account)
+
+    return create_once(
+        caller.session,
+        response,
+        key=idempotency_key,
+        endpoint="POST /v1/accounts",
+        user_id=caller.user.id,
+        org_id=caller.org_id,
+        body=body,
+        returns=AccountOut,
+        create=create,
+    )
+
+
+# Statements
+
+
+@router.post("/statements/preview")
+def preview_statement(
+    account_id: UUID, caller: OwnerDep, file: Statement, mapping: MappingQuery = ""
+) -> StatementPreview:
+    """Read a file and say what an import would do. Nothing is saved, not even the file."""
+    account = _account(caller, account_id)
+    table, read, remembered = _read(caller, account, file, _mapping(mapping))
+    prints = {row.fingerprint for row in read.rows}
+    known = bank_of(caller).charges.known(account.id, prints)
+    bad = [
+        StatementLine(
+            line=row.line,
+            posted_on=None,
+            description=row.text,
+            amount=None,
+            already_imported=False,
+            problem=row.problem,
+        )
+        for row in read.bad
+    ]
+    good = [
+        StatementLine(
+            line=row.line,
+            posted_on=row.posted_on,
+            description=row.description,
+            amount=money(row.amount_minor, account.currency),
+            already_imported=row.fingerprint in known,
+            problem=None,
+        )
+        for row in read.rows
+    ]
+    choice = read.date_choice
+    return StatementPreview(
+        titles=_masked(table[read.mapping.header_row]),
+        top=[_masked(row) for row in table[:SHOWN_TOP]],
+        mapping=StatementMapping(**asdict(read.mapping)),
+        questions=list(read.questions),
+        date_choice=StatementDateChoice(**asdict(choice)) if choice else None,
+        dates_disagree=read.dates_disagree,
+        remembered=remembered,
+        new=len(read.rows) - len(known),
+        already_imported=len(known),
+        unreadable=len(read.bad),
+        lines=(bad + good)[:SHOWN_LINES],
+    )
+
+
+@router.post("/statements/import")
+def import_statement(
+    account_id: UUID, caller: OwnerDep, file: Statement, mapping: MappingQuery
+) -> StatementImported:
+    """Read the file again and save what is new. The same file twice adds nothing."""
+    bank = bank_of(caller)
+    bank.take_turns()
+    account = _account(caller, account_id)
+    table, read, _ = _read(caller, account, file, _mapping(mapping))
+    if read.questions:
+        raise ApiError(422, "unanswered", "Answer the questions about this file first.", "mapping")
+    titles = _masked(table[read.mapping.header_row])
+    saved, already = bank.import_statement(account, read, titles, hashlib.sha256(file).hexdigest())
+    if saved is not None:
+        bank.run_matching()
+    waiting = bank.charges.totals([Charge.account_id == account.id]).waiting_for_rate
+    return StatementImported(
+        new=saved.new_count if saved else 0,
+        already_imported=already,
+        unreadable=len(read.bad),
+        waiting_for_rate=waiting,
+    )
+
+
+def _account(caller: OrgCaller, account_id: UUID) -> Account:
+    account = AccountRepository(caller.session, caller.org_id).get(account_id)
+    if account is None:
+        raise not_found("account")
+    return account
+
+
+def _read(
+    caller: OrgCaller, account: Account, file: bytes, given: StatementMapping | None
+) -> tuple[list[list[str]], ReadStatement, bool]:
+    """The file's rows, what they say, and whether last time's answers were used."""
+    try:
+        table = table_of(file)
+    except UnreadableStatement as problem:
+        raise ApiError(422, "unreadable", str(problem), "file") from None
+    today = today_in(caller.timezone, database_now(caller.session))
+    remembered = False
+    if given is None:
+        last = ImportRepository(caller.session, caller.org_id).latest(account.id)
+        before = _saved_mapping(last.mapping) if last else None
+        mapping = suggest(table, before)
+        remembered = before is not None and mapping == replace(
+            before[0], header_row=mapping.header_row
+        )
+    else:
+        mapping = Mapping(**given.model_dump())
+        if mapping.header_row >= len(table):
+            raise ApiError(422, "invalid", "That row isn't in the file.", "mapping")
+        if mapping == Mapping(mapping.header_row):
+            # Only the header row was chosen, so look at its titles again.
+            mapping = columns_of(mapping.header_row, table[mapping.header_row])
+    return table, read_statement(table, mapping, today), remembered
+
+
+def _saved_mapping(saved: dict[str, Any]) -> tuple[Mapping, list[str]]:
+    values = StatementMapping(**{k: v for k, v in saved.items() if k != "titles"})
+    return Mapping(**values.model_dump()), list(saved["titles"])
+
+
+def _masked(row: list[str]) -> list[str]:
+    return [mask_card_numbers(cell)[:80] for cell in row]
+
+
+# Charges
+
+
+@router.get("/charges")
+def list_charges(
+    caller: OwnerDep,
+    status: ChargeStatus | None = None,
+    q: Annotated[str, Query(max_length=100)] = "",
+    month: Annotated[date | None, Query(description="Any day in the month")] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    cursor: str | None = None,
+) -> ChargePage:
+    bank = bank_of(caller)
+    where: list[ColumnElement[bool]] = []
+    if status is ChargeStatus.MATCHED:
+        where.append(has_match(CONFIRMED))
+    elif status is ChargeStatus.TO_CONFIRM:
+        where.append(and_(has_match(PROPOSED), ~has_match(CONFIRMED)))
+    elif status is ChargeStatus.NO_RECEIPT:
+        where.append(~has_match(PROPOSED, CONFIRMED))
+    if q.strip():
+        where.append(says(q.strip(), parse_amount(q)))
+    if month is not None:
+        first = month.replace(day=1)
+        after = date(first.year + first.month // 12, first.month % 12 + 1, 1)
+        where.append(and_(Charge.posted_on >= first, Charge.posted_on < after))
+    rows, next_cursor = bank.charges.listed(where, limit=limit, cursor=cursor)
+    matches = bank.matches.of_charges(row.charge.id for row in rows)
+    totals = bank.charges.totals(where)
+    waiting = bank.charges.without_value() if totals.waiting_for_rate else []
+    return ChargePage(
+        items=[charge_out(row, matches.get(row.charge.id, []), caller.currency) for row in rows],
+        next_cursor=next_cursor,
+        charges=totals.charges,
+        booked=money(totals.base_minor, caller.currency),
+        waiting_for_rate=totals.waiting_for_rate,
+        months=bank.charges.months(),
+        missing_rates=missing_rates(waiting, caller.currency),
+    )
+
+
+@router.get("/charges/{charge_id}")
+def get_charge(charge_id: UUID, caller: OwnerDep) -> ChargeDetail:
+    bank = bank_of(caller)
+    row = bank.charges.opened(charge_id)
+    if row is None:
+        raise not_found("charge")
+    matches = bank.matches.of_charges([charge_id]).get(charge_id, [])
+    return charge_detail(row, matches, caller.currency, bank.rates.all())
+
+
+# Exchange rates
+
+
+@router.get("/fx-rates")
+def list_rates(
+    caller: OwnerDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    cursor: str | None = None,
+) -> Page[RateOut]:
+    rows, next_cursor = bank_of(caller).rates.page(limit=limit, cursor=cursor, newest_first=True)
+    return Page(
+        items=[
+            RateOut(
+                id=row.id,
+                created_at=row.created_at,
+                on=row.on,
+                base=Currency(row.base),
+                quote=Currency(row.quote),
+                rate=rate_text(row.rate),
+                source=row.source,
+            )
+            for row in rows
+        ],
+        next_cursor=next_cursor,
+    )
+
+
+@router.post("/fx-rates/preview")
+def preview_rate(body: RateIn, caller: OwnerDep) -> RatePreview:
+    """Say what a rate would fill in or change, before it is added."""
+    plan = bank_of(caller).plan_rate(_rate(body, caller))
+    return RatePreview(
+        fills=len(plan.fills),
+        changes=len(plan.changes),
+        confirmed_matches=plan.confirmed_count,
+        replaces=rate_used(plan.replaces) if plan.replaces else None,
+    )
+
+
+@router.post("/fx-rates", status_code=201)
+def add_rate(
+    body: RateSave, caller: OwnerDep, response: Response, idempotency_key: IdempotencyHeader = None
+) -> RateOut:
+    """Add a rate, fill in the charges that were waiting for it, and match again."""
+
+    def create() -> tuple[UUID, RateOut]:
+        bank = bank_of(caller)
+        bank.take_turns()
+        rate = _rate(body, caller)
+        plan = bank.plan_rate(rate)
+        if body.confirmed_matches != plan.confirmed_count:
+            count = plan.confirmed_count
+            raise ApiError(
+                409,
+                "count_changed",
+                f"This rate now touches {count} confirmed match{'' if count == 1 else 'es'}. "
+                "Check the number and choose again.",
+            )
+        row = bank.add_rate(rate, plan, update_confirmed=body.update_confirmed)
+        bank.run_matching()
+        return caller.org_id, RateOut(
+            id=row.id, created_at=row.created_at, **rate_used(rate).model_dump()
+        )
+
+    return create_once(
+        caller.session,
+        response,
+        key=idempotency_key,
+        endpoint="POST /v1/fx-rates",
+        user_id=caller.user.id,
+        org_id=caller.org_id,
+        body=body,
+        returns=RateOut,
+        create=create,
+    )
+
+
+def _rate(body: RateIn, caller: OrgCaller) -> Rate:
+    now = database_now(caller.session)
+    if body.base == body.quote:
+        raise ApiError(422, "same_currency", "Choose two different currencies.", "quote")
+    if body.on > today_in(caller.timezone, now):
+        raise ApiError(422, "future_date", "This date hasn't happened yet.", "on")
+    return Rate(
+        body.on, body.base, body.quote, Decimal(body.rate), mask_card_numbers(body.source), now
+    )

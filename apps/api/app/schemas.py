@@ -2,6 +2,7 @@
 
 import re
 from datetime import date, datetime
+from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Literal, Self
 from uuid import UUID
@@ -20,7 +21,9 @@ from app.domain.checks import Doubt
 from app.domain.draft import DraftKind, FieldName
 from app.domain.duplicates import DuplicateReason
 from app.domain.invitations import InvitationState, normalize_email
+from app.domain.matching import AmountFit, VendorFit
 from app.domain.money import Currency, Money, SignedMoney
+from app.domain.statement import MAX_COLUMNS, DateOrder, MoneyOut, Problem, Question
 
 _EMAIL = re.compile(r"[^@\s]+@[^@\s.]+(\.[^@\s.]+)+")
 _TIMEZONES = available_timezones()
@@ -46,6 +49,17 @@ MarkupBp = Annotated[int, Field(strict=True, ge=0, le=10_000)]
 Headcount = Annotated[int, Field(strict=True, ge=0, le=100_000)]
 Version = Annotated[int, Field(strict=True, ge=1)]
 Token = Annotated[str, StringConstraints(min_length=20, max_length=200)]
+
+
+def _rate(value: str) -> str:
+    """Up to 8 decimals, as the database keeps them, and more than zero."""
+    text = value.strip().replace(",", "")
+    if not re.fullmatch(r"\d{1,10}(\.\d{1,8})?", text) or not Decimal(text):
+        raise ValueError("Enter a rate such as 281.5, with up to 8 decimals.")
+    return text
+
+
+ColumnNumber = Annotated[int, Field(strict=True, ge=0, lt=MAX_COLUMNS)]
 
 
 class Role(StrEnum):
@@ -181,6 +195,241 @@ class ProjectName(BaseModel):
     name: str
 
 
+# The bank side
+
+
+class AccountIn(Input):
+    name: Name
+    currency: Currency
+    last4: Annotated[str, StringConstraints(pattern=r"^\d{4}$")] | None = None
+
+
+class AccountOut(BaseModel):
+    id: UUID
+    name: str
+    currency: Currency
+    last4: str | None
+
+
+class StatementMapping(Input):
+    """Which column is which, counted from 0. Either debit and credit, or one amount column."""
+
+    header_row: Annotated[int, Field(strict=True, ge=0)]
+    date: ColumnNumber | None = None
+    description: ColumnNumber | None = None
+    debit: ColumnNumber | None = None
+    credit: ColumnNumber | None = None
+    amount: ColumnNumber | None = None
+    money_out: MoneyOut | None = None
+    date_order: DateOrder | None = None
+
+
+class StatementDateChoice(BaseModel):
+    """A date in the file that could be read two ways."""
+
+    text: str
+    day_first: date
+    month_first: date
+
+
+class StatementLine(BaseModel):
+    """One row of the file. problem is empty when it can be read."""
+
+    line: int
+    posted_on: date | None
+    description: str
+    amount: SignedMoney | None
+    already_imported: bool
+    problem: Problem | None
+
+
+class StatementPreview(BaseModel):
+    """What an import would do. Nothing has been saved."""
+
+    titles: list[str]
+    top: list[list[str]]
+    """The first rows of the file as they are, for choosing the header."""
+    mapping: StatementMapping
+    questions: list[Question]
+    """What a person has to answer before the import. Empty when it can go ahead."""
+    date_choice: StatementDateChoice | None
+    dates_disagree: bool
+    remembered: bool
+    new: int
+    already_imported: int
+    unreadable: int
+    lines: list[StatementLine]
+    """Every row that can't be read, then the others, up to a limit."""
+
+
+class StatementImported(BaseModel):
+    new: int
+    already_imported: int
+    unreadable: int
+    waiting_for_rate: int
+
+
+RateValue = Annotated[str, AfterValidator(_rate)]
+
+
+class RateIn(Input):
+    """1 base is worth rate quote. The rate is text, so it never becomes a float."""
+
+    on: date
+    base: Currency
+    quote: Currency
+    rate: RateValue
+    source: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class RateSave(RateIn):
+    """confirmed_matches is the number a person saw. update_confirmed is their answer."""
+
+    update_confirmed: bool = False
+    confirmed_matches: Annotated[int, Field(strict=True, ge=0)] = 0
+
+
+class RateUsed(BaseModel):
+    """A rate, and the day it is from. That can be up to 7 days before the charge."""
+
+    on: date
+    base: Currency
+    quote: Currency
+    rate: str
+    source: str
+
+
+class RateOut(RateUsed):
+    id: UUID
+    created_at: datetime
+
+
+class RatePreview(BaseModel):
+    """What adding a rate would do. Nothing has changed yet."""
+
+    fills: int
+    changes: int
+    confirmed_matches: int
+    replaces: RateUsed | None
+
+
+class MissingRate(BaseModel):
+    """Charges that no rate covers, and the fewest dates that would."""
+
+    base: Currency
+    quote: Currency
+    dates: list[date]
+
+
+class MatchReasons(BaseModel):
+    """Why a receipt and a charge belong together, as facts."""
+
+    amount: AmountFit
+    vendor: VendorFit
+    days: int
+    converted: SignedMoney | None
+    fee: SignedMoney | None
+    fee_bp: int | None
+    usual_fee: bool
+    confident: bool
+    rate: RateUsed | None
+
+
+class ChargeBrief(BaseModel):
+    id: UUID
+    posted_on: date
+    description: str
+    amount: SignedMoney
+    account: AccountOut
+
+
+class MatchState(StrEnum):
+    PROPOSED = "proposed"
+    CONFIRMED = "confirmed"
+    REJECTED = "rejected"
+
+
+class MatchOut(BaseModel):
+    id: UUID
+    state: MatchState
+    charge: ChargeBrief
+    reasons: MatchReasons
+
+
+class ReceiptMatch(BaseModel):
+    """The bank side of one receipt. match is the confirmed or proposed charge."""
+
+    match: MatchOut | None
+    waiting: bool
+    """An owner still has to look at a proposal. Members are told only this."""
+    missing_rate: MissingRate | None
+    turned_down: int
+    bank_has_charges: bool
+    """Whether any statement has been imported. Always false for a member."""
+
+
+class CandidateOut(BaseModel):
+    charge: ChargeBrief
+    reasons: MatchReasons
+
+
+class Candidates(BaseModel):
+    """Other charges to choose from, and the ones that were turned down."""
+
+    items: list[CandidateOut]
+    turned_down: list[MatchOut]
+
+
+class MatchIn(Input):
+    receipt_id: UUID
+    charge_id: UUID
+    version: Version
+
+
+class MatchReject(Input):
+    receipt_id: UUID
+    charge_ids: Annotated[list[UUID], Field(min_length=1, max_length=50)]
+    version: Version
+
+
+class ChargeStatus(StrEnum):
+    MATCHED = "matched"
+    TO_CONFIRM = "to_confirm"
+    NO_RECEIPT = "no_receipt"
+
+
+class ChargeReceipt(BaseModel):
+    document_id: UUID
+    state: MatchState
+    vendor_name: str | None
+    total: SignedMoney | None
+
+
+class ChargeOut(ChargeBrief):
+    """booked is empty while there is no rate. It is never zero instead."""
+
+    vendor_name: str | None
+    status: ChargeStatus
+    booked: SignedMoney | None
+    receipts: list[ChargeReceipt]
+
+
+class ChargeDetail(ChargeOut):
+    rate: RateUsed | None
+    fee: SignedMoney | None
+    imported_at: datetime
+
+
+class ChargePage(Page[ChargeOut]):
+    """The totals cover every charge that fits the filters, not only this page."""
+
+    charges: int
+    booked: SignedMoney
+    waiting_for_rate: int
+    months: list[date]
+    missing_rates: list[MissingRate]
+
+
 # Documents and receipts
 
 
@@ -225,6 +474,7 @@ class DocumentRow(BaseModel):
     total: SignedMoney | None
     possible_duplicate: bool
     unsure: list[FieldName]
+    match: MatchState | None
 
 
 class DocumentAdded(BaseModel):
@@ -322,6 +572,7 @@ class DocumentOut(DocumentRow, Progress):
     project_name: str | None
     duplicate: DuplicateOut | None
     receipt: ReceiptOut | None
+    bank: ReceiptMatch | None
 
 
 class FileOut(BaseModel):

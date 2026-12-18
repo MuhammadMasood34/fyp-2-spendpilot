@@ -11,6 +11,7 @@ type Props = {
   /** The gray second sentence of the title. */
   detail?: ReactNode;
   children: ReactNode;
+  wide?: boolean;
 };
 
 function Overlay({ open, onClose, title, detail, children, className }: Props & { className: string }) {
@@ -46,10 +47,13 @@ function Overlay({ open, onClose, title, detail, children, className }: Props & 
 }
 
 /** In the middle, for making something new. */
-export const Dialog = (props: Props) => (
+export const Dialog = ({ wide, ...props }: Props) => (
   <Overlay
     {...props}
-    className="top-1/2 left-1/2 max-h-[88dvh] w-[min(480px,calc(100%-32px))] -translate-1/2 animate-fade rounded-box p-6 shadow-dialog"
+    className={cn(
+      "top-1/2 left-1/2 max-h-[88dvh] -translate-1/2 animate-fade rounded-box p-6 shadow-dialog",
+      wide ? "w-[min(660px,calc(100%-32px))]" : "w-[min(480px,calc(100%-32px))]",
+    )}
   />
 );
 

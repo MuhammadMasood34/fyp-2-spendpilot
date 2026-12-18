@@ -28,7 +28,8 @@ from app.repositories.receipts import (
     ProjectNameRepository,
 )
 from app.repositories.tenant import lock
-from app.review import receipt_out
+from app.review import receipt_match, receipt_out
+from app.routers.bank import bank_of
 from app.schemas import (
     DocumentAdded,
     DocumentIn,
@@ -39,6 +40,7 @@ from app.schemas import (
     DuplicateOut,
     EventOut,
     FileOut,
+    MatchState,
     Progress,
     ResolveDuplicate,
     UploadIn,
@@ -91,8 +93,11 @@ def _suspected(document: Document) -> bool:
     return document.status in OPEN and ReceiptBook.suspected_duplicate(document)
 
 
-def _row(found: InboxRow) -> dict[str, Any]:
+def _row(found: InboxRow, caller: OrgCaller) -> dict[str, Any]:
     document = found.document
+    match = MatchState(found.match_state) if found.match_state else None
+    if caller.sees_only is not None and match is not MatchState.CONFIRMED:
+        match = None
     total = (
         SignedMoney(amount_minor=found.total_minor, currency=Currency(found.currency))
         if found.currency is not None and found.total_minor is not None
@@ -107,6 +112,7 @@ def _row(found: InboxRow) -> dict[str, Any]:
         "total": total,
         "possible_duplicate": _suspected(document),
         "unsure": _unsure(found.checks) if document.status in OPEN else [],
+        "match": match,
     }
 
 
@@ -129,28 +135,31 @@ def document_out(caller: OrgCaller, document_id: UUID) -> DocumentOut:
     if found is None or progress is None:
         raise not_found("receipt")
     document, receipt, reading = found.document, found.receipt, found.reading
+    bank = receipt_match(caller, receipt) if receipt and document.status in OPEN else None
     row = InboxRow(
         document,
         found.vendor_name,
         receipt.currency if receipt else None,
         receipt.total_minor if receipt else None,
         reading.confidence.get("fields") if receipt and reading else None,
+        bank.match.state.value if bank and bank.match else None,
     )
     duplicate = None
     if document.duplicate_of and document.duplicate_reason:
         original = documents.row(document.duplicate_of)
         duplicate = DuplicateOut(
             reason=DuplicateReason(document.duplicate_reason),
-            original=DocumentRow(**_row(original)) if original else None,
+            original=DocumentRow(**_row(original, caller)) if original else None,
         )
     return DocumentOut(
-        **_row(row),
+        **_row(row, caller),
         failure_reason=document.failure_reason,
         events=_events(progress[1]),
         added_by=found.added_by or "Someone",
         project_name=found.project_name,
         duplicate=duplicate,
         receipt=receipt_out(caller, found),
+        bank=bank,
     )
 
 
@@ -164,7 +173,7 @@ def list_documents(
     documents = _documents(caller)
     rows, next_cursor = documents.inbox(done=done, limit=limit, cursor=cursor)
     return DocumentPage(
-        items=[DocumentRow(**_row(row)) for row in rows],
+        items=[DocumentRow(**_row(row, caller)) for row in rows],
         next_cursor=next_cursor,
         waiting=documents.waiting(),
     )
@@ -223,7 +232,7 @@ def create_document(
         seen = _documents(caller).row(existing.id)
         return DocumentAdded(
             result="added" if existing.storage_path == path else "already_added",
-            document=DocumentRow(**_row(seen)) if seen else None,
+            document=DocumentRow(**_row(seen, caller)) if seen else None,
         )
 
     _check_hourly_limit(caller)
@@ -245,7 +254,7 @@ def create_document(
     _start(caller, request, document, attempt=1)
     return DocumentAdded(
         result="added",
-        document=DocumentRow(**_row(InboxRow(document, None, None, None, None))),
+        document=DocumentRow(**_row(InboxRow(document, None, None, None, None), caller)),
     )
 
 
@@ -327,13 +336,16 @@ def resolve_duplicate(
     if receipt is None or not (_suspected(document) or (removed and body.action == "keep")):
         raise ApiError(409, "not_a_duplicate", "This receipt isn't marked as a duplicate.")
     before = audit.snapshot(document)
+    bank = bank_of(caller)
     if body.action == "remove":
         document.status = "duplicate"
         caller.session.flush()
+        bank.release(receipt.id)
     else:
         document.duplicate_reason = DuplicateReason.KEPT
         book.settle(document, receipt, book.current(receipt)[0])
     _record(caller, f"document.duplicate_{body.action}", document, before)
+    bank.run_matching()
     return document_out(caller, document.id)
 
 

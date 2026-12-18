@@ -55,6 +55,11 @@ def _respond(status: int, body: ErrorBody) -> JSONResponse:
     return JSONResponse(body.model_dump(exclude_none=True), status_code=status)
 
 
+def respond(status: int, code: str, message: str) -> JSONResponse:
+    """For middleware, which runs outside the handlers below."""
+    return _respond(status, ErrorBody(code=code, message=message))
+
+
 def _validation_body(error: RequestValidationError) -> ErrorBody:
     first: dict[str, Any] = dict(error.errors()[0])
     place = [str(part) for part in first["loc"] if part not in {"body", "query", "path", "header"}]

@@ -51,6 +51,7 @@ export function Sidebar({ me }: { me: Me }) {
       <Suspense>
         {role === "owner" && (
           <>
+            <TransactionsItem on={path === "/transactions"} />
             <ProjectsItem onProjects={path === "/projects"} />
             <ProjectList />
           </>
@@ -76,6 +77,12 @@ function InboxItem({ on }: { on: boolean }) {
     </Link>
   );
 }
+
+const TransactionsItem = ({ on }: { on: boolean }) => (
+  <Link href="/transactions" className={item(on)} aria-current={on ? "page" : undefined}>
+    Transactions
+  </Link>
+);
 
 function ProjectsItem({ onProjects }: { onProjects: boolean }) {
   const open = useSearchParams().get("project");

@@ -14,6 +14,7 @@ import { FIELD_WORDS } from "@/lib/inbox-words";
 import { formatMoney } from "@/lib/money";
 import { useOrganization } from "@/lib/organization";
 import { formatDate } from "@/lib/words";
+import { BankMatch } from "./bank-match";
 import { ReceiptFields } from "./receipt-fields";
 
 export function OpenReceipt({ document }: { document: InboxDocument }) {
@@ -104,6 +105,15 @@ function Review({ document, progress }: ReviewProps) {
             key={document.receipt.id}
             receipt={document.receipt}
             readOnly={document.status === "duplicate" || document.status === "rejected"}
+          />
+        )}
+        {!busy && document.receipt && document.bank && (
+          <BankMatch
+            key={`bank-${document.receipt.id}`}
+            receipt={document.receipt}
+            bank={document.bank}
+            unsure={document.unsure}
+            suspected={document.possible_duplicate}
           />
         )}
       </div>

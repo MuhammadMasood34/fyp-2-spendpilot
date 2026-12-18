@@ -7,7 +7,7 @@ filters on it. Row-level security is the second lock.
 import base64
 import binascii
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
@@ -16,16 +16,21 @@ from sqlalchemy.orm import Session
 
 from app.errors import ApiError
 from app.models import (
+    Account,
     AuditEvent,
+    Charge,
     Client,
     Document,
     DocumentEvent,
     Extraction,
+    FxRate,
     IdempotencyKey,
     Invitation,
+    Match,
     Project,
     Receipt,
     ReceiptLine,
+    StatementImport,
     Vendor,
 )
 
@@ -41,25 +46,54 @@ type TenantModel = (
     | Extraction
     | Receipt
     | ReceiptLine
+    | Account
+    | StatementImport
+    | Charge
+    | FxRate
+    | Match
 )
 
 
 def encode_cursor(row: TenantModel) -> str:
-    raw = f"{row.created_at.isoformat()}|{row.id}"
-    return base64.urlsafe_b64encode(raw.encode()).decode()
+    return encode_place(row.created_at, row.id)
 
 
 def decode_cursor(cursor: str) -> tuple[datetime, UUID]:
+    when, row_id = _split(cursor)
+    try:
+        moment = datetime.fromisoformat(when)
+    except ValueError:
+        raise _bad_cursor() from None
+    if moment.tzinfo is None:
+        raise _bad_cursor()
+    return moment, row_id
+
+
+def encode_place(when: date, row_id: UUID) -> str:
+    return base64.urlsafe_b64encode(f"{when.isoformat()}|{row_id}".encode()).decode()
+
+
+def decode_place(cursor: str) -> tuple[date, UUID]:
+    """For lists in the order of a day rather than of when a row was added."""
+    when, row_id = _split(cursor)
+    try:
+        return date.fromisoformat(when), row_id
+    except ValueError:
+        raise _bad_cursor() from None
+
+
+def _split(cursor: str) -> tuple[str, UUID]:
     try:
         when, _, row_id = base64.urlsafe_b64decode(cursor.encode()).decode().partition("|")
-        moment = datetime.fromisoformat(when)
-        if moment.tzinfo is None:
-            raise ValueError
-        return moment, UUID(row_id)
+        return when, UUID(row_id)
     except (binascii.Error, ValueError):
-        raise ApiError(
-            422, "invalid", "That page link isn't valid. Start from the first page.", "cursor"
-        ) from None
+        raise _bad_cursor() from None
+
+
+def _bad_cursor() -> ApiError:
+    return ApiError(
+        422, "invalid", "That page link isn't valid. Start from the first page.", "cursor"
+    )
 
 
 class TenantRepository[M: TenantModel]:

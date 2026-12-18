@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -9,8 +10,12 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.bank import Bank
 from app.db import make_engine, make_sessions
 from app.domain.duplicates import Fingerprint
+from app.domain.money import Currency
+from app.models import Charge
+from app.repositories.bank import AccountRepository, ImportRepository
 from app.repositories.people import OrganizationRepository
 from app.repositories.receipts import (
     DocumentRepository,
@@ -22,6 +27,14 @@ from app.repositories.receipts import (
 from app.repositories.work import ClientRepository, InvitationRepository, ProjectRepository
 from tests.conftest import MakePerson, Person, Signer, Urls, invite
 from tests.desk import Desk
+from tests.teller import (
+    STATEMENT,
+    bring_in,
+    charge_called,
+    open_account,
+    send,
+    type_sample_rates,
+)
 
 SECRET_FILE = "01-cloudharbor-dec.pdf"
 
@@ -35,6 +48,7 @@ class Target:
     client: dict[str, Any]
     invitation: dict[str, Any]
     document: dict[str, Any]
+    charge: dict[str, Any]
 
     @property
     def secrets(self) -> list[str]:
@@ -50,6 +64,10 @@ class Target:
             self.document["receipt"]["vendor"]["id"],
             "cloudharbor",
             "Cloudharbor",
+            "CLOUDHARBOR",
+            self.charge["id"],
+            self.charge["account"]["id"],
+            self.document["bank"]["match"]["id"],
         ]
 
     def fill(self, path: str) -> str:
@@ -60,6 +78,8 @@ class Target:
             invitation=self.invitation["id"],
             document=self.document["id"],
             receipt=self.document["receipt"]["id"],
+            charge=self.charge["id"],
+            match=self.document["bank"]["match"]["id"],
         )
 
 
@@ -75,7 +95,11 @@ def b(owner: MakePerson, signer: Signer, app_sessions: sessionmaker[Session]) ->
     project = boss.post("/v1/projects", {"name": "Secret project", "client_id": client["id"]})
     invitation = invite(boss, f"secret-{uuid4().hex}@example.com")
     document = Desk(signer, app_sessions).add_and_read(boss, SECRET_FILE)
-    return Target(boss, project.json(), client, invitation, document)
+    bring_in(boss, open_account(boss, name="Secret account"), STATEMENT)
+    type_sample_rates(boss)
+    document = boss.get(f"/v1/documents/{document['id']}").json()
+    charge = charge_called(boss, "CLOUDHARBOR")
+    return Target(boss, project.json(), client, invitation, document, charge)
 
 
 def shows_nothing(response: Any, b: Target) -> None:
@@ -94,6 +118,10 @@ def shows_nothing(response: Any, b: Target) -> None:
         "/v1/documents?done=true",
         "/v1/vendors",
         "/v1/project-names",
+        "/v1/accounts",
+        "/v1/charges",
+        "/v1/charges?q=cloud",
+        "/v1/fx-rates",
     ],
 )
 def test_lists_hold_only_your_own(a: Person, b: Target, path: str) -> None:
@@ -143,6 +171,25 @@ def test_holding_their_link_is_not_enough(a: Person, b: Target) -> None:
         shows_nothing(response, b)
 
 
+NOBODY = str(uuid4())
+PAIR = {"receipt_id": NOBODY, "version": 1}
+RATE = {"on": "2026-12-01", "base": "USD", "quote": "PKR", "rate": "1", "source": "x"}
+# These take a file instead of JSON.
+FILES = {"/v1/statements/preview", "/v1/statements/import"}
+
+
+def ask(person: Person, method: str, path: str, body: Any, **options: Any) -> Any:
+    if path in FILES:
+        return person.request(
+            method,
+            path,
+            params={"account_id": NOBODY, "mapping": ""},
+            content=b"Date,Description,Debit,Credit\n13/12/2026,SHOP,10,\n",
+            **{**options, "headers": {"Content-Type": "text/csv", **options.get("headers", {})}},
+        )
+    return person.request(method, path, json=body, **options)
+
+
 ORG_ENDPOINTS = [
     ("GET", "/v1/projects", None),
     ("POST", "/v1/projects", {"name": "x"}),
@@ -154,6 +201,19 @@ ORG_ENDPOINTS = [
     ("GET", "/v1/invitations", None),
     ("POST", "/v1/invitations", {"email": "x@example.com", "role": "owner"}),
     ("POST", "/v1/invitations/{invitation}/revoke", None),
+    ("GET", "/v1/accounts", None),
+    ("POST", "/v1/accounts", {"name": "x", "currency": "USD"}),
+    ("POST", "/v1/statements/preview", None),
+    ("POST", "/v1/statements/import", None),
+    ("GET", "/v1/charges", None),
+    ("GET", "/v1/charges/{charge}", None),
+    ("GET", "/v1/fx-rates", None),
+    ("POST", "/v1/fx-rates/preview", RATE),
+    ("POST", "/v1/fx-rates", RATE),
+    ("GET", "/v1/receipts/{receipt}/candidates", None),
+    ("POST", "/v1/matches", {**PAIR, "charge_id": NOBODY}),
+    ("POST", "/v1/matches/reject", {**PAIR, "charge_ids": [NOBODY]}),
+    ("POST", "/v1/matches/{match}/undo", None),
 ]
 
 NAME = {"name": "x"}
@@ -230,6 +290,36 @@ def test_their_upload_vendor_and_project_cannot_be_used(a: Person, b: Target, de
     assert upload.json()["code"] == "unknown_project"
 
 
+def test_their_bank_side_looks_like_it_does_not_exist(a: Person, b: Target, desk: Desk) -> None:
+    receipt, match = b.document["receipt"], b.document["bank"]["match"]
+    mine = desk.add_and_read(a, "07-pixelbench-dec.pdf")["receipt"]
+    own = {"receipt_id": mine["id"], "version": 1}
+    for method, path, body in (
+        ("GET", f"/v1/charges/{b.charge['id']}", None),
+        ("GET", f"/v1/receipts/{receipt['id']}/candidates", None),
+        ("POST", f"/v1/matches/{match['id']}/undo", None),
+        ("POST", "/v1/matches", {**PAIR, "receipt_id": receipt["id"], "charge_id": NOBODY}),
+        ("POST", "/v1/matches", {**own, "charge_id": b.charge["id"]}),
+        ("POST", "/v1/matches/reject", {**own, "charge_ids": [b.charge["id"]]}),
+    ):
+        response = a.request(method, path, json=body)
+        assert response.status_code == 404, (path, response.text)
+        shows_nothing(response, b)
+    file = "Date,Description,Debit,Credit\n13/12/2026,PLANTED,10,\n"
+    for step in ("preview", "import"):
+        response = send(a, step, b.charge["account"]["id"], file)
+        assert response.status_code == 404
+        shows_nothing(response, b)
+    assert b.boss.get(f"/v1/documents/{b.document['id']}").json() == b.document
+    assert b.boss.get("/v1/charges?q=planted").json()["charges"] == 0
+
+
+def test_a_rate_in_one_organization_changes_nothing_in_another(a: Person, b: Target) -> None:
+    a.post("/v1/fx-rates", {**RATE, "on": "2026-12-08", "rate": "1"})
+    assert b.boss.get(f"/v1/charges/{b.charge['id']}").json()["rate"]["rate"] == "281.5"
+    assert [item["rate"] for item in a.get("/v1/fx-rates").json()["items"]] == ["1"]
+
+
 def test_the_same_file_in_two_organizations_is_two_receipts(a: Person, desk: Desk) -> None:
     """Saying "Already added" here would tell A what B has."""
     assert desk.add(a, SECRET_FILE).json()["result"] == "added"
@@ -240,8 +330,8 @@ def test_naming_their_organization_in_the_header_is_refused(
     a: Person, b: Target, method: str, path: str, body: Any
 ) -> None:
     path = b.fill(path)
-    theirs = a.request(method, path, json=body, headers={"X-Org-Id": str(b.boss.org_id)})
-    nothing = a.request(method, path, json=body, headers={"X-Org-Id": str(uuid4())})
+    theirs = ask(a, method, path, body, headers={"X-Org-Id": str(b.boss.org_id)})
+    nothing = ask(a, method, path, body, headers={"X-Org-Id": str(uuid4())})
     assert theirs.status_code == 403
     assert theirs.json() == nothing.json()
     shows_nothing(theirs, b)
@@ -250,7 +340,7 @@ def test_naming_their_organization_in_the_header_is_refused(
 def test_a_member_cannot_do_what_an_owner_can(b: Target, member_of: Any) -> None:
     member = member_of(b.boss)
     for method, path, body in ORG_ENDPOINTS:
-        response = member.request(method, b.fill(path), json=body)
+        response = ask(member, method, b.fill(path), body)
         assert response.status_code == 403, (method, path)
         assert response.json()["code"] == "no_permission"
 
@@ -325,6 +415,31 @@ def test_the_first_lock_holds_without_the_second(urls: Urls, a: Person, b: Targe
         assert vendor_id not in {vendor.id for vendor in vendors.known()}
         assert vendor_id not in vendors.currencies_used()
         assert vendor_id not in {vendor.id for vendor in vendors.all_for_update()}
+        charge_id, match = UUID(b.charge["id"]), b.document["bank"]["match"]
+        bank = Bank(session, a.org_id, None, Currency.USD)
+        assert bank.charges.get(charge_id) is None
+        assert bank.charges.opened(charge_id) is None
+        listed_charges, _ = bank.charges.listed([], limit=100, cursor=None)
+        assert {row.charge.org_id for row in listed_charges} <= {a.org_id}
+        span = (date(2026, 1, 1), date(2026, 12, 31))
+        assert {row.org_id for row in bank.charges.between(*span)} <= {a.org_id}
+        pair = {Currency.USD, Currency.PKR}
+        assert bank.charges.needing_rate(Currency.USD, pair, *span) == []
+        assert bank.charges.totals([Charge.id == charge_id]).charges == 0
+        assert bank.charges.months() == []
+        assert bank.charges.any() is False
+        assert bank.matches.get(UUID(match["id"])) is None
+        assert bank.matches.pair(receipt_id, charge_id) is None
+        assert bank.matches.of_receipt(receipt_id, "proposed") == []
+        assert bank.matches.of_charges([charge_id]) == {}
+        assert bank.matches.confirmed_amounts(charge_id) == []
+        assert bank.matches.confirmed() == []
+        assert bank.matches.undecided_and_rejected() == []
+        assert all(rate.rate == 1 for rate in bank.rates.all())
+        assert bank.candidates(receipt_id) == []
+        accounts = AccountRepository(session, a.org_id).in_order()
+        assert {account.org_id for account in accounts} <= {a.org_id}
+        assert ImportRepository(session, a.org_id).latest(UUID(b.charge["account"]["id"])) is None
         names = ProjectNameRepository(session, a.org_id)
         assert names.name(UUID(b.project["id"])) is None
         assert UUID(b.project["id"]) not in {project_id for project_id, _ in names.active()}

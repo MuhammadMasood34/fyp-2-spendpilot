@@ -1,17 +1,31 @@
 """A receipt as the review panel shows it: the values, and how sure we are of each."""
 
+from app.bank import Bank
+from app.bank_view import match_out
 from app.context import OrgCaller
 from app.domain.checks import Checked, Doubt
+from app.domain.matching import AmountFit, Candidate, VendorFit
 from app.domain.money import Currency, SignedMoney
 from app.domain.vendors import similar_vendor
+from app.models import Receipt
 from app.receipts import as_it_stands
+from app.repositories.bank import CONFIRMED, PROPOSED, REJECTED
 from app.repositories.receipts import (
     OPEN,
     OpenDocument,
     ReceiptRepository,
     VendorRepository,
 )
-from app.schemas import FieldOut, FieldsOut, LineOut, Place, ReceiptOut, VendorName
+from app.schemas import (
+    FieldOut,
+    FieldsOut,
+    LineOut,
+    MissingRate,
+    Place,
+    ReceiptMatch,
+    ReceiptOut,
+    VendorName,
+)
 
 
 def receipt_out(caller: OrgCaller, found: OpenDocument) -> ReceiptOut | None:
@@ -56,6 +70,45 @@ def receipt_out(caller: OrgCaller, found: OpenDocument) -> ReceiptOut | None:
         fields=_fields(checked, reading.confidence.get("boxes", {})),
         adds_up=checked.sums.adds_up,
         suggested_total=money(suggested) if suggested is not None else None,
+    )
+
+
+def receipt_match(caller: OrgCaller, receipt: Receipt) -> ReceiptMatch:
+    """The bank side of a receipt. A member sees a charge only once it is confirmed, because a
+    proposal could still turn out to be somebody else's."""
+    bank = Bank(caller.session, caller.org_id, caller.user.id, caller.currency)
+    rows = bank.matches.of_receipt(receipt.id, CONFIRMED, PROPOSED, REJECTED)
+    by_state = {match.state: (match, charge, account) for match, charge, account in rows}
+    shown = by_state.get(CONFIRMED)
+    waiting = shown is None and PROPOSED in by_state
+    if caller.sees_only is not None:
+        return ReceiptMatch(
+            match=match_out(*shown) if shown else None,
+            waiting=waiting,
+            missing_rate=None,
+            turned_down=0,
+            bank_has_charges=False,
+        )
+    shown = shown or by_state.get(PROPOSED)
+    near = [] if shown else bank.candidates(receipt.id)
+    return ReceiptMatch(
+        match=match_out(*shown) if shown else None,
+        waiting=waiting,
+        missing_rate=_missing_rate(bank, receipt, near),
+        turned_down=sum(match.state == REJECTED for match, _, _ in rows),
+        bank_has_charges=bool(shown or near) or bank.charges.any(),
+    )
+
+
+def _missing_rate(bank: Bank, receipt: Receipt, near: list[Candidate]) -> MissingRate | None:
+    """The rate that keeps this receipt from being compared. Likely vendors come first."""
+    blind = [item for item in near if item.reasons.amount is AmountFit.NO_RATE]
+    likely = [item for item in blind if item.reasons.vendor is not VendorFit.DIFFERENT] or blind
+    charge = bank.charges.get(likely[0].charge_id) if likely else None
+    if charge is None:
+        return None
+    return MissingRate(
+        base=Currency(receipt.currency), quote=Currency(charge.currency), dates=[charge.posted_on]
     )
 
 

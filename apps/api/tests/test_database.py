@@ -18,6 +18,7 @@ from app.db import act_as, check_database, make_engine
 from app.models import Base
 from tests.conftest import MakePerson, Person, Signer, Urls, invite, migrate, prepare_database
 from tests.desk import Desk
+from tests.teller import STATEMENT, bring_in, open_account, type_sample_rates
 
 type Sessions = sessionmaker[Session]
 
@@ -47,6 +48,8 @@ def two(owner: MakePerson, signer: Signer, app_sessions: Sessions) -> tuple[Pers
         assert made.status_code == 201
         invite(boss, f"{uuid4().hex}@example.com")
         Desk(signer, app_sessions).add_and_read(boss, "01-cloudharbor-dec.pdf")
+        bring_in(boss, open_account(boss), STATEMENT)
+        type_sample_rates(boss)
     return both
 
 
@@ -64,7 +67,7 @@ def tenant_tables(urls: Urls) -> list[str]:
 
 def test_every_tenant_table_has_org_id_and_row_level_security(urls: Urls) -> None:
     names = tenant_tables(urls)
-    assert len(names) == 12
+    assert len(names) == 17
     with psycopg.connect(urls.admin) as connection:
         for name in [*names, "users", "organizations"]:
             secured = connection.execute(
@@ -120,16 +123,20 @@ def test_organization_a_cannot_change_organization_b(
             "vendors": "name",
             "documents": "file_name",
             "receipts": "invoice_number",
+            "accounts": "name",
+            "charges": "description",
+            "matches": "fx_rate_source",
         }
         for name, column in columns.items():
             result = session.execute(
                 text(f"update {name} set {column} = 'taken' where org_id = :org"), {"org": b.org_id}
             )
             assert result.rowcount == 0, name  # type: ignore[attr-defined]
-        result = session.execute(
-            text("delete from receipt_lines where org_id = :org"), {"org": b.org_id}
-        )
-        assert result.rowcount == 0  # type: ignore[attr-defined]
+        for name in ("receipt_lines", "matches"):
+            result = session.execute(
+                text(f"delete from {name} where org_id = :org"), {"org": b.org_id}
+            )
+            assert result.rowcount == 0, name  # type: ignore[attr-defined]
 
 
 @pytest.mark.parametrize(
@@ -146,6 +153,13 @@ def test_organization_a_cannot_change_organization_b(
         "insert into document_events (org_id, document_id, step, attempt, message, duration_ms) "
         "values (:b, :b, 'x', 1, 'x', 0)",
         "insert into receipt_lines (org_id, receipt_id, text) values (:b, :b, 'x')",
+        "insert into accounts (org_id, name, currency) values (:b, 'planted', 'USD')",
+        'insert into fx_rates (org_id, date, "from", "to", rate, source) '
+        "values (:b, '2026-12-01', 'USD', 'PKR', 1, 'planted')",
+        "update charges set org_id = :b",
+        "update matches set org_id = :b",
+        "insert into statement_imports (org_id, account_id, file_sha256, mapping, row_count, "
+        "new_count) values (:b, :b, 'x', '{}', 0, 0)",
         "insert into extractions (org_id, document_id, version, provider, model, prompt_version, "
         "fields, confidence, input_tokens, output_tokens, cost_micros) "
         "values (:b, :b, 9, 'x', 'x', 'x', '{}', '{}', 0, 0, 0)",
@@ -187,6 +201,10 @@ def test_a_project_cannot_point_at_another_organizations_client(
         "where org_id = %(a)s",
         "update documents set duplicate_of = (select id from documents where org_id = %(b)s) "
         "where org_id = %(a)s",
+        "update matches set charge_id = (select id from charges where org_id = %(b)s limit 1) "
+        "where org_id = %(a)s",
+        "update charges set fingerprint = id::text, account_id = "
+        "(select id from accounts where org_id = %(b)s) where org_id = %(a)s",
         "update documents set project_id = (select id from projects where org_id = %(b)s) "
         "where org_id = %(a)s",
     ],
@@ -263,6 +281,11 @@ def test_the_app_role_has_only_the_access_it_needs(urls: Urls) -> None:
         "extractions": "INSERT SELECT",
         "receipts": "INSERT SELECT UPDATE",
         "receipt_lines": "DELETE INSERT SELECT",
+        "accounts": "INSERT SELECT UPDATE",
+        "statement_imports": "INSERT SELECT",
+        "charges": "INSERT SELECT UPDATE",
+        "fx_rates": "INSERT SELECT",
+        "matches": "DELETE INSERT SELECT UPDATE",
     }
     with psycopg.connect(urls.admin) as connection:
         rows = connection.execute(

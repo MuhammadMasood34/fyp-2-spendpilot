@@ -20,12 +20,14 @@ from uuid import UUID
 from pydantic import ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.bank import Bank
 from app.db import act_as
 from app.domain.checks import Checked, Context, check
 from app.domain.dates import today_in
 from app.domain.draft import ReceiptDraft
+from app.domain.matching import AmountFit
 from app.domain.money import Currency, show_money
-from app.models import Document, Extraction
+from app.models import Document, Extraction, Receipt
 from app.reading.prepare import JPEG, PDF, Prepared, UnusableFile, locate, prepare, sniff
 from app.reading.reader import (
     DocumentReader,
@@ -37,6 +39,7 @@ from app.reading.reader import (
 )
 from app.reading.twice import read_twice_if_needed
 from app.receipts import ReceiptBook, found_copy
+from app.repositories.bank import PROPOSED
 from app.repositories.people import OrganizationRepository
 from app.repositories.receipts import (
     DocumentRepository,
@@ -50,7 +53,7 @@ from app.storage import FileMissing, Storage, StorageError
 log = logging.getLogger("spendpilot.reading")
 
 FIRST, SECOND = "read", "reread"
-UNFINISHED = ("uploaded", "reading", "checking")
+UNFINISHED = ("uploaded", "reading", "checking", "matching")
 
 
 @dataclass(frozen=True)
@@ -149,7 +152,11 @@ class ReadDocument:
             raise Unreadable("This doesn't look like a receipt or an invoice.")
         if second.draft is not None:
             self._say("rechecked", f"Checked again: {_sums(result.checked)}")
-        self._finish(result.checked)
+        with self._transaction() as session:
+            document = self._mine(session)
+            if document is not None:
+                document.status = "matching"
+        self._finish(result.checked, context.base_currency)
 
     # Steps
 
@@ -246,7 +253,7 @@ class ReadDocument:
             self._event(session, "found", f"Found {counted} {total}")
             self._event(session, "checked", f"Checked the sums: {_sums(checked)}")
 
-    def _finish(self, checked: Checked) -> None:
+    def _finish(self, checked: Checked, base: Currency) -> None:
         with self._transaction() as session:
             book = ReceiptBook(session, self._org_id, None)
             book.take_turns()
@@ -271,6 +278,22 @@ class ReadDocument:
             elif others:
                 receipts = f"{others} other receipt{'' if others == 1 else 's'}"
                 self._event(session, "compared", f"Compared with {receipts}: no duplicate")
+            self._match(session, Bank(session, self._org_id, None, base), receipt)
+
+    def _match(self, session: Session, bank: Bank, receipt: Receipt) -> None:
+        """Look for the bank charge. It is only ever proposed."""
+        near = bank.candidates(receipt.id)
+        bank.run_matching()
+        if not near:
+            return
+        charges = f"{len(near)} bank charge{'' if len(near) == 1 else 's'}"
+        self._event(session, "searched", f"Searched {charges} near its date")
+        if bank.matches.of_receipt(receipt.id, PROPOSED):
+            self._event(session, "matched", "Found a charge that fits")
+        elif any(item.reasons.amount is AmountFit.NO_RATE for item in near):
+            self._event(session, "matched", "Stopped matching: no exchange rate for the date")
+        else:
+            self._event(session, "matched", "Found no charge that fits")
 
     # Saving
 

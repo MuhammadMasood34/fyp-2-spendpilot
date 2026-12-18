@@ -87,36 +87,40 @@ Amounts are strings so the model never rounds or converts them.
 
 ## Matching
 
-This is the research part of the project. Keep it in `domain/matching.py` as pure functions.
+This is the research part of the project. It is in `domain/matching.py` as pure functions, built in Phase 2. Scores are whole ten-thousandths, so nothing depends on how a float rounds. No model is used.
 
 **1. Candidates.** Same organization, not fully matched, posted from 3 days before to 10 days after the receipt date.
 
-**2. Expected bank amount.** Same currency: the total itself. Different currency: total × that day's rate, then allow a fee from 0% to 6%. Learn the usual fee for each account from confirmed matches.
+**2. Expected bank amount.** Same currency: the total itself, or the total without its decimals when the bank writes whole units. Different currency: total × the rate for the day the charge was posted, then allow a fee from 0% to 6%. A refund may come back without a fee. The usual fee of each account is the middle one of its last 20 confirmed purchases.
 
-**3. Score.** Starting weights, to be tuned on the training set:
+Rates are typed by an owner, with a date and a source. Without one for the day, the latest earlier one up to 7 days old is used, and the explanation says its date. Otherwise nothing is proposed across currencies and the panel says "No rate for this date". A rate works in both directions, but two rates are never combined to make a third.
+
+**3. Score.** These weights are used as they are. Change one only for a reason that holds in general, with a test that shows it, and never to make the samples pass:
 
 | Signal | Weight | Full marks |
 |---|---|---|
-| Amount | 0.50 | Exact, or converted amount with the account's usual fee |
-| Vendor | 0.30 | Known alias, otherwise text similarity from RapidFuzz |
+| Amount | 0.50 | Exact, or converted with the account's usual fee. A believable fee on an account whose usual fee is not known yet gets 0.8 of the marks, because anything in a 6% range would look the same |
+| Vendor | 0.30 | A bank text a person confirmed for this vendor before, otherwise RapidFuzz's token set ratio: nothing below 50, full marks from 90 |
 | Date | 0.15 | Same day, fading to zero at the edge of the window |
 | Context | 0.05 | Same account as this vendor's last match |
 
 **4. Assign.** Choose the best overall set of pairs, not the best for each receipt in turn. Two similar charges from one vendor are otherwise easy to swap. SciPy's `linear_sum_assignment` does this.
 
-**5. Combine.** For what is left, try two or three receipts from one vendor that add up to one charge.
+**5. Combine.** From Phase 5: for what is left, try two or three receipts from one vendor that add up to one charge. Until then a charge takes one confirmed receipt. That rule lives in `has_room()` and nowhere else, and no database rule stands in its way.
 
 **6. Decide**
 
 | Result | Action |
 |---|---|
 | Score at least 0.92 and at least 0.15 ahead of the next | Propose as confident |
-| Score 0.60 to 0.92 | Propose, and show alternatives |
-| Below 0.60 | Leave unmatched |
+| Score 0.60 to 0.92 | Propose, and say to look closely |
+| Below 0.60, an amount that doesn't fit, or nothing in the bank's text that points to the vendor | Leave unmatched |
 
-A person approves every match at first. Let an organization switch on automatic approval only after its own confident matches have proved right.
+An exact amount alone is not enough: an ATM withdrawal or another shop can share it.
 
-**7. Explain.** Store reasons as data, for example `{"signal": "amount", "rate": "281.50", "fee_bp": 300}`. A template writes the sentence. The model does not.
+**Nothing is confirmed automatically.** A person confirms every match, however high its score. This is the owner's rule from 17 December 2026. A pair a person turned down is not proposed again until they undo that.
+
+**7. Explain.** Reasons are stored as data with the match: how the amount fits, how the vendor fits, the days between, the converted amount, the fee and the rate with its date and source. The web app writes the sentence from them, for example: "$638.42 is Rs 179,715.23 at 281.5 PKR to 1 USD. The bank took Rs 185,107 on 14 Dec 2026. The difference of Rs 5,391.77 is a 3.0% card fee. The rate is from 8 Dec 2026, the latest before that day."
 
 ## Splitting
 
@@ -173,5 +177,10 @@ The model picks from a fixed set of read-only tools. Each tool applies the user'
 - 48 damaged copies of them, blurred and darkened at four levels until a person can hardly read them (`make eval ARGS=--hard`): 182 of 240 key fields right. 58 were wrong: 34 dates, 13 vendors and 11 totals. Every wrong date and total was flagged for a person. The only two marked Clear were "PixelBench" for "Pixelbench", the same name in another letter case. An earlier run read "Textboom" for "Textloom" and called it Clear, which is why the two models' vendors and dates are now compared too.
 
 These samples are few and made by us. They show the checks work, not how well real receipts are read.
+
+**Matching so far** (`make eval ARGS=--matching`, free):
+
+- The samples: 7 proposed, 7 right, of the 7 receipts that have their own charge. Precision and recall 100%. The smaller Modelyard charge is not used. The two Saddar receipts share one payment and wait for Phase 5.
+- 500 made-up pairs from a fixed seed, matched month by month with a person confirming the right ones. Nothing was tuned on them: 432 proposed, 427 right, so precision 98.8% and recall 85.4%. Precision is 99.6% on the 250 marked confident. The 5 wrong ones were pairs of nearly equal dollar amounts whose bank text shared one word, such as two "WILLOW*" charges of about Rs 5,677, and one of them was marked confident. Of the 68 missed, 44 had bank text with nothing of the vendor's name, 18 had no rate, 4 were posted outside the window and 2 scored too low. Every wrong and missed match is in `apps/api/evals/matching.json`.
 
 Compare three matchers: exact amount and date, the full scorer without currency handling, and the full scorer. The gap between the last two is the main finding to report. Include failures in the report. These are targets, not results.

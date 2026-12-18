@@ -32,7 +32,7 @@ Files go straight from the browser to a private bucket called `receipts`, throug
 | `uploaded` | File stored, type and size checked from its content, SHA-256 computed |
 | `reading` | Worker renders pages and calls the model |
 | `checking` | Arithmetic, dates, currency, duplicates |
-| `matching` | Candidate charges scored, best one proposed |
+| `matching` | Candidate charges scored, the best set of pairs proposed. A person confirms every one |
 | `ready` or `needs_check` | Waits for a person |
 | `approved` | Match, split and audit event saved in one transaction |
 | `duplicate`, `rejected`, `failed` | Ends here. A failed or rejected receipt can be read again, and a removed duplicate can be brought back. |
@@ -43,7 +43,7 @@ Jobs can run twice without harm: each is keyed by document, step and attempt. Ea
 
 ## Data model
 
-All tables have `id uuid`, `created_at` and, except `users` and `fx_rates`, `org_id uuid not null`. Money is `bigint` in minor units with a `char(3)` currency.
+All tables have `id uuid`, `created_at` and, except `users`, `org_id uuid not null`. Exchange rates are typed by an owner, so they belong to one organization. Money is `bigint` in minor units with a `char(3)` currency.
 
 Editable tables also have `version integer not null default 1`. Every edit adds one, and the API uses it to refuse stale edits. `projects` and `clients` have it from Phase 0; `receipts` and `vendors` from Phase 1; later editable tables get it when they are built. On `extractions` and `split_sets`, `version` instead numbers the attempts or the history, because their contents never change once written.
 
@@ -61,11 +61,11 @@ Editable tables also have `version integer not null default 1`. Every edit adds 
 | `extractions` | `document_id`, `version`, `provider`, `model`, `prompt_version`, `fields jsonb`, `confidence jsonb`, `input_tokens`, `output_tokens`, `cost_micros` |
 | `receipts` | `document_id`, `vendor_id`, `issued_on`, `currency`, `total_minor`, `tax_minor`, `invoice_number`, `kind` (receipt, invoice, credit note), `version`. Totals of credit notes are negative. |
 | `receipt_lines` | `receipt_id`, `text`, `amount_minor`, `suggested_project_id` |
-| `accounts` | `name`, `currency`, `last4`, `holder_user_id` |
+| `accounts` | `name`, `currency`, `last4`, `holder_user_id`, `version` |
 | `statement_imports` | `account_id`, `file_sha256`, `mapping jsonb`, `row_count`, `new_count` |
-| `charges` | `account_id`, `vendor_id`, `posted_on`, `description`, `amount_minor`, `currency`, `base_amount_minor`, `fx_rate_used`, `fee_minor`, `category`, `fingerprint`, `period_id` |
-| `fx_rates` | `date`, `from`, `to`, `rate numeric(18,8)`, `source` |
-| `matches` | `receipt_id`, `charge_id`, `matched_minor`, `score`, `reasons jsonb`, `state`, `decided_by` |
+| `charges` | `account_id`, `import_id`, `vendor_id`, `posted_on`, `description`, `amount_minor`, `currency`, `base_amount_minor`, `fx_rate_used`, `fee_minor`, `category`, `fingerprint`; `period_id` arrives with `periods` in Phase 7 |
+| `fx_rates` | `date`, `from`, `to`, `rate numeric(18,8)`, `source`. Never changed: a correction is a new row, and the newest for a date counts |
+| `matches` | `receipt_id`, `charge_id`, `matched_minor`, `score`, `reasons jsonb`, `state` (proposed, confirmed, rejected), `decided_by`, `fx_rate_used`, `fx_rate_date`, `fx_rate_source` |
 | `split_sets` | `charge_id`, `version`, `method`, `rule_id`, `reason`, `is_current` |
 | `split_lines` | `split_set_id`, `project_id`, `share_bp`, `amount_minor`, `billing` (billable, included, internal) |
 | `rules` | `priority`, `conditions jsonb`, `split jsonb`, `enabled` |
@@ -78,6 +78,8 @@ Editable tables also have `version integer not null default 1`. Every edit adds 
 
 A person's correction is saved as an extraction too, with `provider` and `model` set to `person`. So the newest extraction's `confidence` always describes the receipt as it stands, and the history shows who read what.
 
+Money out is positive on a charge, and a refund is negative, the same as on receipts. `base_amount_minor` is a charge in the organization's currency. It is empty, never zero, while there is no rate for it: such a charge is left out of totals and counted as waiting. Adding the rate fills it in. A charge with a confirmed match keeps the rate it was confirmed with, and a corrected rate changes it only if an owner agrees. Statements are not stored, only their charges, with card-like numbers masked. Each import keeps its column mapping, which the account's next file starts from.
+
 A project with no `client_id` is internal. Project amounts are in the organization's `base_currency`. `color_slot` is 1 to 3: the first three active client projects get one, every other project has none and shows as gray. Archiving frees the color for the next project. A restored project gets a free color, or comes back gray if none is left.
 
 Constraints the database must enforce:
@@ -86,6 +88,7 @@ Constraints the database must enforce:
 - One current split set per charge (partial unique index).
 - `unique (account_id, fingerprint)` on charges. The fingerprint includes date, description, amount, and an occurrence number, so two identical real charges on one day both survive.
 - `unique (org_id, sha256)` on documents.
+- `unique (receipt_id, charge_id)` on matches, and only the three states. A charge takes one confirmed receipt for now; code checks that in one place, so Phase 5 can allow several.
 - One receipt per document, one extraction per document and version, one event per document, step and attempt, and only the statuses listed above.
 - Documents, receipts, their lines and their vendors, projects and originals all belong to the same organization: foreign keys that carry `org_id`.
 - A split line appears in at most one issued client statement.
@@ -109,8 +112,8 @@ REST under `/v1`. The organization comes from an `X-Org-Id` header, checked agai
 | Invitations | `GET, POST /invitations`, `POST /invitations/{id}/revoke`; with a link and no `X-Org-Id`: `POST /invitations/preview`, `POST /invitations/accept` |
 | Documents | `POST /documents/upload-url`, `POST /documents`, `GET /documents`, `GET /documents/{id}`, `GET /documents/{id}/events`, `GET /documents/{id}/file`, `POST /documents/{id}/retry`, `POST /documents/{id}/reject` |
 | Review | `PATCH /receipts/{id}`, `POST /documents/{id}/resolve-duplicate`, `POST /receipts/{id}/vendor/preview`, `POST /receipts/{id}/vendor`, `GET /vendors`, `GET /project-names`; from Phase 3 `POST /receipts/{id}/approve` |
-| Bank | `POST /statements/preview`, `POST /statements/import`, `GET /charges`, `GET /charges/{id}` |
-| Matches | `GET /charges/{id}/candidates`, `POST /matches`, `DELETE /matches/{id}` |
+| Bank | `GET, POST /accounts`, `POST /statements/preview`, `POST /statements/import`, `GET /charges`, `GET /charges/{id}`, `GET, POST /fx-rates`, `POST /fx-rates/preview` |
+| Matches | `GET /receipts/{id}/candidates`, `POST /matches`, `POST /matches/reject`, `POST /matches/{id}/undo` |
 | Splits | `PUT /charges/{id}/split`, `GET /charges/{id}/split-history`, `POST /splits/preview` |
 | Projects | `GET, POST /projects`, `GET, PATCH /projects/{id}`, `GET /projects/{id}/summary`, `POST /projects/{id}/statements` |
 | Rules | `GET, POST /rules`, `PATCH /rules/{id}`, `POST /rules/{id}/preview` |
@@ -124,6 +127,9 @@ REST under `/v1`. The organization comes from an `X-Org-Id` header, checked agai
 - Creating requests accept an `Idempotency-Key`. The key is saved in the same transaction as the change. A repeat with the same body returns the first response; the same key with a different body gets `409`. Keys last 24 hours. A saved response never holds an invitation token, so a repeated invitation request returns `token: null`.
 - `POST /documents` needs no key: the same `upload_id` always gives the same answer. The exact same file again gives `200` and `already_added`.
 - Correcting a vendor for every receipt needs the number of other receipts the person agreed to. If it has changed, the answer is `409` and nothing changes. Each receipt gets its own audit event.
+- A statement goes as the plain body of the request, `text/csv`, up to 5 MB. Larger bodies are refused before they are read. Its column answers go as JSON in the `mapping` query parameter.
+- Matching runs in the same transaction as whatever could change it: a receipt read or corrected, an import, a rate, a person's decision. So a screen is never behind. Running it again changes nothing.
+- A rate that would change confirmed matches needs the number the owner saw and their answer, like a vendor correction.
 - A request's transaction commits before its response is sent, so a success always means it was saved.
 - Edits send the version they were based on. A stale version gets `409`, so two reviewers cannot overwrite each other.
 - Every trip to the database counts, because the Inbox polls. Who is asking is found and checked in one trip, and a connection used in the last 30 seconds is not tested first.

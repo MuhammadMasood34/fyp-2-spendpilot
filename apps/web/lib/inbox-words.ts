@@ -26,10 +26,10 @@ export const DOUBT_WORDS: Record<Doubt, string> = {
   currency_unclear: "The receipt doesn't clearly say which currency.",
 };
 
-type Row = Pick<InboxRow, "status" | "possible_duplicate" | "unsure">;
+type Row = Pick<InboxRow, "status" | "possible_duplicate" | "unsure" | "match">;
 
 /** One receipt's state, in the few words the list has room for. */
-export function stateWords({ status, possible_duplicate, unsure }: Row): string {
+export function stateWords({ status, possible_duplicate, unsure, match }: Row): string {
   if (status === "uploaded") return "Waiting to be read";
   if (status === "checking") return "Checking";
   if (isBeingRead(status)) return "Reading";
@@ -38,7 +38,10 @@ export function stateWords({ status, possible_duplicate, unsure }: Row): string 
   if (status === "rejected") return "Put away";
   if (status === "approved") return "Approved";
   if (possible_duplicate) return "Possible duplicate";
-  if (unsure.length === 0) return "Everything is clear";
+  if (unsure.length === 0) {
+    if (match === "confirmed") return "Matched to the bank";
+    return match === "proposed" ? "Bank match to confirm" : "Everything is clear";
+  }
   const [first, second] = unsure.map((name) => FIELD_WORDS[name]);
   if (unsure.length === 1) return `${first} needs a check`;
   if (unsure.length === 2) return `${first} and ${second!.toLowerCase()} need a check`;

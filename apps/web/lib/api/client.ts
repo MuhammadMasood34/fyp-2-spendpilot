@@ -20,6 +20,18 @@ export type CheckedField = Schemas["FieldOut"];
 export type FieldName = keyof Schemas["FieldsOut"];
 export type Doubt = Schemas["Doubt"];
 export type TraceEvent = Schemas["EventOut"];
+export type Account = Schemas["AccountOut"];
+export type Charge = Schemas["ChargeOut"];
+export type ChargeDetail = Schemas["ChargeDetail"];
+export type ChargeStatus = Schemas["ChargeStatus"];
+export type Match = Schemas["MatchOut"];
+export type MatchReasons = Schemas["MatchReasons"];
+export type ReceiptMatch = Schemas["ReceiptMatch"];
+export type StatementMapping = Schemas["StatementMapping"];
+export type StatementPreview = Schemas["StatementPreview"];
+export type MissingRate = Schemas["MissingRate"];
+export type RateIn = Schemas["RateIn"];
+export type Problem = Schemas["Problem"];
 
 export const api = createClient<paths>({ baseUrl: process.env.NEXT_PUBLIC_API_URL });
 

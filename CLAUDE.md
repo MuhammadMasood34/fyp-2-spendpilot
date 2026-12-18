@@ -54,6 +54,6 @@ Keep this list current.
 - `make migrate`: apply database migrations
 - `make doctor`: try the values in `.env` and say which one is wrong, without showing it
 - `make seed`: demo organization from `sample-data`. Not built yet
-- `make eval`: reads the samples with the real models and scores them against `expected.json`. Costs under a cent. Add `ARGS=--each-model` to run each model alone, or `ARGS=--hard` for damaged copies. Matching scores arrive in Phase 2
+- `make eval`: reads the samples with the real models and scores them against `expected.json`. Costs under a cent. Add `ARGS=--each-model` to run each model alone, `ARGS=--hard` for damaged copies, or `ARGS=--matching` for matching only, which is free
 - `make spending`: what OpenAI calls from this computer have cost, and the limit
 - `make bucket`: create the private storage bucket for receipts, or put its limits back
