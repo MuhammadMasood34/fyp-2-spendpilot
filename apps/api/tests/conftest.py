@@ -246,6 +246,8 @@ def api(urls: Urls, signer: Signer) -> Iterator[TestClient]:
         supabase_url=signer.url,
         supabase_secret_key=SecretStr(SECRET_KEY),
         cors_origins="http://localhost:3000",
+        # Tests never call the rate service. A test that needs rates gives the app a fake source.
+        fx_rates_url="",
     )
     with TestClient(create_app(settings)) as client:
         yield client

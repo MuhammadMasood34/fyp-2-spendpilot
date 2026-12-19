@@ -2,12 +2,13 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
 import psycopg
 from psycopg.rows import dict_row
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -30,6 +31,7 @@ class Seat:
     base_currency: str
     timezone: str
     role: str
+    is_sample: bool = False
 
 
 def identify(
@@ -59,7 +61,8 @@ def identify(
                 values,
             )
             found.execute(
-                """select u.id, u.name, u.email, o.id as org_id, o.base_currency, o.timezone, m.role
+                """select u.id, u.name, u.email, o.id as org_id, o.base_currency, o.timezone,
+                          m.role, o.is_sample
                    from users u
                    left join memberships m on m.user_id = u.id and m.org_id = %(org)s::uuid
                    left join organizations o on o.id = m.org_id
@@ -73,7 +76,9 @@ def identify(
     person = Person(id=row["id"], name=row["name"], email=row["email"])
     if row["org_id"] is None:
         return person, None
-    return person, Seat(row["org_id"], row["base_currency"], row["timezone"], row["role"])
+    return person, Seat(
+        row["org_id"], row["base_currency"], row["timezone"], row["role"], row["is_sample"]
+    )
 
 
 class UserRepository:
@@ -109,24 +114,80 @@ class OrganizationRepository:
         ).one_or_none()
         return None if row is None else (row[0], row[1])
 
+    def people(self, org_id: UUID) -> list[tuple[UUID, str]]:
+        """Everyone in the organization, by name."""
+        rows = self._session.execute(
+            select(User.id, User.name)
+            .join(Membership, Membership.user_id == User.id)
+            .where(Membership.org_id == org_id)
+            .order_by(User.name, User.id)
+        )
+        return [(row[0], row[1]) for row in rows]
+
     def current(self, org_id: UUID) -> Organization | None:
         return self._session.scalar(select(Organization).where(Organization.id == org_id))
 
     def belonging_to(self, user_id: UUID) -> Sequence[tuple[Organization, str]]:
+        """Each sample company that was reset stays, untouched, but only the newest is listed."""
         rows = self._session.execute(
             select(Organization, Membership.role)
             .join(Membership, Membership.org_id == Organization.id)
             .where(Membership.user_id == user_id)
             .order_by(Membership.created_at, Organization.id)
         )
-        return [(row[0], row[1]) for row in rows]
+        found = [(row[0], row[1]) for row in rows]
+        newest = self.newest_sample(user_id)
+        return [
+            (organization, role)
+            for organization, role in found
+            if not organization.is_sample or organization.id == newest
+        ]
+
+    def newest_sample(self, user_id: UUID) -> UUID | None:
+        """The sample company this person owns, if any. A reset makes a newer one."""
+        return self._session.scalar(
+            select(Organization.id)
+            .join(Membership, Membership.org_id == Organization.id)
+            .where(
+                Membership.user_id == user_id,
+                Membership.role == "owner",
+                Organization.is_sample.is_(True),
+            )
+            .order_by(Organization.created_at.desc(), Organization.id)
+            .limit(1)
+        )
+
+    def samples_made_since(self, user_id: UUID, since: datetime) -> int:
+        return (
+            self._session.scalar(
+                select(func.count())
+                .select_from(Organization)
+                .join(Membership, Membership.org_id == Organization.id)
+                .where(
+                    Membership.user_id == user_id,
+                    Organization.is_sample.is_(True),
+                    Organization.created_at >= since,
+                )
+            )
+            or 0
+        )
 
     def create(
-        self, *, name: str, base_currency: str, timezone: str, owner_id: UUID
+        self,
+        *,
+        name: str,
+        base_currency: str,
+        timezone: str,
+        owner_id: UUID,
+        is_sample: bool = False,
     ) -> Organization:
         """Add an organization and its first owner, then act inside it."""
         organization = Organization(
-            id=uuid4(), name=name, base_currency=base_currency, timezone=timezone
+            id=uuid4(),
+            name=name,
+            base_currency=base_currency,
+            timezone=timezone,
+            is_sample=is_sample,
         )
         act_as(self._session, org_id=organization.id)
         self._session.add(organization)

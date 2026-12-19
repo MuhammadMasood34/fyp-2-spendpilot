@@ -17,6 +17,7 @@ import openai
 from pydantic import SecretStr
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.fx import RateFinder
 from app.reading.job import ReadDocument, Work
 from app.reading.openai_reader import make_readers
 from app.storage import Storage
@@ -54,6 +55,8 @@ class Desk:
     signer: Signer
     sessions: sessionmaker[Session]
     requests: list[dict[str, Any]] = field(default_factory=list)
+    # Exchange rates the worker may fetch. None fetches nothing, as in the worker without a source.
+    rates: RateFinder | None = None
 
     def send(self, person: Person, content: bytes) -> str:
         """Ask for a link and put the file there, as the browser does. Returns the upload's id."""
@@ -89,6 +92,7 @@ class Desk:
             reader=reader,
             strong_reader=strong_reader,
             monthly_limit_micros=limit_micros,
+            **({"rates": self.rates} if self.rates else {}),
         )
 
     def read(

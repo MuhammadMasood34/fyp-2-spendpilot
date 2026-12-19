@@ -7,9 +7,9 @@ import hashlib
 from typing import Annotated, Any
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Query, Request, Response
 
-from app import audit
+from app import audit, sample
 from app.approvals import Approvals
 from app.context import OrgCaller, OrgCallerDep
 from app.domain.cards import mask_card_numbers
@@ -17,6 +17,7 @@ from app.domain.checks import FIELDS
 from app.domain.duplicates import DuplicateReason
 from app.domain.money import Currency, SignedMoney
 from app.errors import ApiError, not_found
+from app.jobs import Waiting, waiting
 from app.models import Document, DocumentEvent
 from app.reading.job import page_path
 from app.reading.prepare import MAX_BYTES, PDF, UnusableFile, inspect
@@ -28,7 +29,7 @@ from app.repositories.receipts import (
     InboxRow,
     ProjectNameRepository,
 )
-from app.repositories.tenant import lock
+from app.repositories.tenant import database_now, lock
 from app.review import receipt_match, receipt_out
 from app.routers.bank import bank_of
 from app.schemas import (
@@ -157,6 +158,7 @@ def document_out(caller: OrgCaller, document_id: UUID) -> DocumentOut:
         **_row(row, caller),
         failure_reason=document.failure_reason,
         events=_events(progress[1]),
+        **_wait(caller, document),
         added_by=found.added_by or "Someone",
         project_name=found.project_name,
         duplicate=duplicate,
@@ -276,7 +278,21 @@ def get_document_events(document_id: UUID, caller: OrgCallerDep) -> Progress:
         status=DocumentStatus(document.status),
         failure_reason=document.failure_reason,
         events=_events(events),
+        **_wait(caller, document),
     )
+
+
+def _wait(caller: OrgCaller, document: Document) -> dict[str, bool]:
+    wait = _waited(caller, document)
+    return {"slow": wait.slow(document.status), "reader_running": wait.reader_running}
+
+
+def _waited(caller: OrgCaller, document: Document) -> Waiting:
+    """A sample receipt has no job: it is read from recorded answers just after it is added."""
+    if document.source == sample.SOURCE and document.status == "uploaded":
+        age = database_now(caller.session) - document.created_at
+        return Waiting(seconds=int(age.total_seconds()), reader_running=True)
+    return waiting(caller.session, document.id, document.status)
 
 
 @router.get("/{document_id}/file")
@@ -299,9 +315,25 @@ def get_document_file(document_id: UUID, caller: OrgCallerDep, request: Request)
 
 
 @router.post("/{document_id}/retry")
-def retry_document(document_id: UUID, caller: OrgCallerDep, request: Request) -> DocumentOut:
-    """Read a document again from the start, after it failed or was put away."""
+def retry_document(
+    document_id: UUID, caller: OrgCallerDep, request: Request, later: BackgroundTasks
+) -> DocumentOut:
+    """Read a document again from the start, after it failed, was put away, or waited too long.
+
+    A sample receipt is read again from its recorded answers, never by a model.
+    """
     document = _for_update(caller, document_id)
+    if document.status == "uploaded":
+        wait = _waited(caller, document)
+        if not wait.slow(document.status):
+            raise ApiError(409, "not_slow", "This receipt is still in the queue. Give it a moment.")
+        if wait.seconds is not None and document.source != sample.SOURCE:
+            # Its job is still queued: another would only read it twice once a worker is free.
+            return document_out(caller, document.id)
+        _record(caller, "document.retried", document, audit.snapshot(document))
+        attempt = EventRepository(caller.session, caller.org_id).latest_attempt(document.id) + 1
+        _again(caller, request, later, document, attempt)
+        return document_out(caller, document.id)
     if document.status not in ("failed", "rejected"):
         raise ApiError(409, "not_failed", "This receipt isn't waiting for another try.")
     before = audit.snapshot(document)
@@ -309,8 +341,26 @@ def retry_document(document_id: UUID, caller: OrgCallerDep, request: Request) ->
     caller.session.flush()
     _record(caller, "document.retried", document, before)
     attempt = EventRepository(caller.session, caller.org_id).latest_attempt(document.id) + 1
-    _start(caller, request, document, attempt=attempt)
+    _again(caller, request, later, document, attempt)
     return document_out(caller, document.id)
+
+
+def _again(
+    caller: OrgCaller, request: Request, later: BackgroundTasks, document: Document, attempt: int
+) -> None:
+    if document.source != sample.SOURCE:
+        _start(caller, request, document, attempt=attempt)
+        return
+    # After the commit, so the reading sees the document as this request left it.
+    later.add_task(
+        sample.read_one,
+        request.app.state.sessions,
+        _storage(request),
+        caller.org_id,
+        document.id,
+        document.file_name,
+        attempt,
+    )
 
 
 @router.post("/{document_id}/reject")

@@ -27,7 +27,7 @@ from app.repositories.receipts import (
     ReceiptRepository,
     VendorRepository,
 )
-from app.repositories.tenant import lock
+from app.repositories.tenant import take_turns
 
 PERSON = "person"
 
@@ -81,7 +81,7 @@ class ReceiptBook:
 
     def take_turns(self) -> None:
         """Two receipts saved at once must see each other, or a duplicate slips through."""
-        lock(self._session, "receipts", self._org_id)
+        take_turns(self._session, self._org_id)
 
     def record(
         self,

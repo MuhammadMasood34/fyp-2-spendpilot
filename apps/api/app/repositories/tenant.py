@@ -152,6 +152,20 @@ class TenantRepository[M: TenantModel]:
         return rows, encode_cursor(rows[-1]) if more else None
 
 
+TAKING_TURNS = "taking_turns"
+
+
+def take_turns(session: Session, org_id: UUID) -> None:
+    """The company's own lock: what one person decides changes what others may. Others wait until
+    this transaction ends, so nothing slow outside the database may happen after it."""
+    lock(session, "receipts", org_id)
+    session.info[TAKING_TURNS] = True
+
+
+def taking_turns(session: Session) -> bool:
+    return bool(session.info.get(TAKING_TURNS))
+
+
 def lock(session: Session, *parts: object) -> None:
     """Make requests that share these parts take turns until this transaction ends."""
     name = ":".join(str(part) for part in parts)

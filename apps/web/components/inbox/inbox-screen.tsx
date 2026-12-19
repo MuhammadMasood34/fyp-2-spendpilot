@@ -57,7 +57,14 @@ export function InboxScreen({ chosen }: { chosen: string | null }) {
                 alert
                 title={messageOf(failed.error)}
                 action={
-                  <Button busy={failed.isFetching} onClick={() => failed.refetch()}>
+                  <Button
+                    busy={open.isFetching || done.isFetching}
+                    // Both lists, so one click is enough when both failed.
+                    onClick={() => {
+                      if (open.isError) void open.refetch();
+                      if (done.isError) void done.refetch();
+                    }}
+                  >
                     Try again
                   </Button>
                 }

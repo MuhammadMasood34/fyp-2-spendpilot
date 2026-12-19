@@ -75,6 +75,8 @@ class Mapping:
     amount: int | None = None
     money_out: MoneyOut | None = None
     date_order: DateOrder | None = None
+    # Beside one amount column, a column that says DR or CR on each row. DR is money out.
+    sign: int | None = None
 
     @property
     def has_columns(self) -> bool:
@@ -249,13 +251,15 @@ def read_statement(table: Sequence[Sequence[str]], mapping: Mapping, today: date
     cells = [_cell(row, mapping.date) for _, row in body]
     order, choice, disagree = settle_order(cells, mapping.date_order)
     mapping = replace(mapping, date_order=order)
-    if mapping.amount is not None:
+    if mapping.amount is not None and mapping.sign is None:
+        mapping = replace(mapping, sign=_sign_column(body, mapping))
+    if mapping.amount is not None and mapping.sign is None:
         mapping = replace(mapping, money_out=_money_out(body, mapping))
 
     questions = []
     if choice is not None and order is None:
         questions.append(Question.DATE_ORDER)
-    if mapping.amount is not None and mapping.money_out is None:
+    if mapping.amount is not None and mapping.sign is None and mapping.money_out is None:
         questions.append(Question.MONEY_OUT)
     if questions:
         return ReadStatement(mapping, tuple(questions), date_choice=choice)
@@ -311,6 +315,11 @@ def _amount(row: Sequence[str], mapping: Mapping, *, minus_debits: bool) -> int 
             return amount
         if amount == 0:
             return Problem.NO_AMOUNT
+        if mapping.sign is not None:
+            side = _SIDES.get(_cell(row, mapping.sign).casefold())
+            if side is None:
+                return Problem.UNCLEAR_AMOUNT
+            return abs(amount) * side
         return amount if mapping.money_out is MoneyOut.PLUS else -amount
     out = _read_amount(_cell(row, mapping.debit))
     back = _read_amount(_cell(row, mapping.credit))
@@ -343,6 +352,22 @@ def _read_amount(text: str) -> int | Problem:
 
 
 _OWN_SIGN = re.compile(r"\b(dr|cr)\b", re.IGNORECASE)
+# What a DR/CR column can say, and which way the money went: out is plus on a charge.
+_SIDES = {"dr": 1, "d": 1, "debit": 1, "cr": -1, "c": -1, "credit": -1}
+
+
+def _sign_column(body: Sequence[tuple[int, Sequence[str]]], mapping: Mapping) -> int | None:
+    """The column, other than the ones already chosen, where every filled cell says DR or CR."""
+    taken = {mapping.date, mapping.description, mapping.amount}
+    width = max((len(row) for _, row in body), default=0)
+    for place in range(width):
+        if place in taken:
+            continue
+        cells = [_cell(row, place).casefold() for _, row in body]
+        filled = [cell for cell in cells if cell]
+        if filled and all(cell in _SIDES for cell in filled) and len(filled) * 2 >= len(cells):
+            return place
+    return None
 
 
 def _money_out(body: Sequence[tuple[int, Sequence[str]]], mapping: Mapping) -> MoneyOut | None:

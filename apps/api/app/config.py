@@ -36,6 +36,8 @@ class Settings(_FromEnv):
     supabase_url: str = Field(alias="NEXT_PUBLIC_SUPABASE_URL")
     supabase_secret_key: SecretStr = Field(alias="SUPABASE_SECRET_KEY")
     cors_origins: str = Field(default="http://localhost:3000", alias="CORS_ORIGINS")
+    # Where exchange rates come from. Empty turns fetching off, as in tests.
+    fx_rates_url: str = Field(default="https://api.frankfurter.dev", alias="FX_RATES_URL")
 
     @property
     def allowed_origins(self) -> list[str]:

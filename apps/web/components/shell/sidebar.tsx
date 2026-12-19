@@ -11,6 +11,7 @@ import type { Me } from "@/lib/api/client";
 import { useInbox } from "@/lib/inbox";
 import { useOrganization } from "@/lib/organization";
 import { useProjects } from "@/lib/queries";
+import { useOpenSample } from "@/lib/sample";
 import { signOut } from "@/lib/sign-out";
 import { chosenOrganization } from "@/lib/stored";
 import { ROLES } from "@/lib/words";
@@ -47,13 +48,20 @@ export function Sidebar({ me }: { me: Me }) {
   const path = usePathname();
   return (
     <SidebarFrame>
+      <Link href="/" className={item(path === "/")} aria-current={path === "/" ? "page" : undefined}>
+        Overview
+      </Link>
       <InboxItem on={path === "/inbox"} />
       <Suspense>
         {role === "owner" && (
           <>
             <TransactionsItem on={path === "/transactions"} />
             <ProjectsItem onProjects={path === "/projects"} />
-            <Link href="/rules" className={item(path === "/rules")} aria-current={path === "/rules" ? "page" : undefined}>
+            <Link
+              href="/rules"
+              className={item(path === "/rules")}
+              aria-current={path === "/rules" ? "page" : undefined}
+            >
               Rules
             </Link>
             <ProjectList />
@@ -129,6 +137,7 @@ const menuItem = cn(
 function OrganizationMenu({ me }: { me: Me }) {
   const router = useRouter();
   const organization = useOrganization();
+  const openSample = useOpenSample();
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger className="flex w-full items-center justify-between gap-2 rounded-card px-2 py-2 text-left hover:bg-hover data-[state=open]:bg-hover min-[761px]:mt-auto max-[760px]:ml-auto max-[760px]:min-h-10 max-[760px]:w-auto max-[760px]:max-w-[55%] max-[760px]:flex-none">
@@ -162,7 +171,7 @@ function OrganizationMenu({ me }: { me: Me }) {
               value={organization.id}
               onValueChange={(id) => {
                 chosenOrganization.write(id);
-                router.push("/inbox");
+                router.push("/");
               }}
             >
               <DropdownMenu.Label className="px-2.5 pt-1.5 pb-0.5 text-small text-ink-3">
@@ -183,6 +192,15 @@ function OrganizationMenu({ me }: { me: Me }) {
           <DropdownMenu.Item className={menuItem} onSelect={() => router.push("/new-organization")}>
             New organization
           </DropdownMenu.Item>
+          {!me.organizations.some((item) => item.is_sample) && (
+            <DropdownMenu.Item
+              className={menuItem}
+              disabled={openSample.isPending}
+              onSelect={() => openSample.mutate()}
+            >
+              {openSample.isPending ? "Opening the sample company…" : "Open a sample company"}
+            </DropdownMenu.Item>
+          )}
           <DropdownMenu.Separator className="mx-2.5 my-1.5 h-px bg-line" />
           <DropdownMenu.Item className={menuItem} onSelect={() => void signOut()}>
             Sign out

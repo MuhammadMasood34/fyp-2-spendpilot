@@ -68,5 +68,45 @@ export const SOURCE_WORDS: Record<Schemas["SuggestionSource"], string> = {
   lines: "From the receipt's lines",
   last_splits: "Like the last three",
   uploader: "From whoever added it",
+  only_project: "One project",
   headcount: "By headcount",
 };
+
+/** One plain line each, under the headings of the review panel. */
+export const PANEL_WORDS = {
+  bank: "The charge on your bank statement that this receipt pays for. The bank's amount is what gets booked.",
+  split: "Which projects this cost belongs to. The parts always add up to the booked amount.",
+  billable:
+    "Billable costs go on the client's statement. Costs included in the fee are covered by what the client already pays.",
+} as const;
+
+/** Why Approve can't be pressed yet, in the order a person would fix things. */
+export type Blocker =
+  | "fields"
+  | "no_project"
+  | "no_statement"
+  | "no_match"
+  | "rate";
+
+export const BLOCKER_WORDS: Record<Blocker, string> = {
+  fields: "Settle the fields marked above, and any possible duplicate, first.",
+  no_project: "Add a project first, so the cost has somewhere to go.",
+  no_statement: "There is no bank charge for it yet. Import a statement, or say it was paid in cash.",
+  no_match: "It isn't matched to a bank charge yet. Choose one above, or say it was paid in cash.",
+  rate: "It is waiting for an exchange rate. Type the rate above.",
+};
+
+export function blockerOf(state: {
+  unsettled: boolean;
+  projects: number | undefined;
+  hasPanel: boolean;
+  booked: boolean;
+  bankHasCharges: boolean;
+  missingRate: boolean;
+}): Blocker | null {
+  if (state.unsettled) return "fields";
+  if (state.projects === 0) return "no_project";
+  if (state.missingRate || (state.hasPanel && !state.booked)) return "rate";
+  if (!state.hasPanel) return state.bankHasCharges ? "no_match" : "no_statement";
+  return null;
+}

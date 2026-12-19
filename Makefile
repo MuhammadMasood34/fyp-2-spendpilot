@@ -7,11 +7,11 @@ WEB := cd apps/web && pnpm
 # total could pass the limit. Ask the owner before raising it.
 SPENDING := LLM_LEDGER_FILE=$(CURDIR)/.openai-spending.jsonl LLM_LEDGER_LIMIT_USD=2
 
-.PHONY: help install dev dev-web dev-api dev-worker test test-api test-web check build client \
+.PHONY: help install dev dev-web dev-api dev-worker test test-api test-web check e2e build client \
 	client-check migrate doctor seed eval spending bucket
 
 help: ## Show these commands
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-9s %s\n", $$1, $$2}'
+	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-9s %s\n", $$1, $$2}'
 
 install: ## Install what the API and the web app need
 	cd apps/api && uv sync --frozen
@@ -46,6 +46,12 @@ check: ## Lint, types and tests, the same as CI
 	$(WEB) typecheck
 	@$(MAKE) test
 
+# A Mac that sleeps halfway suspends the browser's network and fails the run. Keep it awake.
+KEEP_AWAKE := $(shell command -v caffeinate >/dev/null 2>&1 && echo caffeinate -i)
+
+e2e: ## Browser tests of the demo path and every screen's states. Needs make dev running
+	cd apps/web && $(KEEP_AWAKE) npx playwright test $(ARGS)
+
 build: ## Build the web app for production
 	@python3 scripts/web_env.py apps/web pnpm build
 
@@ -63,8 +69,11 @@ migrate: ## Apply database migrations as the owner role
 doctor: ## Try the values in .env and say which one is wrong, without showing it
 	@$(API) python -m app.check_setup
 
-seed: ## Demo organization from sample-data (not built yet)
-	@echo "make seed is not built yet. It needs charges and splits, which arrive in Phases 2 and 3." && exit 1
+seed: ## Not needed: open the sample company from the company menu in the app
+	@echo "Open a sample company from the company menu in the app. It is made from sample-data." && exit 1
+
+rates: ## List charges valued at a wrong exchange rate. ARGS=--apply corrects unconfirmed ones
+	@$(API) python -m app.fix_rates $(ARGS)
 
 eval: ## Read the samples with the real models and score them. Costs about two cents
 	@cd apps/api && $(SPENDING) uv run --frozen python -m app.evaluate $(ARGS)

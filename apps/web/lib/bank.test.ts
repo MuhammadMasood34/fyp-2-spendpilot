@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MatchReasons } from "./api/client";
-import { matchSentences, missingRateWords, PROBLEM_WORDS } from "./bank-words";
+import { matchSentences, missingRateWords, PROBLEM_WORDS, ratePair } from "./bank-words";
 
 const pkr = (amount_minor: number) => ({
   amount_minor,
@@ -15,7 +15,8 @@ const account = {
   name: "Card",
   currency: "PKR" as const,
   last4: "4242",
-    kind: "bank" as const,
+  kind: "bank" as const,
+  version: 1,
 };
 const charge = (amount_minor: number, posted_on = "2026-12-14") => ({
   id: "c",
@@ -41,7 +42,7 @@ const rate = {
   base: "USD",
   quote: "PKR",
   rate: "281.5",
-  source: "x",
+  source: "State Bank of Pakistan",
 } as const;
 
 describe("matchSentences", () => {
@@ -60,20 +61,20 @@ describe("matchSentences", () => {
     expect(said.join(" ")).toBe(
       "$638.42 is Rs 179,715.23 at 281.5 PKR to 1 USD. The bank took Rs 185,107 on 14 Dec 2026. " +
         "The difference of Rs 5,391.77 is a 3.0% card fee. " +
-        "The rate is from 8 Dec 2026, the latest before that day.",
+        "The rate is from 8 Dec 2026 (State Bank of Pakistan), the latest before that day.",
     );
   });
 
-  it("does not mention the rate's day when it is the charge's own", () => {
+  it("names only the source when the rate is from the charge's own day", () => {
     const own = reasons({
       amount: "converted",
       converted: pkr(100),
       fee_bp: 0,
       rate,
     });
-    expect(
-      matchSentences(usd(1), charge(100, "2026-12-08"), own).join(" "),
-    ).not.toContain("rate is from");
+    expect(matchSentences(usd(1), charge(100, "2026-12-08"), own).join(" ")).toContain(
+      "The rate is from State Bank of Pakistan.",
+    );
   });
 
   it("says when the bank took the same", () => {
@@ -97,11 +98,7 @@ describe("matchSentences", () => {
   });
 
   it("says there is no rate instead of guessing", () => {
-    const said = matchSentences(
-      usd(100),
-      charge(28150),
-      reasons({ amount: "no_rate" }),
-    ).join(" ");
+    const said = matchSentences(usd(100), charge(28150), reasons({ amount: "no_rate" })).join(" ");
     expect(said).toContain("No rate for this date, 14 Dec 2026");
   });
 
@@ -126,24 +123,27 @@ it("keeps it short when the amount doesn't fit", () => {
     fee_bp: -9310,
     rate,
   });
-  expect(matchSentences(usd(29840), charge(579900, "2026-12-12"), off)).toEqual(
-    [
-      "The bank took Rs 5,799 on 12 Dec 2026, which doesn't fit $298.40 at 281.5 PKR to 1 USD.",
-    ],
-  );
+  expect(matchSentences(usd(29840), charge(579900, "2026-12-12"), off)).toEqual([
+    "The bank took Rs 5,799 on 12 Dec 2026, which doesn't fit $298.40 at 281.5 PKR to 1 USD.",
+  ]);
 });
 
 it("names the dates that need a rate", () => {
   const missing = { base: "USD" as const, quote: "PKR" as const };
   expect(missingRateWords({ ...missing, dates: ["2026-12-14"] })).toBe(
-    "No rate for this date: 14 Dec 2026.",
+    "The rate service has no rate for this date: 14 Dec 2026.",
   );
-  expect(
-    missingRateWords({ ...missing, dates: ["2026-11-04", "2026-12-01"] }),
-  ).toBe("No rate for these dates: 4 Nov 2026, 1 Dec 2026.");
+  expect(missingRateWords({ ...missing, dates: ["2026-11-04", "2026-12-01"] })).toBe(
+    "The rate service has no rate for these dates: 4 Nov 2026, 1 Dec 2026.",
+  );
 });
 
 it("has a sentence for every row that can't be read", () => {
-  for (const text of Object.values(PROBLEM_WORDS))
-    expect(text).toMatch(/^[A-Z].+\.$/);
+  for (const text of Object.values(PROBLEM_WORDS)) expect(text).toMatch(/^[A-Z].+\.$/);
+});
+
+it("says a rate the way people do, with rupees last", () => {
+  expect(ratePair({ base: "PKR", quote: "USD", dates: [] })).toEqual(["USD", "PKR"]);
+  expect(ratePair({ base: "USD", quote: "PKR", dates: [] })).toEqual(["USD", "PKR"]);
+  expect(ratePair({ base: "EUR", quote: "USD", dates: [] })).toEqual(["EUR", "USD"]);
 });

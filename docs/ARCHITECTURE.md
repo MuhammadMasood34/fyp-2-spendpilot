@@ -43,14 +43,14 @@ Jobs can run twice without harm: each is keyed by document, step and attempt. Ea
 
 ## Data model
 
-All tables have `id uuid`, `created_at` and, except `users`, `org_id uuid not null`. Exchange rates are typed by an owner, so they belong to one organization. Money is `bigint` in minor units with a `char(3)` currency.
+All tables have `id uuid`, `created_at` and, except `users`, `org_id uuid not null`. Exchange rates belong to one organization: fetched rates are saved there, beside any typed by an owner. Money is `bigint` in minor units with a `char(3)` currency.
 
 Editable tables also have `version integer not null default 1`. Every edit adds one, and the API uses it to refuse stale edits. `projects` and `clients` have it from Phase 0; `receipts` and `vendors` from Phase 1; later editable tables get it when they are built. On `extractions` and `split_sets`, `version` instead numbers the attempts or the history, because their contents never change once written.
 
 | Table | Important columns |
 |---|---|
 | `users` | `auth_id`, `name`, `email` |
-| `organizations` | `name`, `base_currency`, `timezone`, `plan` (its own `id` is the tenant) |
+| `organizations` | `name`, `base_currency`, `timezone`, `plan`, `is_sample` (its own `id` is the tenant) |
 | `memberships` | `user_id`, `role` |
 | `invitations` | `email`, `role`, `token_hash`, `expires_at`, `accepted_at`, `revoked_at`, `invited_by` |
 | `clients` | `name`, `default_markup_bp`, `version` |
@@ -64,7 +64,7 @@ Editable tables also have `version integer not null default 1`. Every edit adds 
 | `accounts` | `name`, `kind` (bank or cash, from Phase 3, never changed), `currency`, `last4`, `holder_user_id`, `version` |
 | `statement_imports` | `account_id`, `file_sha256`, `mapping jsonb`, `row_count`, `new_count` |
 | `charges` | `account_id`, `import_id` (empty only on a cash account), `vendor_id`, `posted_on`, `description`, `amount_minor`, `currency`, `base_amount_minor`, `fx_rate_used`, `fee_minor`, `category`, `fingerprint`; `period_id` arrives with `periods` in Phase 7 |
-| `fx_rates` | `date`, `from`, `to`, `rate numeric(18,8)`, `source`. Never changed: a correction is a new row, and the newest for a date counts |
+| `fx_rates` | `date`, `from`, `to`, `rate numeric(18,8)`, `source`. Never changed: a correction is a new row, and the newest for a date counts. Since Phase 4A most are fetched from Frankfurter: `source` is "State Bank of Pakistan" or "Frankfurter", and `date` is the day the rate is for, up to 7 days before the charge. A fetched rate is saved once and never asked for again |
 | `matches` | `receipt_id`, `charge_id`, `matched_minor`, `score`, `reasons jsonb`, `state` (proposed, confirmed, rejected), `decided_by`, `fx_rate_used`, `fx_rate_date`, `fx_rate_source` |
 | `split_sets` | `charge_id`, `version`, `method`, `rule_id`, `reason`, `is_current` |
 | `split_lines` | `split_set_id`, `project_id`, `share_bp`, `amount_minor`, `billing` (billable, included, internal) |
@@ -82,7 +82,7 @@ A person's correction is saved as an extraction too, with `provider` and `model`
 
 **Splits** (from Phase 3). A split belongs to a bank charge, never to a receipt, because the charge is the booked cost. Each change adds a version: `split_sets` keeps every one, with `is_current` on the latest, and its lines are never changed, only replaced. Percentages become exact amounts by the largest remainder method; equal, headcount and receipt-line splits divide the amount itself by their weights, so equal parts differ by at most one minor unit. Each line takes its project's billable or included setting and can be changed; internal projects are always internal. A rule is `conditions: {"vendor_id": ...}` and a stored split, one per vendor; it only fills in a suggestion, and a person still approves. A charge's vendor comes from its matched receipt or, with no receipt, from bank text a person confirmed for exactly one vendor, compared without case or punctuation. Cleaned text is never enough for that.
 
-**Client statements** (from Phase 3). A draft stores no lines: it shows the project's billable split lines for the month that no issued statement holds. Issuing writes those lines and the total, with the markup rounded half away from zero, and locks them. Voiding frees them and keeps the statement. A draft for a month is found again rather than made twice.
+**Client statements** (from Phase 3). A draft stores no lines: it shows the project's billable split lines for the month that no issued statement holds. Issuing writes those lines and the total, with the markup rounded half away from zero, and locks them. Voiding frees them and keeps the statement. A draft for a month is found again rather than made twice. A statement with nothing to bill is refused (`nothing_to_bill`), so no empty draft is left behind.
 
 Money out is positive on a charge, and a refund is negative, the same as on receipts. `base_amount_minor` is a charge in the organization's currency. It is empty, never zero, while there is no rate for it: such a charge is left out of totals and counted as waiting. Adding the rate fills it in. A charge with a confirmed match keeps the rate it was confirmed with, and a corrected rate changes it only if an owner agrees. Statements are not stored, only their charges, with card-like numbers masked. Each import keeps its column mapping, which the account's next file starts from.
 
@@ -111,6 +111,10 @@ Constraints the database must enforce:
 
 Use expected price ranges and dates from `subscriptions` to detect a price change. Do not overwrite the accepted price until a person accepts the new one.
 
+**Sample company** (from Phase 4A). `is_sample` is set when the company is made and never changes; `POST /organizations` refuses it. A sample company is built with the same code as an owner's own clicks, so its audit trail is real. Its receipts have `documents.source = 'sample'`: they are read from model answers recorded once, never queued and never sent to a model, and trying one again replays its answer. It never fetches rates and keeps the made-up 281.5. The audit log can't be deleted, so a reset makes a new sample company instead of emptying the old one; only a person's newest sample is listed.
+
+**Exchange rates** (from Phase 4A). `app/fx.py` asks Frankfurter v2 for a range of days at once: the State Bank of Pakistan for PKR, which publishes monthly, then Frankfurter's blended daily rate for any day still without one. A day with no answer is not asked again for an hour. Only dates and currency codes are sent. If the service fails, a charge waits and an owner can type the rate; a typed rate that looks backwards, or is more than 20% from the latest known rate, is refused. Changes to receipts, matches, splits and statements take turns on one lock per organization (`take_turns`, a Postgres advisory lock held to the end of the transaction). Rates are fetched before that lock is taken and never while it is held, so nobody waits on it while the service answers; a request that is about to add charges or a receipt says which days it will need. A sample company never asks the service, in the API or the worker.
+
 ## API
 
 REST under `/v1`. The organization comes from an `X-Org-Id` header, checked against membership on every request.
@@ -118,17 +122,18 @@ REST under `/v1`. The organization comes from an `X-Org-Id` header, checked agai
 | Area | Endpoints |
 |---|---|
 | People | `GET /me`, `POST /organizations`. These two need no `X-Org-Id`. |
+| Sample company | `POST /sample` (no `X-Org-Id`: opens, or the first time makes, your sample company), `POST /sample/reset` (only an owner, only in a sample company) |
 | Clients | `GET, POST /clients`, `PATCH /clients/{id}` |
 | Invitations | `GET, POST /invitations`, `POST /invitations/{id}/revoke`; with a link and no `X-Org-Id`: `POST /invitations/preview`, `POST /invitations/accept` |
 | Documents | `POST /documents/upload-url`, `POST /documents`, `GET /documents`, `GET /documents/{id}`, `GET /documents/{id}/events`, `GET /documents/{id}/file`, `POST /documents/{id}/retry`, `POST /documents/{id}/reject` |
 | Review | `PATCH /receipts/{id}`, `POST /documents/{id}/resolve-duplicate`, `POST /receipts/{id}/vendor/preview`, `POST /receipts/{id}/vendor`, `GET /vendors`, `GET /project-names`; from Phase 3 `POST /receipts/{id}/approve`, `POST /receipts/{id}/approve/undo`, `POST /receipts/{id}/cash`, `POST /receipts/{id}/cash/undo` |
-| Bank | `GET, POST /accounts`, `POST /statements/preview`, `POST /statements/import`, `GET /charges`, `GET /charges/{id}`, `GET, POST /fx-rates`, `POST /fx-rates/preview` |
+| Bank | `GET, POST /accounts`, `PATCH /accounts/{id}` (name, last four digits, card holder), `GET /accounts/holders`, `POST /statements/preview`, `POST /statements/import`, `GET /charges`, `GET /charges/{id}`, `GET, POST /fx-rates`, `POST /fx-rates/preview` |
 | Matches | `GET /receipts/{id}/candidates`, `POST /matches`, `POST /matches/reject`, `POST /matches/{id}/undo` |
 | Splits | `GET, PUT /charges/{id}/split`, `POST /charges/{id}/split/restore`, `GET /charges/{id}/split-history`, `POST /splits/preview` |
 | Projects | `GET, POST /projects`, `GET, PATCH /projects/{id}`, `GET /projects/{id}/summary` |
 | Statements | `GET, POST /projects/{id}/statements`, `GET, PATCH /statements/{id}`, `POST /statements/{id}/issue`, `POST /statements/{id}/void`, `GET /statements/{id}/csv` |
 | Rules | `GET, POST /rules`, `PATCH /rules/{id}`, `POST /rules/{id}/preview`, `GET /rules/vendors`, `PATCH /vendors/{id}/monthly` |
-| Overview | `GET /overview`, `GET /needs-attention` |
+| Overview | `GET /overview?month=`: the month's total, running totals for it and the month before, what needs a person, and spending by project |
 | Later phases | `/subscriptions`, `/periods`, `/ask`, `/members`, `/exports` |
 
 - Generate the TypeScript client from the OpenAPI schema. Do not write response types by hand.

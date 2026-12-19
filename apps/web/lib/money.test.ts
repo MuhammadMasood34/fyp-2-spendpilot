@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CURRENCIES, formatMoney, moneyToInput, parseMoney, type Currency } from "./money";
+import { CURRENCIES, formatMoney, moneyToInput, parseMoney, type Currency, formatRounded } from "./money";
 
 const usd = (amount_minor: number) => ({ amount_minor, currency: "USD" as const });
 
@@ -78,3 +78,13 @@ describe("parseMoney", () => {
     }
   });
 });
+
+describe("formatRounded", () => {
+  it("rounds to whole units for a summary", () => {
+    expect(formatRounded({ amount_minor: 40_328_449, currency: "PKR" })).toBe("Rs 403,284");
+    expect(formatRounded({ amount_minor: 40_328_450, currency: "PKR" })).toBe("Rs 403,285");
+    expect(formatRounded({ amount_minor: -12_350, currency: "USD" })).toBe("-$124");
+    expect(formatRounded({ amount_minor: 7, currency: "USD" })).toBe("$0");
+  });
+});
+

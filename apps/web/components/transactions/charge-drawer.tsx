@@ -10,6 +10,7 @@ import type { ChargeDetail } from "@/lib/api/client";
 import { hasCode, messageOf } from "@/lib/api/errors";
 import { useCharge } from "@/lib/bank";
 import { accountWords, rateWords } from "@/lib/bank-words";
+import { RateField } from "./rate-field";
 import { formatMoney } from "@/lib/money";
 import { useOrganization } from "@/lib/organization";
 import { formatDate, formatDay } from "@/lib/words";
@@ -52,7 +53,7 @@ export function ChargeDrawer({ chargeId, onClose }: { chargeId: string; onClose:
 }
 
 function Detail({ charge }: { charge: ChargeDetail }) {
-  const { timezone, base_currency } = useOrganization();
+  const { timezone, base_currency, role } = useOrganization();
   const { rate, fee, booked, amount, posted_on } = charge;
   const facts: [string, string][] = [
     ["Date", formatDay(posted_on)],
@@ -78,11 +79,22 @@ function Detail({ charge }: { charge: ChargeDetail }) {
           </div>
         ))}
       </dl>
-      {!booked && (
-        <Note tone="bad">
-          No rate for this date. Until you add one, this charge is left out of every total.
-        </Note>
-      )}
+      {!booked &&
+        (role === "owner" ? (
+          <RateField
+            missing={{
+              base: amount.currency,
+              quote: base_currency,
+              dates: [posted_on],
+            }}
+            detail="The rate service has no rate for this date. Until there is one, this charge is left out of every total."
+          />
+        ) : (
+          <Note tone="bad">
+            The rate service has no rate for this date. Until an owner types one, this charge is left out of
+            every total.
+          </Note>
+        ))}
       <ChargeSplit charge={charge} />
       <h3 className="mt-[22px] mb-2 font-medium">Receipt</h3>
       {charge.receipts.length === 0 ? (
@@ -102,7 +114,10 @@ function Detail({ charge }: { charge: ChargeDetail }) {
             tone={receipt.state === "confirmed" ? "good" : "plain"}
             actions={
               <Link
-                href={{ pathname: "/inbox", query: { receipt: receipt.document_id } }}
+                href={{
+                  pathname: "/inbox",
+                  query: { receipt: receipt.document_id },
+                }}
                 className={buttonClass(receipt.state === "confirmed" ? "secondary" : "primary")}
               >
                 {receipt.state === "confirmed" ? "Open the receipt" : "Review in the Inbox"}

@@ -16,6 +16,14 @@ LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 # A connection used this recently is trusted. Asking "are you there?" costs a trip to the database,
 # and the Inbox asks for progress every second.
 TRUSTED_SECONDS = 30
+# Notice a connection that died without a word, as when the computer slept, within about a minute,
+# instead of waiting on it forever.
+KEEPALIVES = {
+    "keepalives": 1,
+    "keepalives_idle": 30,
+    "keepalives_interval": 10,
+    "keepalives_count": 3,
+}
 
 
 def parse_url(raw: str, variable: str) -> URL:
@@ -53,7 +61,7 @@ def make_engine(raw: str, *, variable: str, pool_size: int = 5) -> Engine:
         parse_url(raw, variable),
         pool_size=pool_size,
         max_overflow=0,
-        connect_args={"connect_timeout": 10},
+        connect_args={"connect_timeout": 10, **KEEPALIVES},
         hide_parameters=True,
     )
 

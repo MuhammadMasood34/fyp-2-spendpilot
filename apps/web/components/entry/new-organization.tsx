@@ -9,6 +9,7 @@ import { Loading, PageHead, Skeleton } from "@/components/ui/states";
 import { messageOf } from "@/lib/api/errors";
 import { CURRENCIES, type Currency } from "@/lib/money";
 import { useCreateOrganization, useMe } from "@/lib/queries";
+import { useOpenSample } from "@/lib/sample";
 import { chosenOrganization } from "@/lib/stored";
 import { signOut } from "@/lib/sign-out";
 import { SignedInOnly } from "./signed-in-only";
@@ -32,6 +33,7 @@ function Form() {
   const router = useRouter();
   const me = useMe();
   const create = useCreateOrganization();
+  const openSample = useOpenSample();
   const [name, setName] = useState("");
   const [currency, setCurrency] = useState<Currency>("USD");
   const [timezone, setTimezone] = useState(deviceTimeZone);
@@ -55,10 +57,7 @@ function Form() {
 
   return (
     <>
-      <PageHead
-        title="Set up your organization."
-        detail="Projects, clients and costs all belong to it."
-      />
+      <PageHead title="Set up your organization." detail="Projects, clients and costs all belong to it." />
       <form onSubmit={submit} className="grid gap-4">
         <TextField
           label="Organization name"
@@ -97,6 +96,22 @@ function Form() {
           Create organization
         </Button>
       </form>
+      {me.data && !me.data.organizations.some((item) => item.is_sample) && (
+        <div className="mt-6 border-t border-line pt-5">
+          <p className="text-ink-2">
+            Not ready yet? Look around a sample company first. Its data is made up, and it stays apart from
+            yours.
+          </p>
+          {openSample.isError && <FormError>{messageOf(openSample.error)}</FormError>}
+          <Button
+            className="mt-3"
+            busy={openSample.isPending || openSample.isSuccess}
+            onClick={() => openSample.mutate()}
+          >
+            Open a sample company
+          </Button>
+        </div>
+      )}
       <p className="mt-6 text-ink-2">
         {hasOthers ? (
           <Link href="/inbox" className="text-accent underline-offset-3 hover:underline">

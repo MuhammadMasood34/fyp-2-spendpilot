@@ -70,3 +70,50 @@ def test_the_fewest_dates_to_type() -> None:
         date(2026, 12, 1),
         date(2026, 12, 14),
     ]
+
+
+# Which days still need a rate, and whether a typed rate is believable
+
+
+def test_missing_days_are_grouped_by_pair_and_skip_what_is_covered() -> None:
+    from app.domain.rates import missing_days
+
+    usd, pkr, eur = Currency.USD, Currency.PKR, Currency.EUR
+    have = [rate(date(2026, 12, 10), "281.5")]
+    wanted = [
+        (usd, pkr, date(2026, 12, 12)),  # covered by the 10th
+        (pkr, usd, date(2026, 12, 18)),  # 8 days later: not covered, and the same pair
+        (usd, pkr, date(2026, 12, 20)),
+        (eur, pkr, date(2026, 12, 12)),
+        (pkr, pkr, date(2026, 12, 12)),  # nothing to convert
+    ]
+    assert missing_days(have, wanted) == {
+        (usd, pkr): [date(2026, 12, 18), date(2026, 12, 20)],
+        (eur, pkr): [date(2026, 12, 12)],
+    }
+
+
+@pytest.mark.parametrize(
+    ("typed", "verdict"),
+    [
+        ("276.9", None),
+        ("290", None),
+        ("0.0036", "backwards"),
+        ("0.003611", "backwards"),
+        ("27.69", "far"),
+        ("2769", "far"),
+        ("0", "far"),
+    ],
+)
+def test_a_typed_rate_is_checked_against_a_recent_one(typed: str, verdict: str | None) -> None:
+    from app.domain.rates import check_typed
+
+    assert check_typed(Decimal(typed), Decimal("276.9")) == verdict
+
+
+def test_with_nothing_to_compare_only_a_positive_rate_is_needed() -> None:
+    from app.domain.rates import check_typed
+
+    assert check_typed(Decimal("276.9"), None) is None
+    assert check_typed(Decimal("0.0036"), None) is None
+    assert check_typed(Decimal("0"), None) == "far"

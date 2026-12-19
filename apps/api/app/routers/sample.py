@@ -1,0 +1,90 @@
+"""The sample company: open one to look around, and reset it to start the demo again."""
+
+from datetime import timedelta
+from uuid import UUID
+
+from fastapi import APIRouter, BackgroundTasks, Request, Response
+from sqlalchemy.orm import Session
+
+from app import audit, sample
+from app.context import CallerDep, OwnerDep
+from app.db import act_as
+from app.errors import ApiError
+from app.models import Organization
+from app.repositories.people import OrganizationRepository, Person
+from app.repositories.tenant import database_now, lock
+from app.routers.people import organization_out
+from app.schemas import OrganizationOut, Role
+from app.storage import Storage, StorageError
+
+router = APIRouter(prefix="/sample", tags=["sample"])
+
+# Each one copies ten files into storage. Plenty for a demo, too few to fill a bucket.
+SAMPLES_PER_HOUR = 6
+
+
+@router.post("", status_code=201)
+def open_sample(
+    caller: CallerDep, request: Request, response: Response, later: BackgroundTasks
+) -> OrganizationOut:
+    """Your sample company. The first time, it is made, and its receipts are read just after.
+
+    It is kept apart from your own companies and clearly named. Asking twice gives the same one.
+    """
+    # Two clicks at once make one company: the second waits here, then finds the first.
+    lock(caller.session, "sample", caller.user.id)
+    existing = OrganizationRepository(caller.session).newest_sample(caller.user.id)
+    if existing is not None:
+        response.status_code = 200
+        return _out(caller.session, existing)
+    return _out(caller.session, _build(caller.session, caller.user, request, later))
+
+
+@router.post("/reset", status_code=201)
+def reset_sample(caller: OwnerDep, request: Request, later: BackgroundTasks) -> OrganizationOut:
+    """Start the sample company again, as it was when it was made.
+
+    Only a sample company, and only its owner. Nothing is deleted: the old copy keeps its data and
+    its history, and is no longer listed. The new one takes its place.
+    """
+    if not caller.is_sample:
+        raise ApiError(403, "not_sample", "Only a sample company can be reset. Yours never can.")
+    lock(caller.session, "sample", caller.user.id)
+    if OrganizationRepository(caller.session).newest_sample(caller.user.id) != caller.org_id:
+        raise ApiError(409, "already_reset", "This sample company was already reset. Reload.")
+    old = caller.org_id
+    made = _build(caller.session, caller.user, request, later)
+    act_as(caller.session, user_id=caller.user.id, org_id=old)
+    audit.record(
+        caller.session,
+        org_id=old,
+        actor_id=caller.user.id,
+        action="sample.reset",
+        entity_id=old,
+        after={"replaced_by": str(made)},
+    )
+    return _out(caller.session, made)
+
+
+def _build(session: Session, person: Person, request: Request, later: BackgroundTasks) -> UUID:
+    if not sample.ready():
+        raise ApiError(503, "sample_unavailable", "The sample company isn't available here.")
+    since = database_now(session) - timedelta(hours=1)
+    if OrganizationRepository(session).samples_made_since(person.id, since) >= SAMPLES_PER_HOUR:
+        raise ApiError(429, "too_many_samples", "That's a lot of resets. Try again in an hour.")
+    storage: Storage = request.app.state.storage
+    try:
+        made = sample.build(session, storage, person)
+    except StorageError:
+        message = "File storage didn't answer. Try again."
+        raise ApiError(503, "storage_unavailable", message) from None
+    # After the response, so after the commit: the job reads what this transaction saved.
+    later.add_task(sample.read, request.app.state.sessions, storage, made)
+    return made.org_id
+
+
+def _out(session: Session, org_id: UUID) -> OrganizationOut:
+    organization = session.get(Organization, org_id)
+    if organization is None:
+        raise ApiError(500, "sample_missing", "The sample company couldn't be opened. Try again.")
+    return organization_out(organization, Role.OWNER.value)

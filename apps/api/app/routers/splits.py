@@ -161,7 +161,8 @@ def _open(
     caller: OrgCaller, receipt_id: UUID, version: int, *, allow_stale: bool = False
 ) -> tuple[Approvals, Document, Receipt]:
     approvals = Approvals(caller)
-    approvals.bank.take_turns()
+    bank = approvals.bank
+    bank.take_turns(also=bank.valuing(bank.candidates_facts(receipt_id)))
     receipt = ReceiptRepository(caller.session, caller.org_id).get_for_update(receipt_id)
     if receipt is None:
         raise not_found("receipt")

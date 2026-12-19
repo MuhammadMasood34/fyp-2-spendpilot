@@ -11,7 +11,7 @@ import { useToast } from "@/components/ui/toast";
 import type { FieldName, InboxDocument, InboxRow } from "@/lib/api/client";
 import { messageOf } from "@/lib/api/errors";
 import { isBeingRead, useDocumentAction, useDocumentFile, useProgress } from "@/lib/inbox";
-import { FIELD_WORDS } from "@/lib/inbox-words";
+import { FIELD_WORDS, slowWords } from "@/lib/inbox-words";
 import { formatMoney } from "@/lib/money";
 import { useOrganization } from "@/lib/organization";
 import { formatDate } from "@/lib/words";
@@ -80,7 +80,10 @@ function Pages({ document, opened }: { document: InboxDocument; opened: boolean 
   );
 }
 
-type ReviewProps = { document: InboxDocument; progress: Pick<InboxDocument, "status" | "events"> };
+type ReviewProps = {
+  document: InboxDocument;
+  progress: Pick<InboxDocument, "status" | "events" | "slow" | "reader_running">;
+};
 
 function Review({ document, progress }: ReviewProps) {
   const { timezone } = useOrganization();
@@ -100,6 +103,9 @@ function Review({ document, progress }: ReviewProps) {
           steps={progress.events}
           working={busy ? (progress.status === "uploaded" ? "Waiting to be read" : "Working") : null}
         />
+        {busy && progress.slow && (
+          <SlowNotice documentId={document.id} readerRunning={progress.reader_running} />
+        )}
         {!busy && <Outcome document={document} />}
         {!busy && document.receipt && (
           <ReceiptFields
@@ -132,6 +138,31 @@ function Review({ document, progress }: ReviewProps) {
       </div>
       {!busy && <Actions document={document} />}
     </section>
+  );
+}
+
+/** Shown when a receipt has waited over 30 seconds to be picked up. */
+function SlowNotice({ documentId, readerRunning }: { documentId: string; readerRunning: boolean }) {
+  const act = useDocumentAction();
+  const say = useToast();
+  return (
+    <Note
+      actions={
+        <Button
+          busy={act.isPending}
+          onClick={() =>
+            act.mutate(
+              { documentId, action: "retry" },
+              { onSuccess: () => say("Tried again"), onError: (error) => say(messageOf(error)) },
+            )
+          }
+        >
+          Try again
+        </Button>
+      }
+    >
+      {slowWords(readerRunning)}
+    </Note>
   );
 }
 

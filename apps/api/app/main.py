@@ -12,6 +12,7 @@ from app.config import Settings, load_settings
 from app.db import check_database, make_engine, make_sessions
 from app.domain.statement import MAX_BYTES
 from app.errors import ErrorBody, install_error_handlers, respond
+from app.fx import rate_finder
 from app.jobs import ReadingQueue
 from app.routers import (
     bank,
@@ -20,10 +21,12 @@ from app.routers import (
     health,
     invitations,
     matches,
+    overview,
     people,
     projects,
     receipts,
     rules,
+    sample,
     splits,
     statements,
 )
@@ -60,6 +63,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settings.supabase_url, settings.supabase_secret_key.get_secret_value()
     )
     app.state.reading = ReadingQueue()
+    app.state.rates = rate_finder(settings.fx_rates_url)
     app.state.verifier = TokenVerifier(settings.token_issuer)
 
     install_error_handlers(app)
@@ -115,6 +119,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         splits,
         rules,
         statements,
+        overview,
+        sample,
     ):
         v1.include_router(part.router)
     app.include_router(v1)

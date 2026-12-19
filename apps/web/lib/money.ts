@@ -43,6 +43,14 @@ export function formatMoney(money: Money, { trim = false } = {}): string {
   return `${sign}${style.symbol}${grouped}${plain ? "" : `.${fraction}`}`;
 }
 
+/** "$1,200" for a summary: rounded to whole units, half away from zero, in integer arithmetic. */
+export function formatRounded(money: Money): string {
+  const unit = 10 ** CURRENCIES[money.currency].digits;
+  const sign = money.amount_minor < 0 ? -1 : 1;
+  const whole = Math.floor((Math.abs(money.amount_minor) + unit / 2) / unit) * unit * sign;
+  return formatMoney({ amount_minor: whole, currency: money.currency }, { trim: true });
+}
+
 /** What to put in an input when editing an amount: "1200.50". */
 export function moneyToInput(money: Money | null): string {
   if (!money) return "";

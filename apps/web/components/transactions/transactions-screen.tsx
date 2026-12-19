@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useDeferredValue, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Note } from "@/components/ui/note";
 import { Pill } from "@/components/ui/pill";
 import { Loading, Message, PageHead, Skeleton } from "@/components/ui/states";
 import { StatusDot } from "@/components/ui/status-dot";
@@ -18,10 +17,17 @@ import { formatMoney, type Money } from "@/lib/money";
 import { useOrganization } from "@/lib/organization";
 import { formatDay, formatMonth, plural } from "@/lib/words";
 import { ChargeDrawer } from "./charge-drawer";
+import { AccountsDialog } from "./accounts-dialog";
 import { ImportDialog } from "./import-dialog";
-import { RatesDialog } from "./rates-dialog";
+import { RateField } from "./rate-field";
 
-export function TransactionsScreen({ openCharge }: { openCharge: string | null }) {
+export function TransactionsScreen({
+  openCharge,
+  startImport = false,
+}: {
+  openCharge: string | null;
+  startImport?: boolean;
+}) {
   const { role, name } = useOrganization();
   if (role !== "owner") {
     return (
@@ -34,7 +40,7 @@ export function TransactionsScreen({ openCharge }: { openCharge: string | null }
       </>
     );
   }
-  return <OwnerTransactions openCharge={openCharge} />;
+  return <OwnerTransactions openCharge={openCharge} startImport={startImport} />;
 }
 
 /** "14 charges, $1,795.26 in December." A charge without a rate is never counted as zero. */
@@ -54,14 +60,14 @@ const FILTERS: [ChargeStatus | null, string][] = [
   ["no_receipt", "No receipt"],
 ];
 
-function OwnerTransactions({ openCharge }: { openCharge: string | null }) {
+function OwnerTransactions({ openCharge, startImport }: { openCharge: string | null; startImport: boolean }) {
   const router = useRouter();
   const [status, setStatus] = useState<ChargeStatus | null>(null);
   const [month, setMonth] = useState("");
   const [search, setSearch] = useState("");
   const q = useDeferredValue(search.trim());
-  const [importing, setImporting] = useState(false);
-  const [typingRates, setTypingRates] = useState(false);
+  const [importing, setImporting] = useState(startImport);
+  const [accounts, setAccounts] = useState(false);
   const charges = useCharges({ status, q, month: month || null });
   const data = charges.data;
   const filtered = status !== null || q !== "" || month !== "";
@@ -86,7 +92,7 @@ function OwnerTransactions({ openCharge }: { openCharge: string | null }) {
         actions={
           !nothingYet && (
             <>
-              <Button onClick={() => setTypingRates(true)}>Exchange rates</Button>
+              <Button onClick={() => setAccounts(true)}>Accounts</Button>
               {importButton}
             </>
           )
@@ -95,17 +101,11 @@ function OwnerTransactions({ openCharge }: { openCharge: string | null }) {
 
       {missing && (
         <div className="mb-5 -mt-2">
-          <Note
-            tone="bad"
-            actions={
-              <Button look="primary" onClick={() => setTypingRates(true)}>
-                Add a rate
-              </Button>
-            }
-          >
-            {missingRateWords(missing)} Without one, a charge in {missing.quote} has no value in{" "}
-            {missing.base}. A rate covers its own day and the 7 days after it.
-          </Note>
+          <RateField
+            key={`${missing.base}-${missing.quote}-${missing.dates[0]}`}
+            missing={missing}
+            detail={`${missingRateWords(missing)} Until there is one, those charges have no value in ${missing.base === "PKR" || missing.quote === "PKR" ? "PKR" : missing.base}.`}
+          />
         </div>
       )}
 
@@ -174,17 +174,13 @@ function OwnerTransactions({ openCharge }: { openCharge: string | null }) {
       )}
 
       {charges.hasNextPage && (
-        <Button
-          className="mt-4"
-          busy={charges.isFetchingNextPage}
-          onClick={() => charges.fetchNextPage()}
-        >
+        <Button className="mt-4" busy={charges.isFetchingNextPage} onClick={() => charges.fetchNextPage()}>
           Show more
         </Button>
       )}
 
       <ImportDialog open={importing} onClose={() => setImporting(false)} />
-      {typingRates && <RatesDialog missing={missing} onClose={() => setTypingRates(false)} />}
+      <AccountsDialog open={accounts} onClose={() => setAccounts(false)} />
       {openCharge && (
         <ChargeDrawer
           key={openCharge}
@@ -214,7 +210,10 @@ function ChargeTable({ charges }: { charges: Charge[] }) {
             <Td>
               {/* The link covers its whole row, so the row can be pressed anywhere. */}
               <Link
-                href={{ pathname: "/transactions", query: { charge: charge.id } }}
+                href={{
+                  pathname: "/transactions",
+                  query: { charge: charge.id },
+                }}
                 scroll={false}
                 className="after:absolute after:inset-0"
               >

@@ -2,11 +2,13 @@
 
 import asyncio
 import logging
+import signal
 import sys
 
 from app.config import SetupError, load_reader_settings, load_settings
 from app.db import check_database, make_engine, make_sessions
-from app.jobs import make_queue, reading_jobs
+from app.fx import rate_finder
+from app.jobs import Pulse, keep_working, make_queue, reading_jobs
 from app.reading.job import Work
 from app.reading.ledger import Ledger
 from app.reading.openai_reader import make_readers
@@ -44,14 +46,27 @@ def main() -> None:
         reader=reader,
         strong_reader=strong_reader,
         monthly_limit_micros=reading.monthly_limit_micros,
+        rates=rate_finder(settings.fx_rates_url),
     )
 
-    async def run() -> None:
-        queue = make_queue(database_url, jobs=[("reading", reading_jobs(work))])
+    pulse = Pulse()
+
+    async def once() -> None:
+        queue = make_queue(database_url, jobs=[("reading", reading_jobs(work, pulse))])
         async with queue.open_async():
             log.info("Worker ready")
             # Finished jobs are removed. What happened to a document is in document_events.
-            await queue.run_worker_async(concurrency=AT_ONCE, delete_jobs="successful")
+            await queue.run_worker_async(
+                concurrency=AT_ONCE, delete_jobs="successful", install_signal_handlers=False
+            )
+
+    async def run() -> None:
+        stopping = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        for number in (signal.SIGINT, signal.SIGTERM):
+            loop.add_signal_handler(number, stopping.set)
+        await keep_working(once, stopping, pulse=pulse)
+        log.info("Worker stopped")
 
     try:
         asyncio.run(run())

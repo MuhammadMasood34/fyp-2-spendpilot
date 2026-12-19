@@ -94,6 +94,8 @@ class OrganizationOut(BaseModel):
     base_currency: Currency
     timezone: str
     role: Role
+    is_sample: bool = False
+    """Made-up data to look around. It can be reset; your own company never can."""
 
 
 class Me(BaseModel):
@@ -213,12 +215,31 @@ class AccountIn(Input):
     last4: Annotated[str, StringConstraints(pattern=r"^\d{4}$")] | None = None
 
 
+class AccountEdit(Input):
+    """Only the fields that are sent change. Sending null clears last4 or the holder."""
+
+    version: Version
+    name: Name | None = None
+    last4: Annotated[str, StringConstraints(pattern=r"^\d{4}$")] | None = None
+    holder_user_id: UUID | None = None
+
+
 class AccountOut(BaseModel):
     id: UUID
     name: str
     kind: Literal["bank", "cash"]
     currency: Currency
     last4: str | None
+    holder_user_id: UUID | None = None
+    """Whose card it is: one of the organization's people. A cash account has none."""
+    version: int = 1
+
+
+class Holder(BaseModel):
+    """Someone in the organization who can hold a card. Only the name, for choosing."""
+
+    id: UUID
+    name: str
 
 
 class StatementMapping(Input):
@@ -232,6 +253,8 @@ class StatementMapping(Input):
     amount: ColumnNumber | None = None
     money_out: MoneyOut | None = None
     date_order: DateOrder | None = None
+    sign: ColumnNumber | None = None
+    """Beside one amount column, the column that says DR or CR. Found by itself when it can be."""
 
 
 class StatementDateChoice(BaseModel):
@@ -549,6 +572,7 @@ class SuggestionSource(StrEnum):
     LINES = "lines"
     LAST_SPLITS = "last_splits"
     UPLOADER = "uploader"
+    ONLY_PROJECT = "only_project"
     HEADCOUNT = "headcount"
 
 
@@ -910,6 +934,10 @@ class Progress(BaseModel):
     status: DocumentStatus
     failure_reason: str | None
     events: list[EventOut]
+    slow: bool
+    """Waiting over 30 seconds to be read, or its job was lost. It can be tried again."""
+    reader_running: bool
+    """False when no worker has reported in the last minute. Only asked while it waits."""
 
 
 class DocumentOut(DocumentRow, Progress):
@@ -990,3 +1018,40 @@ class Health(BaseModel):
 ChargeDetail.model_rebuild()
 ReceiptMatch.model_rebuild()
 StatementImported.model_rebuild()
+
+
+class OverviewNeed(BaseModel):
+    """Something a person should look at before the month can close."""
+
+    kind: Literal["receipt", "charge"]
+    id: UUID
+    title: str
+    detail: str
+    amount: SignedMoney | None
+
+
+class OverviewProject(BaseModel):
+    id: UUID
+    name: str
+    color_slot: int | None
+    spent: SignedMoney
+    budget: Money | None
+
+
+class OverviewOut(BaseModel):
+    """One month of spending. Running totals are in minor units, one per day from the 1st."""
+
+    month: date
+    months: list[date]
+    """Months that have charges, newest first. The month shown is always among them."""
+    total: SignedMoney
+    waiting_for_rate: int
+    running: list[int]
+    """This month's total so far, up to today or the month's last day."""
+    last_month: list[int]
+    """Last month's total so far, for every day of that month."""
+    needs: list[OverviewNeed]
+    needs_count: int
+    projects: list[OverviewProject]
+    unassigned: SignedMoney
+    """Charges of this month that no project has yet."""

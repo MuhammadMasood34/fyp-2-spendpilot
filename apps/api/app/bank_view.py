@@ -44,6 +44,8 @@ def account_out(account: Account) -> AccountOut:
         kind="cash" if account.kind == "cash" else "bank",
         currency=Currency(account.currency),
         last4=account.last4,
+        holder_user_id=account.holder_user_id,
+        version=account.version,
     )
 
 

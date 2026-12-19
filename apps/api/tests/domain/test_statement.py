@@ -76,6 +76,36 @@ def test_dr_and_cr_need_no_question() -> None:
     assert [row.amount_minor for row in result.rows] == [50000, -20000]
 
 
+def test_dr_and_cr_in_a_column_of_their_own() -> None:
+    result = read(
+        "Date,Details,Amount,Dr/Cr\n13/12/2026,SHOP,500.00,DR\n13/12/2026,BACK,200.00,CR\n"
+    )
+    assert result.questions == ()
+    assert result.mapping.sign == 3
+    assert [row.amount_minor for row in result.rows] == [50000, -20000]
+
+
+def test_a_dr_cr_column_is_found_by_what_it_holds() -> None:
+    """Its title can be anything. Every filled cell saying D, C, DR or CR is what counts."""
+    result = read("Date,Type,Details,Amount\n13/12/2026,d,SHOP,500.00\n13/12/2026,C,BACK,-200.00\n")
+    assert result.questions == ()
+    assert result.mapping.sign == 1
+    assert [row.amount_minor for row in result.rows] == [50000, -20000]
+
+
+def test_a_missing_dr_or_cr_is_not_guessed() -> None:
+    result = read("Date,Details,Amount,Dr/Cr\n13/12/2026,SHOP,500.00,DR\n13/12/2026,ODD,200.00,\n")
+    assert [row.amount_minor for row in result.rows] == [50000]
+    assert [(row.line, row.problem) for row in result.bad] == [(3, Problem.UNCLEAR_AMOUNT)]
+
+
+def test_a_column_of_words_is_not_a_dr_cr_column() -> None:
+    text = "Date,Details,Amount,Note\n2026-12-13,SHOP,-500.00,card\n2026-12-14,BACK,200.00,\n"
+    result = read(text)
+    assert result.mapping.sign is None
+    assert result.questions == (Question.MONEY_OUT,)
+
+
 def test_debits_written_with_a_minus_are_still_money_out() -> None:
     result = read("Date,Details,Debit,Credit\n13/12/2026,SHOP,-500.00,\n13/12/2026,BACK,,200\n")
     assert [row.amount_minor for row in result.rows] == [50000, -20000]

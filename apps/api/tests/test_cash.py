@@ -67,6 +67,8 @@ def test_paid_in_cash_books_the_receipt_from_its_own_total(
         "kind": "cash",
         "currency": "PKR",
         "last4": None,
+        "holder_user_id": None,
+        "version": 1,
     }
     assert match["charge"]["amount"] == {"amount_minor": 164_000, "currency": "PKR"}
     assert match["charge"]["posted_on"] == "2026-12-11"

@@ -7,7 +7,7 @@ them: their splits can't change until it is voided. Voiding keeps it in the hist
 from collections import defaultdict
 from datetime import date
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Query, Response
 
@@ -30,7 +30,7 @@ from app.repositories.splits import (
     RuleRepository,
     StatementRepository,
 )
-from app.repositories.tenant import database_now, lock
+from app.repositories.tenant import database_now, take_turns
 from app.repositories.work import ClientRepository, ProjectRepository
 from app.routers.projects import project_out
 from app.schemas import (
@@ -148,7 +148,11 @@ def list_statements(project_id: UUID, caller: OwnerDep) -> list[StatementBrief]:
 def create_statement(
     project_id: UUID, body: StatementIn, caller: OwnerDep, response: Response
 ) -> StatementOut:
-    """A draft for the month. If there already is one, that draft."""
+    """A draft for the month. If there already is one, that draft.
+
+    None is made when nothing is left to bill, as after the month's statement was issued: an empty
+    draft would only sit in the history.
+    """
     _take_turns(caller)
     project = _project(caller, project_id)
     if project.client_id is None:
@@ -161,6 +165,14 @@ def create_statement(
         return _statement_out(caller, found)
     client = ClientRepository(caller.session, caller.org_id).get(project.client_id)
     assert client is not None  # noqa: S101 - a foreign key holds it
+    unsaved = ClientStatement(id=uuid4(), project_id=project.id, period=period, state=DRAFT)
+    if not _draft_lines(caller, unsaved):
+        raise ApiError(
+            409,
+            "nothing_to_bill",
+            f"Nothing is left to bill for {period:%B %Y}: no billable costs are on {project.name} "
+            "that aren't already on an issued statement.",
+        )
     made = statements.add(
         ClientStatement(
             project_id=project.id,
@@ -270,7 +282,7 @@ def statement_csv(statement_id: UUID, caller: OwnerDep) -> Response:
 
 def _take_turns(caller: OrgCaller) -> None:
     """Statements and splits wait for each other, so a line is never on two at once."""
-    lock(caller.session, "receipts", caller.org_id)
+    take_turns(caller.session, caller.org_id)
 
 
 def _project(caller: OrgCaller, project_id: UUID) -> Project:

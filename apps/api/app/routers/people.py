@@ -22,6 +22,7 @@ def organization_out(organization: Organization, role: str) -> OrganizationOut:
             "base_currency": organization.base_currency,
             "timezone": organization.timezone,
             "role": role,
+            "is_sample": organization.is_sample,
         }
     )
 

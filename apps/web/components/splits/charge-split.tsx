@@ -125,6 +125,9 @@ function History({ chargeId, current }: { chargeId: string; current: number }) {
   const history = useSplitHistory(chargeId, open);
   const change = useChangeSplit();
   const say = useToast();
+  // The newest version in the list is the current one: the list and its buttons always agree,
+  // even while the charge itself is still being fetched again.
+  const latest = history.data?.versions[0]?.version ?? current;
   return (
     <div className="mt-3">
       <LinkButton className="text-small" aria-expanded={open} onClick={() => setOpen((last) => !last)}>
@@ -145,10 +148,10 @@ function History({ chargeId, current }: { chargeId: string; current: number }) {
               <li key={version.version} className="rounded-card border border-line p-2.5">
                 <p className="mb-1 text-small text-ink-2">
                   Version {version.version}, {formatDate(version.created_at, timezone)}
-                  {version.version === current && ", current"}
+                  {version.version === latest && ", current"}
                 </p>
                 <SplitLines lines={version.lines} />
-                {version.version !== current && (
+                {version.version !== latest && (
                   <LinkButton
                     className="mt-1 text-small"
                     disabled={change.isPending}
@@ -157,7 +160,7 @@ function History({ chargeId, current }: { chargeId: string; current: number }) {
                         {
                           action: "restore",
                           chargeId,
-                          body: { based_on: current, version: version.version },
+                          body: { based_on: latest, version: version.version },
                         },
                         {
                           onSuccess: () => say(`Brought back version ${version.version}`),

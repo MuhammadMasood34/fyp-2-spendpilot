@@ -57,6 +57,8 @@ class Organization(Base):
     base_currency: Mapped[str] = mapped_column(CHAR(3))
     timezone: Mapped[str]
     plan: Mapped[str] = mapped_column(server_default=text("'free'"))
+    # Set only when a sample company is made. Nothing changes it afterwards.
+    is_sample: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class Membership(Tenant, Base):

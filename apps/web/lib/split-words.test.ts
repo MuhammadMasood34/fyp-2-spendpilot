@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { formatShare, parseShare, sharesTotal, splitChoice, type Row } from "./split-words";
+import {
+  BLOCKER_WORDS,
+  blockerOf,
+  formatShare,
+  parseShare,
+  sharesTotal,
+  splitChoice,
+  type Row,
+} from "./split-words";
 
 describe("parseShare", () => {
   it.each([
@@ -50,5 +58,30 @@ describe("splitChoice", () => {
     expect(sharesTotal([{ projectId: "a", share: "33.33" }, { projectId: "b", share: "66.67" }])).toBe(
       10000,
     );
+  });
+});
+
+describe("blockerOf", () => {
+  const ready = {
+    unsettled: false,
+    projects: 2,
+    hasPanel: true,
+    booked: true,
+    bankHasCharges: true,
+    missingRate: false,
+  };
+  it.each([
+    [{}, null],
+    [{ unsettled: true, projects: 0 }, "fields"],
+    [{ projects: 0 }, "no_project"],
+    [{ hasPanel: false, bankHasCharges: false }, "no_statement"],
+    [{ hasPanel: false }, "no_match"],
+    [{ hasPanel: false, missingRate: true }, "rate"],
+    [{ booked: false }, "rate"],
+    [{ projects: undefined }, null],
+  ])("for %j says %s", (change, blocker) => expect(blockerOf({ ...ready, ...change })).toBe(blocker));
+
+  it("has a sentence for every reason", () => {
+    for (const text of Object.values(BLOCKER_WORDS)) expect(text).toMatch(/^[A-Z].+\.$/);
   });
 });

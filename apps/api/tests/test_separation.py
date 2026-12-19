@@ -96,6 +96,7 @@ class Target:
             rule=self.rule["id"],
             statement=self.statement["id"],
             vendor=self.document["receipt"]["vendor"]["id"],
+            account=self.charge["account"]["id"],
         )
 
 
@@ -149,6 +150,8 @@ def shows_nothing(response: Any, b: Target) -> None:
         "/v1/fx-rates",
         "/v1/rules",
         "/v1/rules/vendors",
+        "/v1/overview",
+        "/v1/overview?month=2026-12-01",
     ],
 )
 def test_lists_hold_only_your_own(a: Person, b: Target, path: str) -> None:
@@ -261,6 +264,8 @@ ORG_ENDPOINTS = [
     ("POST", "/v1/invitations/{invitation}/revoke", None),
     ("GET", "/v1/accounts", None),
     ("POST", "/v1/accounts", {"name": "x", "currency": "USD"}),
+    ("GET", "/v1/accounts/holders", None),
+    ("PATCH", "/v1/accounts/{account}", {"version": 1, "name": "x"}),
     ("POST", "/v1/statements/preview", None),
     ("POST", "/v1/statements/import", None),
     ("GET", "/v1/charges", None),
@@ -272,6 +277,8 @@ ORG_ENDPOINTS = [
     ("POST", "/v1/matches", {**PAIR, "charge_id": NOBODY}),
     ("POST", "/v1/matches/reject", {**PAIR, "charge_ids": [NOBODY]}),
     ("POST", "/v1/matches/{match}/undo", None),
+    ("GET", "/v1/overview", None),
+    ("POST", "/v1/sample/reset", None),
     *SPLIT_ENDPOINTS,
 ]
 
@@ -489,6 +496,7 @@ def test_every_organization_endpoint_is_in_the_list_above(api: TestClient) -> No
         "/v1/organizations",
         "/v1/invitations/preview",
         "/v1/invitations/accept",
+        "/v1/sample",
     }
     covered = {
         (method, re.sub(r"{\w+}", "{id}", path))
@@ -564,6 +572,9 @@ def test_the_first_lock_holds_without_the_second(urls: Urls, a: Person, b: Targe
         assert bank.charges.needing_rate(Currency.USD, pair, *span) == []
         assert bank.charges.totals([Charge.id == charge_id]).charges == 0
         assert bank.charges.months() == []
+        assert bank.charges.daily(*span) == {}
+        assert bank.charges.unsplit_total(*span) == 0
+        assert bank.charges.valued_in_other_currencies(Currency.USD) == []
         assert bank.charges.any() is False
         assert bank.matches.get(UUID(match["id"])) is None
         assert bank.matches.pair(receipt_id, charge_id) is None

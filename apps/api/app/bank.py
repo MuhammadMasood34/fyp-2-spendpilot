@@ -7,7 +7,7 @@ together. Matching runs here too, straight after whatever could change it. It on
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, replace
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from statistics import median_low
 from typing import Any
@@ -32,14 +32,16 @@ from app.domain.matching import (
     score_pair,
 )
 from app.domain.money import Currency, SignedMoney
-from app.domain.rates import USABLE_DAYS, Rate, convert, find_rate
+from app.domain.rates import USABLE_DAYS, Rate, convert, find_rate, missing_days
 from app.domain.statement import ReadStatement
 from app.errors import ApiError, not_found
+from app.fx import BLENDED, SBP, RateFinder
 from app.models import Account, Charge, FxRate, Match, Receipt, StatementImport
 from app.repositories.bank import (
     CONFIRMED,
     PROPOSED,
     REJECTED,
+    AccountRepository,
     CashRepository,
     ChargeRepository,
     ConfirmedPair,
@@ -48,11 +50,13 @@ from app.repositories.bank import (
     MatchRepository,
     RateRepository,
 )
-from app.repositories.tenant import lock
+from app.repositories.tenant import take_turns, taking_turns
 from app.splits import SplitBook
 
 # An id, and the row before and after.
 type Change = tuple[UUID, dict[str, Any] | None, dict[str, Any] | None]
+# A rate that is needed: one currency, the other, and the day.
+type Wanted = tuple[Currency, Currency, date]
 
 # How many recent matches tell what an account usually takes as a fee.
 FEES_TO_LEARN_FROM = 20
@@ -85,22 +89,37 @@ class Bank:
     """One organization's bank side. actor_id is None when the worker is acting."""
 
     def __init__(
-        self, session: Session, org_id: UUID, actor_id: UUID | None, base: Currency
+        self,
+        session: Session,
+        org_id: UUID,
+        actor_id: UUID | None,
+        base: Currency,
+        finder: RateFinder | None = None,
     ) -> None:
         self._session = session
+        # Nothing is fetched without one, or with one that has no source (tests).
+        self._finder = finder if finder and finder.on else None
         self._org_id = org_id
         self._actor_id = actor_id
         self._base = base
         self.charges = ChargeRepository(session, org_id)
         self.matches = MatchRepository(session, org_id)
         self.rates = RateRepository(session, org_id)
+        self._accounts = AccountRepository(session, org_id)
         self._matchable = MatchableRepository(session, org_id)
         self.splits = SplitBook(session, org_id, actor_id, base)
         self._cash = CashRepository(session, org_id)
 
-    def take_turns(self) -> None:
-        """The same lock as for receipts: what one person decides changes what others may."""
-        lock(self._session, "receipts", self._org_id)
+    def take_turns(self, also: Iterable[Wanted] = ()) -> None:
+        """The same lock as for receipts: what one person decides changes what others may.
+
+        Rates are fetched before it and never while it is held, so nobody waits on it while the
+        rates service answers. also: what this request will need for what it is about to add."""
+        fetched = []
+        if self._finder is not None:
+            fetched = self._fetched([*self.wanted_for(self._unsettled()), *also])
+        take_turns(self._session, self._org_id)
+        self.save_rates(fetched)
 
     # Statements
 
@@ -121,8 +140,9 @@ class Bank:
                 new_count=len(new),
             )
         )
-        rates = self.rates.all()
         currency = Currency(account.currency)
+        self.fetch_rates((currency, self._base, row.posted_on) for row in new)
+        rates = self.rates.all()
         rows = []
         for row in new:
             base_minor, rate = self._value(row.amount_minor, currency, row.posted_on, rates)
@@ -160,6 +180,114 @@ class Bank:
         return convert(amount_minor, rate, currency), rate.rate
 
     # Exchange rates
+
+    def fetch_rates(
+        self, wanted: Iterable[tuple[Currency, Currency, date]], *, ignore_typed: bool = False
+    ) -> int:
+        """Fetch the rates no saved rate covers yet. Returns how many were saved.
+
+        ignore_typed: count only fetched rates as cover, to check typed ones against them.
+        """
+        return self.save_rates(self._fetched(wanted, ignore_typed=ignore_typed))
+
+    def _fetched(self, wanted: Iterable[Wanted], *, ignore_typed: bool = False) -> list[Rate]:
+        """Ask the service for what no saved rate covers yet. Saves nothing. Never while this
+        company's lock is held: see take_turns."""
+        if self._finder is None or taking_turns(self._session):
+            return []
+        saved = self.rates.all()
+        if ignore_typed:
+            saved = [rate for rate in saved if rate.source in (SBP, BLENDED)]
+        missing = missing_days(saved, wanted)
+        return self._finder.fetch(missing) if missing else []
+
+    def fetch_rates_for(self, receipts: Iterable[ReceiptFacts]) -> int:
+        return self.fetch_rates(self.wanted_for(receipts)) if self._finder else 0
+
+    def wanted_for(self, receipts: Iterable[ReceiptFacts | tuple[Currency, date]]) -> list[Wanted]:
+        """What matching these receipts, and valuing waiting charges, needs: each receipt against
+        every account currency on the days its charge could be posted, up to today. A receipt not
+        saved yet is given as its currency and date."""
+        today = datetime.now(UTC).date() + timedelta(days=1)  # Ahead of every time zone
+        currencies = {Currency(account.currency) for account in self._accounts.in_order()}
+        wanted = [
+            (Currency(currency), self._base, day) for currency, day in self.charges.without_value()
+        ]
+        for receipt in receipts:
+            if isinstance(receipt, ReceiptFacts):
+                currency, issued_on = receipt.currency, receipt.issued_on
+            else:
+                currency, issued_on = receipt
+            first = issued_on - timedelta(days=DAYS_BEFORE)
+            last = min(issued_on + timedelta(days=DAYS_AFTER), today)
+            days = [first + timedelta(days=n) for n in range((last - first).days + 1)]
+            wanted += [(currency, other, day) for other in currencies for day in days]
+        return wanted
+
+    def valuing(self, receipt: ReceiptFacts | None) -> list[Wanted]:
+        """The rate that values a receipt itself, as when it was paid in cash."""
+        return [] if receipt is None else [(receipt.currency, self._base, receipt.issued_on)]
+
+    def revalue(self, charge: Charge, rate: Rate) -> None:
+        """Value a charge with this rate, as when a wrong one is corrected."""
+        self._set_values([charge], [rate])
+
+    def recent_rate(self, base: Currency, quote: Currency, on: date) -> Rate | None:
+        """What a typed rate is compared with, turned to the same direction: the fetched rate
+        nearest that date, else the service's latest, else the nearest typed one."""
+        saved = [rate for rate in self.rates.all() if {rate.base, rate.quote} == {base, quote}]
+
+        def nearest(rates: Iterable[Rate]) -> Rate | None:
+            return min(
+                rates,
+                key=lambda rate: (abs((rate.on - on).days), -rate.added_at.timestamp()),
+                default=None,
+            )
+
+        found = nearest(rate for rate in saved if rate.source in (SBP, BLENDED))
+        if found is None and self._finder is not None and not taking_turns(self._session):
+            found = self._finder.latest(base, quote)
+        found = found or nearest(saved)
+        if found is None or found.base == base:
+            return found
+        return replace(found, base=base, quote=quote, rate=1 / found.rate)
+
+    def save_rates(self, fetched: Iterable[Rate]) -> int:
+        """Keep each fetched rate once, then value the charges that were waiting for one."""
+        have = {(rate.on, rate.base, rate.quote, rate.source) for rate in self.rates.all()}
+        new: dict[tuple[date, Currency, Currency, str], Rate] = {}
+        for rate in fetched:
+            key = (rate.on, rate.base, rate.quote, rate.source)
+            if key not in have:
+                new.setdefault(key, rate)
+        if not new:
+            return 0
+        rows = [
+            self.rates.add(
+                FxRate(
+                    on=rate.on,
+                    base=rate.base.value,
+                    quote=rate.quote.value,
+                    rate=rate.rate,
+                    source=rate.source,
+                )
+            )
+            for rate in new.values()
+        ]
+        self._record_many("rate.fetched", [(row.id, None, audit.snapshot(row)) for row in rows])
+        rates = self.rates.all()
+        waiting: list[Charge] = []
+        for pair in {frozenset((rate.base, rate.quote)) for rate in new.values()}:
+            days = [rate.on for rate in new.values() if {rate.base, rate.quote} == pair]
+            last = max(days) + timedelta(days=USABLE_DAYS)
+            for charge in self.charges.needing_rate(self._base, pair, min(days), last):
+                if charge.base_amount_minor is None and find_rate(
+                    rates, Currency(charge.currency), self._base, charge.posted_on
+                ):
+                    waiting.append(charge)
+        if waiting:
+            self._set_values(waiting, rates)
+        return len(rows)
 
     def plan_rate(self, new: Rate) -> RatePlan:
         rates = self.rates.all()
@@ -254,10 +382,8 @@ class Bank:
         alone. Only what really differs is written, so the history stays readable.
         """
         confirmed = self.matches.confirmed()
-        settled = {item.receipt.id for item in confirmed}
-        receipts = [
-            _receipt_facts(*row) for row in self._matchable.receipts() if row[0].id not in settled
-        ]
+        receipts = self._unsettled(confirmed)
+        self.fetch_rates_for(receipts)
         open_rows = self.matches.undecided_and_rejected()
         turned_down = {(m.receipt_id, m.charge_id) for m in open_rows if m.state == REJECTED}
         old = {(m.receipt_id, m.charge_id): m for m in open_rows if m.state == PROPOSED}
@@ -318,6 +444,18 @@ class Bank:
                 changes.append((item.charge.id, before, audit.snapshot(item.charge)))
         self._session.flush()
         self._record_many("charge.vendor_changed", changes)
+
+    def _unsettled(self, confirmed: Sequence[ConfirmedPair] | None = None) -> list[ReceiptFacts]:
+        """Receipts that matching still works on: every one not confirmed to a charge."""
+        confirmed = self.matches.confirmed() if confirmed is None else confirmed
+        settled = {item.receipt.id for item in confirmed}
+        return [
+            _receipt_facts(*row) for row in self._matchable.receipts() if row[0].id not in settled
+        ]
+
+    def candidates_facts(self, receipt_id: UUID) -> ReceiptFacts | None:
+        found = self._matchable.receipt(receipt_id)
+        return None if found is None else _receipt_facts(*found)
 
     def candidates(self, receipt_id: UUID) -> list[Candidate]:
         """Charges a person could choose for this receipt, the likeliest first."""
@@ -478,6 +616,7 @@ class Bank:
             )
         facts = _receipt_facts(*found)
         account = self.cash_account(facts.currency)
+        self.fetch_rates([(facts.currency, self._base, facts.issued_on)])
         rates = self.rates.all()
         base_minor, rate = self._value(facts.total_minor, facts.currency, facts.issued_on, rates)
         added = self.charges.add_new(

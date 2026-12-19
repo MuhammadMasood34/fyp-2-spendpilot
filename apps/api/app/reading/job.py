@@ -12,7 +12,7 @@ import time
 import traceback
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import PurePosixPath
 from typing import Any
 from uuid import UUID
@@ -27,6 +27,7 @@ from app.domain.dates import today_in
 from app.domain.draft import ReceiptDraft
 from app.domain.matching import AmountFit
 from app.domain.money import Currency, show_money
+from app.fx import NoRates, RateFinder
 from app.models import Document, Extraction, Receipt
 from app.reading.prepare import JPEG, PDF, Prepared, UnusableFile, locate, prepare, sniff
 from app.reading.reader import (
@@ -65,6 +66,8 @@ class Work:
     reader: DocumentReader
     strong_reader: DocumentReader
     monthly_limit_micros: int
+    # Exchange rates for matching. Without a source nothing is fetched, as in tests.
+    rates: RateFinder = field(default_factory=lambda: RateFinder(NoRates()))
 
 
 @dataclass
@@ -255,8 +258,15 @@ class ReadDocument:
 
     def _finish(self, checked: Checked, base: Currency) -> None:
         with self._transaction() as session:
+            organization = OrganizationRepository(session).current(self._org_id)
+            # A sample company keeps its made-up rate and never asks the rates service.
+            sample = organization is not None and organization.is_sample
+            bank = Bank(session, self._org_id, None, base, None if sample else self._work.rates)
+            values = checked.values
+            soon = [(values.currency, values.issued_on)] if values.issued_on else []
+            # Rates are fetched before taking turns: nobody waits while the service answers.
+            bank.take_turns(also=bank.wanted_for(soon))
             book = ReceiptBook(session, self._org_id, None)
-            book.take_turns()
             document = self._mine(session)
             if document is None or document.status not in UNFINISHED:
                 return
@@ -278,7 +288,7 @@ class ReadDocument:
             elif others:
                 receipts = f"{others} other receipt{'' if others == 1 else 's'}"
                 self._event(session, "compared", f"Compared with {receipts}: no duplicate")
-            self._match(session, Bank(session, self._org_id, None, base), receipt)
+            self._match(session, bank, receipt)
 
     def _match(self, session: Session, bank: Bank, receipt: Receipt) -> None:
         """Look for the bank charge. It is only ever proposed."""

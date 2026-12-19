@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Button, LinkButton } from "@/components/ui/button";
+import { Button, buttonClass, LinkButton } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import { useToast } from "@/components/ui/toast";
 import type { InboxDocument } from "@/lib/api/client";
@@ -11,7 +11,7 @@ import { formatMoney } from "@/lib/money";
 import { useOrganization } from "@/lib/organization";
 import { useProjects } from "@/lib/queries";
 import { useReceiptStep } from "@/lib/splits";
-import { SOURCE_WORDS } from "@/lib/split-words";
+import { BLOCKER_WORDS, blockerOf, PANEL_WORDS, SOURCE_WORDS, type Blocker } from "@/lib/split-words";
 import { formatDay } from "@/lib/words";
 import { choiceOf, SplitEditor, SplitLines, startingDraft, useDraft } from "./split-editor";
 
@@ -117,6 +117,20 @@ function ToApprove({ document }: Props) {
 
   const unsettled = document.unsure.some((name) => BLOCKING.has(name)) || document.possible_duplicate;
   const confirmed = bank.match?.state === "confirmed";
+  const blocker = blockerOf({
+    unsettled,
+    projects: projects.data?.items.filter((project) => !project.archived_at).length,
+    hasPanel: panel !== null,
+    booked: Boolean(panel?.booked),
+    bankHasCharges: bank.bank_has_charges,
+    missingRate: bank.missing_rate !== null,
+  });
+  const canPayCash = !confirmed && !unsettled && Boolean(receipt.total && receipt.issued_on);
+  const cashButton = canPayCash && (
+    <Button busy={step.isPending} onClick={markCash}>
+      Paid in cash
+    </Button>
+  );
 
   return (
     <section>
@@ -144,7 +158,7 @@ function ToApprove({ document }: Props) {
           . Keeping both would count it twice. If it was paid by card, undo paid in cash.
         </Note>
       )}
-      {!confirmed && !unsettled && receipt.total && receipt.issued_on && (
+      {canPayCash && blocker !== "no_statement" && blocker !== "no_match" && (
         <p className="mt-2 text-small text-ink-2">
           No card or bank payment?{" "}
           <LinkButton disabled={step.isPending} onClick={markCash}>
@@ -156,6 +170,7 @@ function ToApprove({ document }: Props) {
       {panel && (
         <>
           <h2 className="mt-[22px] font-medium">Project split</h2>
+          <p className="mb-1.5 text-small text-ink-2">{PANEL_WORDS.split}</p>
           {!panel.booked ? (
             <Note tone="bad">
               This charge is waiting for an exchange rate, so it has no value to split yet. Add the
@@ -168,7 +183,9 @@ function ToApprove({ document }: Props) {
                   ? "Changed by you."
                   : panel.current
                   ? `Split already: ${panel.current.reason}`
-                  : panel.suggestion
+                  : panel.suggestion?.source === "only_project"
+                    ? panel.suggestion.reason
+                    : panel.suggestion
                     ? `${SOURCE_WORDS[panel.suggestion.source]}. ${panel.suggestion.reason}`
                     : "Nothing says how to split this yet. Choose below."}
               </p>
@@ -188,6 +205,7 @@ function ToApprove({ document }: Props) {
                   onChange={setDraft}
                 />
               )}
+              <p className="mt-2 text-small text-ink-2">{PANEL_WORDS.billable}</p>
               {vendor && (
                 <label className="mt-3.5 flex min-h-10 items-center gap-2">
                   <input
@@ -203,15 +221,28 @@ function ToApprove({ document }: Props) {
           )}
         </>
       )}
-      {panel && panel.booked && (
+      {!panel?.current?.issued_on && (
         <ApproveBar
           busy={step.isPending}
-          blocked={
-            unsettled
-              ? "Settle the fields and any duplicate first"
-              : null
+          blocker={blocker}
+          next={
+            blocker === "no_statement" ? (
+              <>
+                <Link href={{ pathname: "/transactions", query: { import: 1 } }} className={buttonClass()}>
+                  Import a statement
+                </Link>
+                {cashButton}
+              </>
+            ) : blocker === "no_match" ? (
+              cashButton
+            ) : blocker === "no_project" ? (
+              <Link href={{ pathname: "/projects", query: { new: 1 } }} className={buttonClass()}>
+                Add a project
+              </Link>
+            ) : null
           }
           onApprove={() => {
+            if (!panel) return;
             const choice = panel.current?.issued_on
               ? null
               : choiceOf(draft, projects.data?.items ?? [], currency);
@@ -253,19 +284,26 @@ function ToApprove({ document }: Props) {
 
 function ApproveBar({
   busy,
-  blocked,
+  blocker,
+  next,
   onApprove,
 }: {
   busy: boolean;
-  blocked: string | null;
+  blocker: Blocker | null;
+  next: React.ReactNode;
   onApprove: () => void;
 }) {
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-2">
-      <Button look="primary" busy={busy} disabled={blocked !== null} onClick={onApprove}>
-        Approve
-      </Button>
-      <span className="text-small text-ink-2">{blocked ?? "Books the charge to these projects"}</span>
+    <div className="mt-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button look="primary" busy={busy} disabled={blocker !== null} onClick={onApprove}>
+          Approve
+        </Button>
+        <span className="text-small text-ink-2">
+          {blocker ? BLOCKER_WORDS[blocker] : "Books the charge to these projects"}
+        </span>
+      </div>
+      {next && <div className="mt-2 flex flex-wrap gap-1.5">{next}</div>}
     </div>
   );
 }

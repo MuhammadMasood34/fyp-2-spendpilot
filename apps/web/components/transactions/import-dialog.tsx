@@ -75,7 +75,11 @@ function Steps({ onClose }: { onClose: () => void }) {
 
   async function save(seen: StatementPreview) {
     try {
-      const result = await bringIn.mutateAsync({ accountId, file: file!, mapping: seen.mapping });
+      const result = await bringIn.mutateAsync({
+        accountId,
+        file: file!,
+        mapping: seen.mapping,
+      });
       say(result.new ? `Imported ${plural(result.new, "charge")}` : "Nothing new to import");
       onClose();
     } catch {
@@ -363,16 +367,26 @@ function Columns({ seen, change, busy }: Columns) {
   const split = useId();
   const [two, setTwo] = useState(mapping.amount === null);
   const set = (next: Partial<StatementMapping>) => change({ ...mapping, ...next });
-  const column = (label: string, name: "date" | "description" | "debit" | "credit" | "amount", more = {}) => (
+  const column = (
+    label: string,
+    name: "date" | "description" | "debit" | "credit" | "amount" | "sign",
+    more = {},
+    none = "Choose",
+    hint?: string,
+  ) => (
     <SelectField
       label={label}
+      hint={hint}
       disabled={busy}
       value={mapping[name] ?? ""}
       onChange={(event) =>
-        set({ [name]: event.target.value === "" ? null : Number(event.target.value), ...more })
+        set({
+          [name]: event.target.value === "" ? null : Number(event.target.value),
+          ...more,
+        })
       }
     >
-      <option value="">Choose</option>
+      <option value="">{none}</option>
       {titles.map((title, place) => (
         <option key={place} value={place}>
           {title || `Column ${place + 1}`}
@@ -397,6 +411,7 @@ function Columns({ seen, change, busy }: Columns) {
             amount: null,
             money_out: null,
             date_order: null,
+            sign: null,
           })
         }
       >
@@ -418,12 +433,7 @@ function Columns({ seen, change, busy }: Columns) {
           ] as const
         ).map(([value, label]) => (
           <label key={label} className="flex items-center gap-2 max-[760px]:min-h-10">
-            <input
-              type="radio"
-              name={split}
-              checked={two === value}
-              onChange={() => setTwo(value)}
-            />
+            <input type="radio" name={split} checked={two === value} onChange={() => setTwo(value)} />
             {label}
           </label>
         ))}
@@ -431,11 +441,28 @@ function Columns({ seen, change, busy }: Columns) {
       <div className="grid gap-3 min-[761px]:grid-cols-2">
         {two ? (
           <>
-            {column("Money out", "debit", { amount: null, money_out: null })}
-            {column("Money in", "credit", { amount: null, money_out: null })}
+            {column("Money out", "debit", {
+              amount: null,
+              money_out: null,
+              sign: null,
+            })}
+            {column("Money in", "credit", {
+              amount: null,
+              money_out: null,
+              sign: null,
+            })}
           </>
         ) : (
-          column("Amount", "amount", { debit: null, credit: null })
+          <>
+            {column("Amount", "amount", { debit: null, credit: null })}
+            {column(
+              "DR or CR",
+              "sign",
+              { money_out: null },
+              "None",
+              "A column that says DR or CR on each row. DR is money out.",
+            )}
+          </>
         )}
       </div>
     </fieldset>

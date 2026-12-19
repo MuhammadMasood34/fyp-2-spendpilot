@@ -49,11 +49,13 @@ Keep this list current.
 - `make dev`: web, API and worker together
 - `make test`: all tests. Docker must be running; tests use a throwaway Postgres, never Supabase
 - `make check`: lint, types and tests, the same as CI
+- `make e2e`: Playwright tests in a real browser: the demo path twice, and every screen's loading, empty, error and no-permission states. Run `make dev` first. The demo reads two photos with the real models, a fraction of a cent
 - `make build`: production build of the web app
 - `make client`: regenerate the TypeScript client after any API change
 - `make migrate`: apply database migrations
 - `make doctor`: try the values in `.env` and say which one is wrong, without showing it
-- `make seed`: demo organization from `sample-data`. Not built yet
+- `make seed`: not needed. Open a sample company from the company menu in the app; it is built from `sample-data` and its recorded readings, with no OpenAI calls
+- `make rates`: list charges valued at a wrong exchange rate. `ARGS=--apply` corrects unconfirmed ones; confirmed ones are only listed
 - `make eval`: reads the samples with the real models and scores them against `expected.json`. Costs under a cent. Add `ARGS=--each-model` to run each model alone, `ARGS=--hard` for damaged copies, or `ARGS=--matching` for matching only, which is free
 - `make spending`: what OpenAI calls from this computer have cost, and the limit
 - `make bucket`: create the private storage bucket for receipts, or put its limits back

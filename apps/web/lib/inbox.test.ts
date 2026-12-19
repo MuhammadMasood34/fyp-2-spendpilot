@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DOUBT_WORDS, stateWords } from "./inbox-words";
+import { DOUBT_WORDS, slowWords, stateWords } from "./inbox-words";
 import { accepted, isHeic } from "./photo";
 
 describe("stateWords", () => {
@@ -23,6 +23,13 @@ describe("stateWords", () => {
   it("has a sentence for every doubt", () => {
     for (const text of Object.values(DOUBT_WORDS)) expect(text).toMatch(/^[A-Z].+\.$/);
   });
+});
+
+describe("slowWords", () => {
+  it("says it is slow and offers a retry", () =>
+    expect(slowWords(true)).toBe("This is taking longer than usual. You can try again."));
+  it("says plainly when nothing is reading", () =>
+    expect(slowWords(false)).toMatch(/^This is taking longer than usual: the reader isn't running/));
 });
 
 describe("HEIC", () => {

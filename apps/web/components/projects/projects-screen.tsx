@@ -20,7 +20,13 @@ import { formatDate, plural } from "@/lib/words";
 import { NewProjectDialog } from "./new-project-dialog";
 import { ProjectDrawer } from "./project-drawer";
 
-export function ProjectsScreen({ openProject }: { openProject: string | null }) {
+export function ProjectsScreen({
+  openProject,
+  startAdding = false,
+}: {
+  openProject: string | null;
+  startAdding?: boolean;
+}) {
   const { role, name } = useOrganization();
   if (role !== "owner") {
     return (
@@ -33,7 +39,7 @@ export function ProjectsScreen({ openProject }: { openProject: string | null }) 
       </>
     );
   }
-  return <OwnerProjects openProject={openProject} />;
+  return <OwnerProjects openProject={openProject} startAdding={startAdding} />;
 }
 
 const summary = (projects: Project[]) => {
@@ -44,10 +50,10 @@ const summary = (projects: Project[]) => {
     .join(" and ");
 };
 
-function OwnerProjects({ openProject }: { openProject: string | null }) {
+function OwnerProjects({ openProject, startAdding }: { openProject: string | null; startAdding: boolean }) {
   const router = useRouter();
   const [archived, setArchived] = useState(false);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(startAdding);
   const projects = useProjects({ archived });
   const items = projects.data?.items;
   const complete = items !== undefined && !projects.hasNextPage;

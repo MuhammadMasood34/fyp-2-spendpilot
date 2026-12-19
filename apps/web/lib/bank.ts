@@ -15,14 +15,23 @@ import { bankKey, inboxKey, keep } from "@/lib/inbox";
 import { useOrganization } from "@/lib/organization";
 
 type Schemas = components["schemas"];
-export type ChargeFilters = { status: ChargeStatus | null; q: string; month: string | null };
+export type ChargeFilters = {
+  status: ChargeStatus | null;
+  q: string;
+  month: string | null;
+};
 
 export function useAccounts() {
   const { id } = useOrganization();
   return useQuery({
     queryKey: [...bankKey(id), "accounts"],
     queryFn: ({ signal }) =>
-      send(api.GET("/v1/accounts", { signal, params: { header: { "X-Org-Id": id } } })),
+      send(
+        api.GET("/v1/accounts", {
+          signal,
+          params: { header: { "X-Org-Id": id } },
+        }),
+      ),
   });
 }
 
@@ -42,13 +51,55 @@ export function useCreateAccount() {
   });
 }
 
-type Statement = { accountId: string; file: File; mapping: StatementMapping | null };
+/** Everyone in the organization, to choose whose card an account is. */
+export function useHolders(enabled: boolean) {
+  const { id } = useOrganization();
+  return useQuery({
+    queryKey: [...bankKey(id), "holders"],
+    queryFn: ({ signal }) =>
+      send(
+        api.GET("/v1/accounts/holders", {
+          signal,
+          params: { header: { "X-Org-Id": id } },
+        }),
+      ),
+    enabled,
+  });
+}
+
+export function useEditAccount() {
+  const { id } = useOrganization();
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: ({ accountId, ...body }: Schemas["AccountEdit"] & { accountId: string }) =>
+      send(
+        api.PATCH("/v1/accounts/{account_id}", {
+          body,
+          params: {
+            path: { account_id: accountId },
+            header: { "X-Org-Id": id },
+          },
+        }),
+      ),
+    // Names show on every charge, so everything from the bank is read again.
+    onSuccess: () => queries.invalidateQueries({ queryKey: bankKey(id) }),
+  });
+}
+
+type Statement = {
+  accountId: string;
+  file: File;
+  mapping: StatementMapping | null;
+};
 
 /** The file goes as it is. The server reads it, and reads it again for the import. */
 const statementRequest = (orgId: string, { accountId, file, mapping }: Statement) => ({
   params: {
     header: { "X-Org-Id": orgId },
-    query: { account_id: accountId, mapping: mapping ? JSON.stringify(mapping) : "" },
+    query: {
+      account_id: accountId,
+      mapping: mapping ? JSON.stringify(mapping) : "",
+    },
   },
   body: "",
   bodySerializer: () => file,
@@ -99,7 +150,10 @@ export function useCharges({ status, q, month }: ChargeFilters) {
       ),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.next_cursor ?? undefined,
-    select: (data) => ({ ...data.pages[0]!, items: data.pages.flatMap((page) => page.items) }),
+    select: (data) => ({
+      ...data.pages[0]!,
+      items: data.pages.flatMap((page) => page.items),
+    }),
     placeholderData: keepPreviousData,
   });
 }
@@ -118,29 +172,16 @@ export function useCharge(chargeId: string) {
   });
 }
 
-export function useRates() {
-  const { id } = useOrganization();
-  return useInfiniteQuery({
-    queryKey: [...bankKey(id), "rates"],
-    queryFn: ({ pageParam, signal }) =>
-      send(
-        api.GET("/v1/fx-rates", {
-          signal,
-          params: { header: { "X-Org-Id": id }, query: { limit: 20, cursor: pageParam } },
-        }),
-      ),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page) => page.next_cursor ?? undefined,
-    select: (data) => data.pages.flatMap((page) => page.items),
-  });
-}
-
-/** Say what a rate would fill in or change. Changes nothing. */
 export function usePreviewRate() {
   const { id } = useOrganization();
   return useMutation({
     mutationFn: (body: Schemas["RateIn"]) =>
-      send(api.POST("/v1/fx-rates/preview", { body, params: { header: { "X-Org-Id": id } } })),
+      send(
+        api.POST("/v1/fx-rates/preview", {
+          body,
+          params: { header: { "X-Org-Id": id } },
+        }),
+      ),
   });
 }
 
@@ -169,7 +210,11 @@ export function useCandidates(receiptId: string, q: string) {
       send(
         api.GET("/v1/receipts/{receipt_id}/candidates", {
           signal,
-          params: { header: { "X-Org-Id": id }, path: { receipt_id: receiptId }, query: { q } },
+          params: {
+            header: { "X-Org-Id": id },
+            path: { receipt_id: receiptId },
+            query: { q },
+          },
         }),
       ),
     placeholderData: keepPreviousData,
@@ -192,7 +237,12 @@ export function useDecideMatch() {
         return send(api.POST("/v1/matches", { body: decision.body, params: { header } }));
       }
       if (decision.action === "reject") {
-        return send(api.POST("/v1/matches/reject", { body: decision.body, params: { header } }));
+        return send(
+          api.POST("/v1/matches/reject", {
+            body: decision.body,
+            params: { header },
+          }),
+        );
       }
       return send(
         api.POST("/v1/matches/{match_id}/undo", {

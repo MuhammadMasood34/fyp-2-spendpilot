@@ -135,6 +135,15 @@ class Candidate:
     confident: bool = False
 
     @property
+    def might_be_the_one(self) -> bool:
+        """No rate yet, so its amount can't be checked, but nothing rules it out either."""
+        return (
+            self.reasons.amount is AmountFit.NO_RATE
+            and self.reasons.vendor is not VendorFit.DIFFERENT
+            and -DAYS_BEFORE <= self.reasons.days <= DAYS_AFTER
+        )
+
+    @property
     def can_be_proposed(self) -> bool:
         """The amount has to fit, and something has to point to the vendor."""
         return (
@@ -301,6 +310,7 @@ def propose(
         by_day[charge.posted_on].append(charge)
     days = sorted(by_day)
     pairs: list[Candidate] = []
+    unpriced: list[Candidate] = []
     for receipt in receipts:
         near = [
             charge
@@ -308,14 +318,17 @@ def propose(
             if -DAYS_BEFORE <= (day - receipt.issued_on).days <= DAYS_AFTER
             for charge in by_day[day]
         ]
-        pairs += [
-            candidate
-            for candidate in rank(receipt, near, rates, history)
-            if candidate.can_be_proposed
-            and (candidate.receipt_id, candidate.charge_id) not in turned_down
-        ]
+        for candidate in rank(receipt, near, rates, history):
+            if (candidate.receipt_id, candidate.charge_id) in turned_down:
+                continue
+            if candidate.can_be_proposed:
+                pairs.append(candidate)
+            elif candidate.might_be_the_one:
+                unpriced.append(candidate)
     chosen = [pair for group in _groups(pairs) for pair in _best_set(group)]
-    return sorted((_with_confidence(pair, pairs) for pair in chosen), key=lambda p: p.receipt_id)
+    return sorted(
+        (_with_confidence(pair, pairs + unpriced) for pair in chosen), key=lambda p: p.receipt_id
+    )
 
 
 def _groups(pairs: list[Candidate]) -> list[list[Candidate]]:
@@ -353,7 +366,7 @@ def _best_set(group: list[Candidate]) -> list[Candidate]:
 def _with_confidence(chosen: Candidate, pairs: list[Candidate]) -> Candidate:
     """Confident only when nothing else could have been proposed for either side, however far
     ahead this pair scores, and never on cleaned bank text alone. The owner's rules of 18 December
-    2026."""
+    2026. A pair waiting for a rate counts too: it can't be ruled out (19 December 2026)."""
     rivals = any(
         pair is not chosen
         and (pair.receipt_id == chosen.receipt_id or pair.charge_id == chosen.charge_id)

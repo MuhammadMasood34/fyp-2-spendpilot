@@ -180,6 +180,8 @@ export function SplitEditor({ chargeId, booked, draft, onChange }: Props) {
           The shares come to {formatShare(typedTotal)}. They have to make 100%.
         </p>
       )}
+      {/* With one project there is nothing to choose, and no headcount to mention. */}
+      {active.length > 1 && (
       <div role="group" aria-label="Ways to split" className="mt-1.5 flex flex-wrap gap-1.5">
         {clients.length > 0 && (
           <Pill
@@ -224,7 +226,8 @@ export function SplitEditor({ chargeId, booked, draft, onChange }: Props) {
           Fixed amounts
         </Pill>
       </div>
-      {draft.method !== "percentage" && draft.method !== "amount" && lines.length > 0 && (
+      )}
+      {active.length > 1 && draft.method !== "percentage" && draft.method !== "amount" && lines.length > 0 && (
         <LinkButton className="mt-1.5 text-small" onClick={editShares}>
           Change the shares by hand
         </LinkButton>

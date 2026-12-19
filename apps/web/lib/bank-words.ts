@@ -87,11 +87,11 @@ export function matchSentences(
     } else {
       said.push("There is no card fee.");
     }
-    if (rate.on !== charge.posted_on) {
-      said.push(
-        `The rate is from ${formatDay(rate.on)}, the latest before that day.`,
-      );
-    }
+    said.push(
+      rate.on !== charge.posted_on
+        ? `The rate is from ${formatDay(rate.on)} (${rate.source}), the latest before that day.`
+        : `The rate is from ${rate.source}.`,
+    );
   } else if (fee) {
     const more =
       Math.abs(charge.amount.amount_minor) > Math.abs(total.amount_minor);
@@ -114,7 +114,7 @@ export const matchText = (
 
 /** "No rate for this date: 14 Dec 2026." */
 export const missingRateWords = ({ dates }: MissingRate) =>
-  `No rate for ${dates.length === 1 ? "this date" : "these dates"}: ${dates
+  `The rate service has no rate for ${dates.length === 1 ? "this date" : "these dates"}: ${dates
     .slice(0, 4)
     .map(formatDay)
     .join(", ")}${dates.length > 4 ? ` and ${dates.length - 4} more` : ""}.`;
@@ -122,3 +122,10 @@ export const missingRateWords = ({ dates }: MissingRate) =>
 /** "Company card, 4242" */
 export const accountWords = ({ name, last4 }: ChargeBrief["account"]) =>
   last4 ? `${name}, ${last4}` : name;
+
+/** The way people say a rate: "1 USD = 276.90 PKR", never "1 PKR = 0.0036 USD". */
+export function ratePair({ base, quote }: MissingRate): [MissingRate["base"], MissingRate["base"]] {
+  if (base === "PKR") return [quote, base];
+  if (quote === "PKR") return [base, quote];
+  return [base, quote];
+}

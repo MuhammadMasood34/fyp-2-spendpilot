@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useDeferredValue, useState } from "react";
-import { RatesDialog } from "@/components/transactions/rates-dialog";
-import { Button, buttonClass, LinkButton } from "@/components/ui/button";
+import { RateField } from "@/components/transactions/rate-field";
+import { Button, LinkButton } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import { Loading, Skeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
@@ -11,6 +11,7 @@ import type { InboxDocument, Match, Receipt, ReceiptMatch } from "@/lib/api/clie
 import { messageOf } from "@/lib/api/errors";
 import { useCandidates, useDecideMatch } from "@/lib/bank";
 import { matchText, missingRateWords } from "@/lib/bank-words";
+import { PANEL_WORDS } from "@/lib/split-words";
 import { formatMoney } from "@/lib/money";
 import { useOrganization } from "@/lib/organization";
 import { formatDay } from "@/lib/words";
@@ -23,6 +24,7 @@ export function BankMatch({ receipt, bank, unsure, suspected }: Props) {
   return (
     <section>
       <h2 className="mt-[22px] font-medium">Bank match</h2>
+      <p className="mb-1.5 text-small text-ink-2">{PANEL_WORDS.bank}</p>
       {role === "owner" && bank.paid_in_cash ? null : role === "owner" ? (
         // Paid in cash: the note under this heading says so, and how to undo it.
         <OwnerMatch receipt={receipt} bank={bank} unsure={unsure} suspected={suspected} />
@@ -52,7 +54,6 @@ function OwnerMatch({ receipt, bank, unsure, suspected }: Props) {
   const decide = useDecideMatch();
   const say = useToast();
   const [choosing, setChoosing] = useState(false);
-  const [addingRate, setAddingRate] = useState(false);
   const { match, missing_rate: missing } = bank;
   const blocking = unsure.flatMap((name) => (name in BLOCKS ? [BLOCKS[name as keyof typeof BLOCKS]] : []));
   const blocked = blocking.length > 0;
@@ -103,29 +104,15 @@ function OwnerMatch({ receipt, bank, unsure, suspected }: Props) {
           undo={() => undo(match.id, "Undid the match")}
         />
       ) : missing ? (
-        <Note
-          tone="bad"
-          actions={
-            <Button look="primary" onClick={() => setAddingRate(true)}>
-              Add the rate
-            </Button>
-          }
-        >
-          {missingRateWords(missing)} So {missing.base} and {missing.quote} can&apos;t be compared, and
-          nothing is guessed.
-        </Note>
+        <RateField
+          key={`${missing.base}-${missing.quote}-${missing.dates[0]}`}
+          missing={missing}
+          detail={`${missingRateWords(missing)} So ${missing.base} and ${missing.quote} can't be compared, and nothing is guessed.`}
+        />
       ) : bank.bank_has_charges ? (
         <Note>No bank charge fits this receipt.</Note>
       ) : (
-        <Note
-          actions={
-            <Link href="/transactions" className={buttonClass()}>
-              Go to Transactions
-            </Link>
-          }
-        >
-          No bank charges yet. Import a statement, and this receipt is compared with it.
-        </Note>
+        <Note>No bank charges yet. Once a statement is imported, this receipt is compared with it.</Note>
       )}
       {match?.state === "proposed" && blocked && (
         <p className="mt-1.5 text-small text-ink-2">
@@ -154,7 +141,6 @@ function OwnerMatch({ receipt, bank, unsure, suspected }: Props) {
           )}
         </div>
       )}
-      {addingRate && missing && <RatesDialog missing={missing} onClose={() => setAddingRate(false)} />}
     </>
   );
 }

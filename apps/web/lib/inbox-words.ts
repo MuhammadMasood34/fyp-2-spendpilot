@@ -47,3 +47,10 @@ export function stateWords({ status, possible_duplicate, unsure, match }: Row): 
   if (unsure.length === 2) return `${first} and ${second!.toLowerCase()} need a check`;
   return `${unsure.length} things need a check`;
 }
+
+/** For a receipt that has waited over 30 seconds to be read. */
+export function slowWords(readerRunning: boolean): string {
+  return readerRunning
+    ? "This is taking longer than usual. You can try again."
+    : "This is taking longer than usual: the reader isn't running at the moment. It starts again by itself, and this receipt keeps its place.";
+}

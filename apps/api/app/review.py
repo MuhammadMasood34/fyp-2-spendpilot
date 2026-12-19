@@ -77,7 +77,7 @@ def receipt_out(caller: OrgCaller, found: OpenDocument) -> ReceiptOut | None:
 def receipt_match(caller: OrgCaller, receipt: Receipt, document: Document) -> ReceiptMatch:
     """The bank side of a receipt. A member sees a charge only once it is confirmed, because a
     proposal could still turn out to be somebody else's."""
-    bank = Bank(caller.session, caller.org_id, caller.user.id, caller.currency)
+    bank = Bank(caller.session, caller.org_id, caller.user.id, caller.currency, caller.rates)
     rows = bank.matches.of_receipt(receipt.id, CONFIRMED, PROPOSED, REJECTED)
     by_state = {match.state: (match, charge, account) for match, charge, account in rows}
     shown = by_state.get(CONFIRMED)
@@ -95,6 +95,12 @@ def receipt_match(caller: OrgCaller, receipt: Receipt, document: Document) -> Re
             cash_lookalike=None,
         )
     shown = shown or by_state.get(PROPOSED)
+    facts = None if shown else bank.candidates_facts(receipt.id)
+    # A receipt waiting for a rate gets one now if the service has it. Asked once an hour.
+    if facts is not None and bank.fetch_rates_for([facts]):
+        bank.run_matching()
+        rows = bank.matches.of_receipt(receipt.id, CONFIRMED, PROPOSED, REJECTED)
+        shown = next((row for row in rows if row[0].state == PROPOSED), None)
     near = [] if shown else bank.candidates(receipt.id)
     approvals = Approvals(caller, bank)
     return ReceiptMatch(

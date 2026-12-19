@@ -5,15 +5,19 @@ job arguments are stored and logged.
 """
 
 import asyncio
+import contextlib
 import logging
-from collections.abc import Sequence
+import time
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field
 from uuid import UUID
 
 from procrastinate import App, Blueprint, JobContext, PsycopgConnector, SyncPsycopgConnector
 from procrastinate.jobs import Status
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.db import parse_url
+from app.db import KEEPALIVES, parse_url
 from app.reading.job import ReadDocument, Work
 
 log = logging.getLogger("spendpilot.jobs")
@@ -22,6 +26,30 @@ READING = "reading"
 # A worker reports every 10 seconds. Silent for this long means it was stopped or it crashed.
 SILENT_SECONDS = 60
 MAX_RUNS = 3
+# A receipt waiting longer than this to be picked up is shown as slow, with a way to try again.
+SLOW_SECONDS = 30
+# Pauses before starting the worker again after it lost the database: 5 s, then longer.
+PAUSES = (5, 10, 30, 60)
+# A run that lasted this long worked: the next loss starts again from the shortest pause.
+GOOD_RUN_SECONDS = 300
+# The rescue job runs every minute in a worker that is alive. Silence this long means it is stuck.
+QUIET_SECONDS = 180
+LOOK_EVERY_SECONDS = 15
+# How long a stuck worker may take to let go once cancelled.
+LET_GO_SECONDS = 10
+
+
+@dataclass
+class Pulse:
+    """When the worker last did something it does every minute when it is well."""
+
+    at: float = field(default_factory=time.monotonic)
+
+    def beat(self) -> None:
+        self.at = time.monotonic()
+
+    def quiet_for(self) -> float:
+        return time.monotonic() - self.at
 
 
 def system_jobs() -> Blueprint:
@@ -37,7 +65,7 @@ def system_jobs() -> Blueprint:
     return jobs
 
 
-def reading_jobs(work: Work) -> Blueprint:
+def reading_jobs(work: Work, pulse: Pulse | None = None) -> Blueprint:
     jobs = Blueprint()
 
     def document(org_id: object, document_id: object, attempt: object) -> ReadDocument:
@@ -51,6 +79,8 @@ def reading_jobs(work: Work) -> Blueprint:
     @jobs.task(name="rescue", queue="default", queueing_lock="rescue", pass_context=True)
     async def rescue(context: JobContext, timestamp: int) -> None:
         """Take over documents whose worker stopped halfway, so none says "Reading" forever."""
+        if pulse is not None:
+            pulse.beat()
         manager = context.app.job_manager
         for job in await manager.get_stalled_jobs(
             queue=READING, seconds_since_heartbeat=SILENT_SECONDS
@@ -70,6 +100,20 @@ def reading_jobs(work: Work) -> Blueprint:
                 await manager.finish_job(job, Status.FAILED, delete_job=False)
 
     return jobs
+
+
+@dataclass(frozen=True)
+class Waiting:
+    """How long a document's reading job has waited, and whether any worker is alive to take it."""
+
+    seconds: int | None
+    """Since the job was queued. None when no job is queued or running for the document."""
+    reader_running: bool
+
+    def slow(self, status: str) -> bool:
+        if status != "uploaded":
+            return False
+        return self.seconds is None or self.seconds >= SLOW_SECONDS
 
 
 class ReadingQueue:
@@ -92,13 +136,103 @@ class ReadingQueue:
         ).defer(org_id=str(org_id), document_id=str(document_id), attempt=attempt)
 
 
+def waiting(session: Session, document_id: UUID, status: str) -> Waiting:
+    """Only call this for a document the caller's organization owns: the queue has no RLS.
+
+    Asked only while a document waits to be picked up, the one time the answer matters.
+    """
+    if status != "uploaded":
+        return Waiting(seconds=None, reader_running=True)
+    seconds = session.execute(
+        text("""
+            select extract(epoch from now() - coalesce(
+                (select max(e.at) from procrastinate_events e
+                    where e.job_id = j.id and e.type = 'deferred'),
+                now()))::int
+            from procrastinate_jobs j
+            where j.queue_name = :queue and j.lock = :lock and j.status in ('todo', 'doing')
+            order by j.id desc limit 1
+        """),
+        {"queue": READING, "lock": str(document_id)},
+    ).scalar_one_or_none()
+    running = session.execute(
+        text("""
+            select exists (select 1 from procrastinate_workers
+                where last_heartbeat > now() - make_interval(secs => :silent))
+        """),
+        {"silent": SILENT_SECONDS},
+    ).scalar_one()
+    return Waiting(seconds=seconds, reader_running=bool(running))
+
+
+async def keep_working(
+    work: Callable[[], Awaitable[None]],
+    stopping: asyncio.Event,
+    pauses: Sequence[float] = PAUSES,
+    *,
+    pulse: Pulse | None = None,
+    quiet_seconds: float = QUIET_SECONDS,
+    look_every: float = LOOK_EVERY_SECONDS,
+) -> None:
+    """Run the worker until asked to stop, starting it again whenever it ends by itself.
+
+    Procrastinate stops the whole worker when one heartbeat fails, as it does when the database
+    closes an idle connection. Without this, receipts would wait to be read until someone noticed.
+    A connection can also die without a word, as when the computer sleeps, and leave the worker
+    waiting forever: with a pulse, a worker that has gone quiet is stopped and started again.
+    """
+    loop = asyncio.get_running_loop()
+    losses = 0
+
+    async def gone_quiet() -> None:
+        while pulse is None or pulse.quiet_for() < quiet_seconds:
+            await asyncio.sleep(look_every)
+
+    while not stopping.is_set():
+        started = loop.time()
+        if pulse is not None:
+            pulse.beat()
+        running = asyncio.ensure_future(work())
+        asked = asyncio.ensure_future(stopping.wait())
+        quiet = asyncio.ensure_future(gone_quiet())
+        await asyncio.wait({running, asked, quiet}, return_when=asyncio.FIRST_COMPLETED)
+        went_quiet = quiet.done() and not running.done()
+        quiet.cancel()
+        if stopping.is_set() or went_quiet:
+            running.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception, TimeoutError):
+                await asyncio.wait_for(running, LET_GO_SECONDS)
+        if stopping.is_set():
+            break
+        asked.cancel()
+        problem = None if went_quiet or running.cancelled() else running.exception()
+        if loop.time() - started >= GOOD_RUN_SECONDS:
+            losses = 0
+        pause = pauses[min(losses, len(pauses) - 1)]
+        losses += 1
+        log.warning(
+            "The worker stopped (%s). Starting it again in %s s",
+            "it went quiet"
+            if went_quiet
+            else type(problem).__name__
+            if problem
+            else "it lost the database",
+            pause,
+        )
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stopping.wait(), pause)
+
+
 def make_queue(
     database_url: str, variable: str = "DATABASE_URL", jobs: Sequence[tuple[str, Blueprint]] = ()
 ) -> App:
     url = parse_url(database_url, variable).set(drivername="postgresql")
+    url = url.update_query_dict({name: str(value) for name, value in KEEPALIVES.items()})
     app = App(
         connector=PsycopgConnector(
-            conninfo=url.render_as_string(hide_password=False), min_size=1, max_size=3
+            conninfo=url.render_as_string(hide_password=False),
+            min_size=1,
+            max_size=3,
         )
     )
     for namespace, blueprint in (("system", system_jobs()), *jobs):

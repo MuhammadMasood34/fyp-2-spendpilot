@@ -53,6 +53,8 @@ TEST_SEED, PAIRS = 20261217, 500
 # A second set, made on 18 December 2026 to check the rule that a match is never confident while
 # something else could fit. Nothing is tuned on it either.
 NEW_SEED = 20261218
+# Added in Phase 4A to check the rule about charges with no rate. Looked at once, never tuned on.
+THIRD_SEED = 20261219
 
 
 @dataclass
@@ -377,16 +379,16 @@ def summary(score: Score) -> dict[str, Any]:
 
 def run(results: Path) -> bool:
     """Print both scores, save every wrong and missed match, and say whether it passed."""
-    sample, more, fresh = samples(), made_up(), made_up(NEW_SEED)
+    sample, more, fresh, third = samples(), made_up(), made_up(NEW_SEED), made_up(THIRD_SEED)
     print("\nMatching receipts to bank charges. No model is used.")
-    for score in (sample, more, fresh):
+    for score in (sample, more, fresh, third):
         show(score)
     passed = conditions(sample)
     print()
     for name, ok in passed.items():
         print(f"  {'PASS' if ok else 'FAIL'}  {name}")
     file = results / "matching.json"
-    content = {score.name: summary(score) for score in (sample, more, fresh)}
+    content = {score.name: summary(score) for score in (sample, more, fresh, third)}
     file.write_text(json.dumps(content, indent=1, ensure_ascii=False) + "\n")
     print(f"\nSaved to apps/api/evals/{file.name}")
     return all(passed.values())

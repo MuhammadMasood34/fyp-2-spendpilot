@@ -302,3 +302,74 @@ def test_the_database_shows_nothing_of_a_document_that_is_gone(desk: Desk, boss:
     ReadDocument(work, uuid4(), UUID(document_id), 1).run()
     assert desk.requests == []
     assert boss.get(f"/v1/documents/{document_id}").json()["status"] == "uploaded"
+
+
+def _age_the_wait(urls: Urls, document_id: str, seconds: int) -> None:
+    rows(
+        urls,
+        "update procrastinate_events set at = now() - make_interval(secs => %s) where job_id in "
+        "(select id from procrastinate_jobs where lock = %s) returning id",
+        seconds,
+        document_id,
+    )
+
+
+@pytest.fixture
+def no_workers(urls: Urls) -> Any:
+    """Worker rows are shared by every test: start and end without any."""
+    rows(urls, "delete from procrastinate_workers returning id")
+    yield
+    rows(urls, "delete from procrastinate_workers returning id")
+
+
+@pytest.mark.usefixtures("no_workers")
+def test_a_receipt_waiting_over_30_seconds_says_so(boss: Person, desk: Desk, urls: Urls) -> None:
+    document_id = desk.add(boss, "01-cloudharbor-dec.pdf").json()["document"]["id"]
+    progress = boss.get(f"/v1/documents/{document_id}/events").json()
+    assert (progress["status"], progress["slow"], progress["reader_running"]) == (
+        "uploaded",
+        False,
+        False,
+    )
+    _age_the_wait(urls, document_id, 31)
+    assert boss.get(f"/v1/documents/{document_id}/events").json()["slow"] is True
+    assert boss.get(f"/v1/documents/{document_id}").json()["slow"] is True
+    rows(urls, "insert into procrastinate_workers (last_heartbeat) values (now()) returning id")
+    assert boss.get(f"/v1/documents/{document_id}/events").json()["reader_running"] is True
+
+
+@pytest.mark.usefixtures("no_workers")
+def test_a_reader_silent_for_a_minute_does_not_count(boss: Person, urls: Urls, desk: Desk) -> None:
+    document_id = desk.add(boss, "01-cloudharbor-dec.pdf").json()["document"]["id"]
+    rows(
+        urls,
+        "insert into procrastinate_workers (last_heartbeat) "
+        "values (now() - interval '2 minutes') returning id",
+    )
+    assert boss.get(f"/v1/documents/{document_id}/events").json()["reader_running"] is False
+
+
+def test_a_slow_receipt_can_be_tried_again_and_a_lost_job_is_queued_again(
+    boss: Person, desk: Desk, urls: Urls
+) -> None:
+    name = "01-cloudharbor-dec.pdf"
+    document_id = desk.add(boss, name).json()["document"]["id"]
+    early = boss.post(f"/v1/documents/{document_id}/retry")
+    assert early.status_code == 409
+    # The job is lost, as when a queue is emptied by hand: the receipt is slow at once.
+    rows(urls, "delete from procrastinate_jobs where lock = %s returning id", document_id)
+    assert boss.get(f"/v1/documents/{document_id}/events").json()["slow"] is True
+    again = boss.post(f"/v1/documents/{document_id}/retry")
+    assert again.status_code == 200, again.text
+    assert (again.json()["status"], again.json()["slow"]) == ("uploaded", False)
+    queued = rows(
+        urls, "select args->>'attempt' from procrastinate_jobs where lock = %s", document_id
+    )
+    assert queued == [("2",)]
+    # Trying again while that job still waits adds no second one.
+    _age_the_wait(urls, document_id, 31)
+    assert boss.post(f"/v1/documents/{document_id}/retry").status_code == 200
+    assert len(rows(urls, "select id from procrastinate_jobs where lock = %s", document_id)) == 1
+    work = desk.work(lambda body: httpx2.Response(200, json=answer(name, body["model"])))
+    asyncio.run(_run_reading_jobs(urls, work))
+    assert boss.get(f"/v1/documents/{document_id}").json()["status"] == "ready"

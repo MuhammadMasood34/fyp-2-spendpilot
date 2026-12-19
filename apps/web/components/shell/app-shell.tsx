@@ -11,6 +11,7 @@ import { useMe } from "@/lib/queries";
 import { signOut } from "@/lib/sign-out";
 import { chosenOrganization } from "@/lib/stored";
 import { UploadsProvider } from "@/lib/uploads";
+import { SampleBanner } from "./sample-banner";
 import { Sidebar, SidebarFrame } from "./sidebar";
 
 const grid = "min-h-dvh grid-cols-[216px_minmax(0,1fr)] min-[761px]:grid";
@@ -79,7 +80,12 @@ function WithOrganization({ children }: { children: ReactNode }) {
       <div className={grid}>
         <Sidebar me={me.data} />
         <UploadsProvider>
-          <main className={path === "/inbox" ? "min-w-0" : main}>{children}</main>
+          <main className={path === "/inbox" ? "min-w-0" : main}>
+            <div className={path === "/inbox" ? "px-4 pt-4 empty:hidden" : undefined}>
+              <SampleBanner />
+            </div>
+            {children}
+          </main>
         </UploadsProvider>
       </div>
     </OrganizationProvider>

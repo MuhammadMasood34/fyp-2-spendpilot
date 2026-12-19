@@ -26,7 +26,7 @@ from app.domain.matching import (
 from app.domain.money import Currency
 from app.domain.rates import Rate
 
-USD, PKR = Currency.USD, Currency.PKR
+USD, PKR, AED = Currency.USD, Currency.PKR, Currency.AED
 SPACE = UUID(int=7)
 CARD, OTHER_CARD = uuid5(SPACE, "card"), uuid5(SPACE, "other card")
 NOW = datetime(2026, 9, 30, tzinfo=UTC)
@@ -311,6 +311,26 @@ def test_a_charge_that_could_not_be_proposed_is_no_rival() -> None:
     best = charge("best", "SUMMIT DESIGN STUDIO", DAY, 250000)
     unrelated = charge("unrelated", "MARINA DENTAL", DAY, 250000)
     (found,) = propose([bill], [best, unrelated], RATES, NOTHING)
+    assert found.confident
+
+
+def test_never_confident_while_a_charge_with_no_rate_could_be_the_one() -> None:
+    """Its amount can't be checked yet, so it can't be ruled out (the owner's rule of 19 December
+    2026). It is never proposed itself either."""
+    bill = receipt("bill", "Summit Design Studio", DAY, 250000)
+    best = charge("best", "SUMMIT DESIGN STUDIO", DAY, 250000)
+    unpriced = ChargeFacts(uuid5(SPACE, "dirhams"), CARD, DAY, "SUMMIT DESIGN STUDIO", AED, 3100)
+    assert score_pair(bill, unpriced, RATES, NOTHING).reasons.amount is AmountFit.NO_RATE
+    (found,) = propose([bill], [best, unpriced], RATES, NOTHING)
+    assert found.charge_id == best.id
+    assert not found.confident
+
+
+def test_a_charge_with_no_rate_from_another_vendor_is_no_rival() -> None:
+    bill = receipt("bill", "Summit Design Studio", DAY, 250000)
+    best = charge("best", "SUMMIT DESIGN STUDIO", DAY, 250000)
+    unpriced = ChargeFacts(uuid5(SPACE, "dirhams"), CARD, DAY, "MARINA DENTAL", AED, 3100)
+    (found,) = propose([bill], [best, unpriced], RATES, NOTHING)
     assert found.confident
 
 

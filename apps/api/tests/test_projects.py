@@ -55,6 +55,7 @@ def test_creating_an_organization_makes_you_its_owner(boss: Person, database: Da
             "base_currency": "USD",
             "timezone": "Asia/Karachi",
             "role": "owner",
+            "is_sample": False,
         }
     ]
     assert [event["action"] for event in events(database, boss)] == ["organization.created"]

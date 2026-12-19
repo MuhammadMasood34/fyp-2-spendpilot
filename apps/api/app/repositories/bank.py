@@ -19,6 +19,7 @@ from app.models import (
     FxRate,
     Match,
     Receipt,
+    SplitSet,
     StatementImport,
     Vendor,
 )
@@ -132,6 +133,15 @@ class ChargeRepository(TenantRepository[Charge]):
             .with_for_update()
         ).all()
 
+    def valued_in_other_currencies(self, base: Currency) -> Sequence[Charge]:
+        """Charges in another currency that already have a booked value."""
+        return self._session.scalars(
+            self._rows()
+            .where(Charge.currency != base.value, Charge.base_amount_minor.is_not(None))
+            .order_by(Charge.posted_on, Charge.id)
+            .with_for_update()
+        ).all()
+
     def without_value(self) -> list[tuple[str, date]]:
         """The currency and day of every charge that is waiting for a rate."""
         rows = self._session.execute(
@@ -175,6 +185,35 @@ class ChargeRepository(TenantRepository[Charge]):
             .where(Charge.org_id == self._org_id, *where)
         ).one()
         return Totals(row[0], int(row[1]), row[2])
+
+    def daily(self, first: date, after: date) -> dict[date, int]:
+        """Booked value per day. A charge without a rate is left out, never counted as zero."""
+        rows = self._session.execute(
+            select(Charge.posted_on, func.sum(Charge.base_amount_minor))
+            .where(
+                Charge.org_id == self._org_id,
+                Charge.posted_on >= first,
+                Charge.posted_on < after,
+                Charge.base_amount_minor.is_not(None),
+            )
+            .group_by(Charge.posted_on)
+        )
+        return {row[0]: int(row[1] or 0) for row in rows}
+
+    def unsplit_total(self, first: date, after: date) -> int:
+        """Booked value of the month's charges that no project has yet."""
+        split = exists().where(
+            SplitSet.org_id == Charge.org_id, SplitSet.charge_id == Charge.id, SplitSet.is_current
+        )
+        total = self._session.scalar(
+            select(func.coalesce(func.sum(Charge.base_amount_minor), 0)).where(
+                Charge.org_id == self._org_id,
+                Charge.posted_on >= first,
+                Charge.posted_on < after,
+                ~split,
+            )
+        )
+        return int(total or 0)
 
     def months(self) -> list[date]:
         month = func.date_trunc("month", Charge.posted_on)

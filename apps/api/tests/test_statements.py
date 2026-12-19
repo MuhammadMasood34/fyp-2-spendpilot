@@ -144,6 +144,20 @@ def test_unclear_files_are_asked_about_and_the_answers_are_remembered(boss: Pers
     assert other["questions"], "another account has its own answers"
 
 
+def test_a_dr_cr_column_is_read_and_remembered(boss: Person) -> None:
+    account = open_account(boss)
+    file = "Date,Narration,Amount,Dr/Cr\n13/12/2026,SHOP,1000,DR\n14/12/2026,BACK,250,CR\n"
+    seen = preview(boss, account, file)
+    assert seen["questions"] == []
+    assert seen["mapping"]["sign"] == 3
+    assert bring_in(boss, account, file)["new"] == 2
+    assert charge_called(boss, "SHOP")["amount"] == pkr(100_000)
+    assert charge_called(boss, "BACK")["amount"] == pkr(-25_000)
+    later = preview(boss, account, "Date,Narration,Amount,Dr/Cr\n15/12/2026,MORE,5,DR\n")
+    assert later["remembered"]
+    assert later["lines"][0]["amount"] == pkr(500)
+
+
 def test_choosing_another_header_row_looks_at_its_titles(boss: Person) -> None:
     account = open_account(boss)
     file = "Made,up,titles\nDate,Description,Amount\n13/12/2026,SHOP,10 Dr\n"

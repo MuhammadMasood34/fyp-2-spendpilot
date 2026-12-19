@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.domain.money import Currency
 from app.errors import ApiError
+from app.fx import RateFinder
 from app.repositories.people import Person, Seat, UserRepository, identify
 from app.schemas import Role
 
@@ -45,6 +46,8 @@ class OrgCaller:
     role: Role
     currency: Currency
     timezone: str
+    rates: RateFinder | None = None
+    is_sample: bool = False
 
     @property
     def sees_only(self) -> UUID | None:
@@ -96,6 +99,9 @@ def _org_caller(
         role=Role(seat.role),
         currency=Currency(seat.base_currency),
         timezone=seat.timezone,
+        # A sample company keeps its made-up rates: nothing is fetched for it.
+        rates=None if seat.is_sample else request.app.state.rates,
+        is_sample=seat.is_sample,
     )
 
 

@@ -39,7 +39,9 @@ class Approvals:
         self._caller = caller
         self._session = caller.session
         self._org_id = caller.org_id
-        self.bank = bank or Bank(caller.session, caller.org_id, caller.user.id, caller.currency)
+        self.bank = bank or Bank(
+            caller.session, caller.org_id, caller.user.id, caller.currency, caller.rates
+        )
         self.splits: SplitBook = self.bank.splits
         self.book = ReceiptBook(caller.session, caller.org_id, caller.user.id)
 

@@ -29,7 +29,7 @@ from app.domain.amounts import parse_amount
 from app.domain.cards import mask_card_numbers
 from app.domain.dates import today_in
 from app.domain.money import Currency
-from app.domain.rates import Rate
+from app.domain.rates import Rate, check_typed
 from app.domain.statement import (
     Mapping,
     ReadStatement,
@@ -39,7 +39,7 @@ from app.domain.statement import (
     suggest,
     table_of,
 )
-from app.errors import ApiError, not_found
+from app.errors import ApiError, not_found, stale
 from app.idempotency import IdempotencyHeader, create_once
 from app.models import Account, Charge
 from app.repositories.bank import (
@@ -50,14 +50,17 @@ from app.repositories.bank import (
     has_match,
     says,
 )
+from app.repositories.people import OrganizationRepository
 from app.repositories.tenant import database_now
 from app.schemas import (
+    AccountEdit,
     AccountIn,
     AccountOut,
     CashLookalike,
     ChargeDetail,
     ChargePage,
     ChargeStatus,
+    Holder,
     Page,
     RateIn,
     RateOut,
@@ -96,7 +99,7 @@ def _mapping(text: str) -> StatementMapping | None:
 
 
 def bank_of(caller: OrgCaller) -> Bank:
-    return Bank(caller.session, caller.org_id, caller.user.id, caller.currency)
+    return Bank(caller.session, caller.org_id, caller.user.id, caller.currency, caller.rates)
 
 
 # Accounts
@@ -142,6 +145,60 @@ def create_account(
         returns=AccountOut,
         create=create,
     )
+
+
+@router.get("/accounts/holders")
+def list_holders(caller: OwnerDep) -> list[Holder]:
+    """The people who can hold a card: everyone in the organization."""
+    people = OrganizationRepository(caller.session).people(caller.org_id)
+    return [Holder(id=person_id, name=name) for person_id, name in people]
+
+
+@router.patch("/accounts/{account_id}")
+def edit_account(account_id: UUID, body: AccountEdit, caller: OwnerDep) -> AccountOut:
+    """Rename an account, or say whose card it is. Its currency and kind never change."""
+    account = AccountRepository(caller.session, caller.org_id).get_for_update(account_id)
+    if account is None:
+        raise not_found("account")
+    if account.version != body.version:
+        raise stale("account")
+    sent = body.model_fields_set
+    wanted: dict[str, Any] = {}
+    if "name" in sent:
+        if body.name is None:
+            raise ApiError(422, "name_required", "Give the account a name.", "name")
+        wanted["name"] = mask_card_numbers(body.name)
+    if "last4" in sent:
+        wanted["last4"] = body.last4
+    if "holder_user_id" in sent:
+        if account.kind == "cash" and body.holder_user_id is not None:
+            raise ApiError(422, "cash_account", "Cash has no card holder.", "holder_user_id")
+        if body.holder_user_id is not None and (
+            OrganizationRepository(caller.session).membership(caller.org_id, body.holder_user_id)
+            is None
+        ):
+            raise ApiError(
+                422, "unknown_person", "Choose someone in this organization.", "holder_user_id"
+            )
+        wanted["holder_user_id"] = body.holder_user_id
+    changes = {name: value for name, value in wanted.items() if getattr(account, name) != value}
+    if not changes:
+        return account_out(account)
+    before = audit.snapshot(account)
+    for name, value in changes.items():
+        setattr(account, name, value)
+    account.version += 1
+    caller.session.flush()
+    audit.record(
+        caller.session,
+        org_id=caller.org_id,
+        actor_id=caller.user.id,
+        action="account.updated",
+        entity_id=account.id,
+        before=before,
+        after=audit.snapshot(account),
+    )
+    return account_out(account)
 
 
 # Statements
@@ -200,11 +257,12 @@ def import_statement(
 ) -> StatementImported:
     """Read the file again and save what is new. The same file twice adds nothing."""
     bank = bank_of(caller)
-    bank.take_turns()
     account = _account(caller, account_id, for_import=True)
     table, read, _ = _read(caller, account, file, _mapping(mapping))
     if read.questions:
         raise ApiError(422, "unanswered", "Answer the questions about this file first.", "mapping")
+    currency = Currency(account.currency)
+    bank.take_turns(also=[(currency, caller.currency, row.posted_on) for row in read.rows])
     titles = _masked(table[read.mapping.header_row])
     saved, already = bank.import_statement(account, read, titles, hashlib.sha256(file).hexdigest())
     lookalikes: list[CashLookalike] = []
@@ -299,6 +357,8 @@ def list_charges(
     cursor: str | None = None,
 ) -> ChargePage:
     bank = bank_of(caller)
+    # Charges still waiting for a rate get one now if the service has it. Asked once an hour.
+    bank.fetch_rates_for([])
     where: list[ColumnElement[bool]] = []
     if status is ChargeStatus.MATCHED:
         where.append(has_match(CONFIRMED))
@@ -336,6 +396,7 @@ def list_charges(
 @router.get("/charges/{charge_id}")
 def get_charge(charge_id: UUID, caller: OwnerDep) -> ChargeDetail:
     bank = bank_of(caller)
+    bank.fetch_rates_for([])
     row = bank.charges.opened(charge_id)
     if row is None:
         raise not_found("charge")
@@ -420,8 +481,8 @@ def add_rate(
 
     def create() -> tuple[UUID, RateOut]:
         bank = bank_of(caller)
+        rate = _rate(body, caller)  # Checked first: it may ask the rates service.
         bank.take_turns()
-        rate = _rate(body, caller)
         plan = bank.plan_rate(rate)
         if body.confirmed_matches != plan.confirmed_count:
             count = plan.confirmed_count
@@ -456,6 +517,34 @@ def _rate(body: RateIn, caller: OrgCaller) -> Rate:
         raise ApiError(422, "same_currency", "Choose two different currencies.", "quote")
     if body.on > today_in(caller.timezone, now):
         raise ApiError(422, "future_date", "This date hasn't happened yet.", "on")
-    return Rate(
+    rate = Rate(
         body.on, body.base, body.quote, Decimal(body.rate), mask_card_numbers(body.source), now
     )
+    _believable(rate, bank_of(caller).recent_rate(rate.base, rate.quote, rate.on))
+    return rate
+
+
+def _believable(rate: Rate, recent: Rate | None) -> None:
+    """Refuse a rate typed the wrong way round, or far from a recent one."""
+    verdict = check_typed(rate.rate, recent.rate if recent else None)
+    if verdict is None:
+        return
+    assert recent is not None or verdict == "far"  # noqa: S101 - only far without a reference
+    if recent is None:
+        raise ApiError(422, "unlikely_rate", "A rate must be more than zero.", "rate")
+    # Said the way people say it: how much of the weaker currency one of the stronger buys.
+    one, other, value = (
+        (recent.base, recent.quote, recent.rate)
+        if recent.rate >= 1
+        else (recent.quote, recent.base, 1 / recent.rate)
+    )
+    usual = f"1 {one} is about {rate_text(value.quantize(Decimal('0.01')))} {other}"
+    when = f" on {recent.on:%-d %b %Y}"
+    if verdict == "backwards":
+        raise ApiError(
+            422,
+            "backwards_rate",
+            f"That looks backwards: {usual}{when}. Type how many {other} one {one} buys.",
+            "rate",
+        )
+    raise ApiError(422, "unlikely_rate", f"That is far from recent rates: {usual}{when}.", "rate")

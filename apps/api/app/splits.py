@@ -421,6 +421,7 @@ class SplitBook:
         lines = list(receipt.lines) if receipt else []
         for found in (
             self._from_rule(vendor_id, vendor, lines),
+            self._from_only_project(),
             self._from_lines(lines),
             self._from_last_splits(vendor_id, vendor, charge.id),
             self._from_uploader(receipt),
@@ -550,6 +551,19 @@ class SplitBook:
             parts=[SplitPartIn(project_id=project.id, share_bp=WHOLE)],
         )
         return (SuggestionSource.UPLOADER, reason, SplitMethod.PERCENTAGE, None, choice)
+
+    def _from_only_project(self) -> _Found:
+        """With one project there is nothing to choose, and nothing to say about headcount."""
+        active = self.active()
+        if len(active) != 1:
+            return None
+        (project,) = active
+        choice = SplitIn(
+            method=SplitMethod.PERCENTAGE,
+            parts=[SplitPartIn(project_id=project.id, share_bp=WHOLE)],
+        )
+        reason = f"All of this goes to {project.name}."
+        return (SuggestionSource.ONLY_PROJECT, reason, SplitMethod.PERCENTAGE, None, choice)
 
     def _from_headcount(self) -> _Found:
         counted = [project for project in self.active() if project.headcount]

@@ -405,9 +405,29 @@ def test_suggestions_come_in_the_owners_order_and_say_where_from(
 def test_with_nothing_to_go_on_a_person_is_asked(owner: MakePerson) -> None:
     boss = owner("Quiet Studio", "PKR")
     make_project(boss, "Harbor")  # no headcount
+    make_project(boss, "Souk", client="Souk Market")
     bring_in(boss, open_account(boss), STATEMENT)
     internet = charge_called(boss, "OFFICE INTERNET")
     assert boss.get(f"/v1/charges/{internet['id']}/split").json()["suggestion"] is None
+
+
+def test_with_one_project_all_of_it_goes_there_and_headcount_is_not_mentioned(
+    owner: MakePerson,
+) -> None:
+    boss = owner("Luna Logistics", "PKR")
+    make_project(boss, "Logistics", client="Talha", headcount=1)
+    archived = make_project(boss, "Old work", client="Talha", headcount=3)
+    gone = boss.patch(
+        f"/v1/projects/{archived['id']}", {"version": archived["version"], "archived": True}
+    )
+    assert gone.status_code == 200, gone.text
+    bring_in(boss, open_account(boss), STATEMENT)
+    internet = charge_called(boss, "OFFICE INTERNET")
+    found = boss.get(f"/v1/charges/{internet['id']}/split").json()["suggestion"]
+    assert found["source"] == "only_project"
+    assert found["reason"] == "All of this goes to Logistics."
+    assert "headcount" not in found["reason"].lower()
+    assert [line["share_bp"] for line in found["lines"]] == [10_000]
 
 
 # Approving
@@ -525,10 +545,24 @@ def test_included_lines_never_go_on_a_client_statement(studio: Studio) -> None:
         boss, charge["id"], shares((studio.harbor["id"], 5_000), (retainer["id"], 5_000))
     ).json()
     assert [line["billing"] for line in saved["current"]["lines"]] == ["billable", "included"]
-    assert statement_for(boss, retainer["id"], "2026-12-01")["lines"] == []
+    refused = boss.post(f"/v1/projects/{retainer['id']}/statements", {"period": "2026-12-01"})
+    assert (refused.status_code, refused.json()["code"]) == (409, "nothing_to_bill")
     assert len(statement_for(boss, studio.harbor["id"], "2026-12-01")["lines"]) == 1
     internal = split_charge(boss, charge["id"], shares((studio.internal["id"], 10_000))).json()
     assert internal["current"]["lines"][0]["billing"] == "internal"
+
+
+def test_issuing_leaves_no_empty_draft_behind(studio: Studio) -> None:
+    boss = studio.boss
+    studio.bank()
+    charge = charge_called(boss, "CODEVAULT")
+    split_charge(boss, charge["id"], shares((studio.harbor["id"], 10_000)))
+    statement = statement_for(boss, studio.harbor["id"], "2026-12-01")
+    assert issue(boss, statement).status_code == 200
+    again = boss.post(f"/v1/projects/{studio.harbor['id']}/statements", {"period": "2026-12-01"})
+    assert (again.status_code, again.json()["code"]) == (409, "nothing_to_bill")
+    listed = boss.get(f"/v1/projects/{studio.harbor['id']}/statements").json()
+    assert [item["state"] for item in listed] == ["issued"]
 
 
 def test_a_statement_cell_never_runs_as_a_formula(studio: Studio, urls: Urls) -> None:

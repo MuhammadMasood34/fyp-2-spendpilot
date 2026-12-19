@@ -84,6 +84,7 @@ type SplitChange =
 export function useChangeSplit() {
   const { id } = useOrganization();
   const changed = useSpendChanged();
+  const queries = useQueryClient();
   return useMutation({
     mutationFn: (change: SplitChange) => {
       const params = { header: { "X-Org-Id": id }, path: { charge_id: change.chargeId } };
@@ -92,7 +93,14 @@ export function useChangeSplit() {
       }
       return send(api.POST("/v1/charges/{charge_id}/split/restore", { params, body: change.body }));
     },
-    onSuccess: changed,
+    onSuccess: (panel, change) => {
+      // The answer is the charge's split as saved: shown at once, not after the charge is
+      // fetched again, so nothing on screen is based on the version before.
+      queries.setQueryData<Schemas["ChargeDetail"]>([...bankKey(id), "charge", change.chargeId], (old) =>
+        old ? { ...old, splitting: panel } : old,
+      );
+      changed();
+    },
   });
 }
 

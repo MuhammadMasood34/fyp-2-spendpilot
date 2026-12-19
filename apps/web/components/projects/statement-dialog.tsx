@@ -17,7 +17,12 @@ import { formatDay, formatMonth } from "@/lib/words";
 
 type Statement = components["schemas"]["StatementOut"];
 
-type Props = { projectId: string; statementId: string | null; period: string; onClose: () => void };
+type Props = {
+  projectId: string;
+  statementId: string | null;
+  period: string;
+  onClose: () => void;
+};
 
 /** "Expenses for Harbor", as in the prototype. A draft follows the splits; issuing locks it. */
 export function StatementDialog({ projectId, statementId, period, onClose }: Props) {
@@ -40,7 +45,10 @@ export function StatementDialog({ projectId, statementId, period, onClose }: Pro
       wide
       onClose={onClose}
       title={data ? `Expenses for ${data.project_name}` : "Client statement"}
-      detail={data && `${formatMonth(data.period)}, from ${data.organization_name}${data.client_name ? ` to ${data.client_name}` : ""}`}
+      detail={
+        data &&
+        `${formatMonth(data.period)}, from ${data.organization_name}${data.client_name ? ` to ${data.client_name}` : ""}`
+      }
     >
       {data ? (
         <Body key={`${data.id}-${data.version}`} statement={data} onClose={onClose} />
@@ -61,6 +69,7 @@ function Body({ statement, onClose }: { statement: Statement; onClose: () => voi
   const say = useToast();
   const [markup, setMarkup] = useState(shareToInput(statement.markup_bp));
   const draft = statement.state === "draft";
+  const [asking, setAsking] = useState<"issue" | "void" | null>(null);
   const markupBp = parseShare(markup);
   const typedMarkupChanged = markupBp !== undefined && markupBp !== statement.markup_bp;
   const body = { version: statement.version, markup_bp: statement.markup_bp };
@@ -72,7 +81,9 @@ function Body({ statement, onClose }: { statement: Statement; onClose: () => voi
   return (
     <>
       {statement.state === "issued" && (
-        <Note tone="good">Issued. Its lines are locked: their splits can&apos;t change until it is voided.</Note>
+        <Note tone="good">
+          Issued. Its lines are locked: their splits can&apos;t change until it is voided.
+        </Note>
       )}
       {statement.state === "voided" && (
         <Note>Voided. Its lines are free again, and it stays here in the history.</Note>
@@ -107,19 +118,33 @@ function Body({ statement, onClose }: { statement: Statement; onClose: () => voi
               </tr>
             ))}
             <tr>
-              <Td colSpan={3} className="max-[760px]:hidden">Costs</Td>
-              <Td colSpan={2} className="pl-0 min-[761px]:hidden">Costs</Td>
+              <Td colSpan={3} className="max-[760px]:hidden">
+                Costs
+              </Td>
+              <Td colSpan={2} className="pl-0 min-[761px]:hidden">
+                Costs
+              </Td>
               <Td className="text-right whitespace-nowrap tabular-nums">{formatMoney(statement.costs)}</Td>
             </tr>
             <tr>
-              <Td colSpan={3} className="max-[760px]:hidden">Handling, {formatShare(statement.markup_bp)}</Td>
-              <Td colSpan={2} className="pl-0 min-[761px]:hidden">Handling, {formatShare(statement.markup_bp)}</Td>
+              <Td colSpan={3} className="max-[760px]:hidden">
+                Handling, {formatShare(statement.markup_bp)}
+              </Td>
+              <Td colSpan={2} className="pl-0 min-[761px]:hidden">
+                Handling, {formatShare(statement.markup_bp)}
+              </Td>
               <Td className="text-right whitespace-nowrap tabular-nums">{formatMoney(statement.markup)}</Td>
             </tr>
             <tr className="font-medium">
-              <Td colSpan={3} className="max-[760px]:hidden">To invoice</Td>
-              <Td colSpan={2} className="pl-0 min-[761px]:hidden">To invoice</Td>
-              <Td className="text-right whitespace-nowrap tabular-nums">{formatMoney(statement.to_invoice)}</Td>
+              <Td colSpan={3} className="max-[760px]:hidden">
+                To invoice
+              </Td>
+              <Td colSpan={2} className="pl-0 min-[761px]:hidden">
+                To invoice
+              </Td>
+              <Td className="text-right whitespace-nowrap tabular-nums">
+                {formatMoney(statement.to_invoice)}
+              </Td>
             </tr>
           </tbody>
         </Table>
@@ -140,7 +165,11 @@ function Body({ statement, onClose }: { statement: Statement; onClose: () => voi
               busy={change.isPending}
               onClick={() =>
                 change.mutate(
-                  { action: "markup", statementId: statement.id, body: { ...body, markup_bp: markupBp } },
+                  {
+                    action: "markup",
+                    statementId: statement.id,
+                    body: { ...body, markup_bp: markupBp },
+                  },
                   done("Changed the handling"),
                 )
               }
@@ -150,26 +179,56 @@ function Body({ statement, onClose }: { statement: Statement; onClose: () => voi
           )}
         </div>
       )}
+      {asking && (
+        <div
+          role="alertdialog"
+          aria-label={asking === "issue" ? "Issue this statement?" : "Void this statement?"}
+          className="mt-[18px] rounded-card border border-line-strong bg-sheet p-3.5"
+        >
+          <p className="font-medium">
+            {asking === "issue"
+              ? `Issue this statement for ${formatMoney(statement.to_invoice)}?`
+              : "Void this statement?"}
+          </p>
+          <p className="text-ink-2">
+            {asking === "issue"
+              ? "Its lines are locked: their splits can't change until it is voided."
+              : "It stays in the history, marked voided, and its lines are free for another statement."}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button
+              look="primary"
+              busy={change.isPending}
+              onClick={() =>
+                change.mutate(
+                  { action: asking, statementId: statement.id, body },
+                  {
+                    ...done(asking === "issue" ? "Issued the statement" : "Voided the statement"),
+                    onSettled: () => setAsking(null),
+                  },
+                )
+              }
+            >
+              {asking === "issue" ? "Issue it" : "Void it"}
+            </Button>
+            <Button disabled={change.isPending} onClick={() => setAsking(null)}>
+              {asking === "issue" ? "Not yet" : "Keep it"}
+            </Button>
+          </div>
+        </div>
+      )}
       <div className="mt-[18px] flex flex-wrap gap-2">
         {draft && (
           <Button
             look="primary"
-            busy={change.isPending}
-            disabled={statement.lines.length === 0 || typedMarkupChanged}
-            onClick={() =>
-              change.mutate({ action: "issue", statementId: statement.id, body }, done("Issued the statement"))
-            }
+            disabled={statement.lines.length === 0 || typedMarkupChanged || asking !== null}
+            onClick={() => setAsking("issue")}
           >
             Issue
           </Button>
         )}
         {statement.state === "issued" && (
-          <Button
-            busy={change.isPending}
-            onClick={() =>
-              change.mutate({ action: "void", statementId: statement.id, body }, done("Voided the statement"))
-            }
-          >
+          <Button disabled={asking !== null} onClick={() => setAsking("void")}>
             Void
           </Button>
         )}
