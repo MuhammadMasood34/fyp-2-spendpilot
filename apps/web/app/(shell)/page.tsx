@@ -1,10 +1,8 @@
 import type { Metadata } from "next";
-import { OverviewScreen } from "@/components/overview/overview-screen";
+import { HomeScreen } from "@/components/simple/home";
 
-export const metadata: Metadata = { title: "Overview" };
+export const metadata: Metadata = { title: "Home" };
 
-export default async function OverviewPage({ searchParams }: PageProps<"/">) {
-  const { month } = await searchParams;
-  const chosen = typeof month === "string" && /^\d{4}-\d{2}-\d{2}$/.test(month) ? month : null;
-  return <OverviewScreen month={chosen} />;
+export default function HomePage() {
+  return <HomeScreen />;
 }

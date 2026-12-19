@@ -19,8 +19,8 @@ describe("keyMaker", () => {
 describe("nextPage", () => {
   it("allows our own pages", () => expect(nextPage("/invite")).toBe("/invite"));
   it.each(["https://evil.example", "//evil.example", "/\\evil.example", "javascript:x", ["/team"], undefined])(
-    "sends %j to the Inbox",
-    (wanted) => expect(nextPage(wanted)).toBe("/inbox"),
+    "sends %j to Home",
+    (wanted) => expect(nextPage(wanted)).toBe("/"),
   );
 });
 

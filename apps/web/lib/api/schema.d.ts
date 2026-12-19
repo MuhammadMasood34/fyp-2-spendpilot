@@ -79,6 +79,23 @@ export interface paths {
         patch: operations["edit_account"];
         trace?: never;
     };
+    "/v1/bank-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bank Check */
+        get: operations["bank_check"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/charges": {
         parameters: {
             query?: never;
@@ -107,6 +124,26 @@ export interface paths {
         get: operations["get_charge"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/charges/{charge_id}/no-receipt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Count Without Receipt
+         * @description "I don't have it": count a bank payment without its receipt, for one project.
+         */
+        post: operations["count_without_receipt"];
         delete?: never;
         options?: never;
         head?: never;
@@ -300,6 +337,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/documents/{document_id}/plain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * View Receipt
+         * @description One receipt as the simple screen shows it: what was read, its payment and its projects.
+         */
+        get: operations["view_receipt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/documents/{document_id}/reject": {
         parameters: {
             query?: never;
@@ -397,6 +454,26 @@ export interface paths {
          * @description Say what a rate would fill in or change, before it is added.
          */
         post: operations["preview_rate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/home": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Home
+         * @description The month's saved costs, what needs a person, and where the money went.
+         */
+        get: operations["get_home"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -637,6 +714,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/project-costs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Project Costs */
+        get: operations["project_costs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/project-names": {
         parameters: {
             query?: never;
@@ -693,6 +787,63 @@ export interface paths {
         patch: operations["edit_project"];
         trace?: never;
     };
+    "/v1/projects/{project_id}/bill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Project Bill
+         * @description The month's costs for the client, with your fee added.
+         */
+        get: operations["project_bill"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/bill.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Project Bill Csv
+         * @description The bill as a spreadsheet. A cell can never run as a formula.
+         */
+        get: operations["project_bill_csv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/costs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Project Cost */
+        get: operations["project_cost"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/statements": {
         parameters: {
             query?: never;
@@ -726,6 +877,26 @@ export interface paths {
         };
         /** Project Summary */
         get: operations["project_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/receipt-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Receipts
+         * @description Receipts to check, and saved ones. A member sees only their own.
+         */
+        get: operations["list_receipts"];
         put?: never;
         post?: never;
         delete?: never;
@@ -846,6 +1017,46 @@ export interface paths {
          * @description Remove the cash charge and its split. The history keeps them.
          */
         post: operations["undo_paid_in_cash"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/receipts/{receipt_id}/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save Receipt
+         * @description Save the projects, confirm the bank payment if there is one, and approve, in one press.
+         */
+        post: operations["save_receipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/receipts/{receipt_id}/use-bank": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Use Bank Amount
+         * @description A receipt saved before its statement moves to its bank payment, so it counts once.
+         */
+        post: operations["use_bank_amount"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1147,6 +1358,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Subscriptions
+         * @description Payments that repeat every month, found from the bank statement.
+         */
+        get: operations["list_subscriptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/vendors": {
         parameters: {
             query?: never;
@@ -1272,6 +1503,63 @@ export interface components {
             split?: components["schemas"]["SplitIn"] | null;
             /** Version */
             version: number;
+        };
+        /** BankCheckOut */
+        BankCheckOut: {
+            /** Found */
+            found: components["schemas"]["BankRow"][];
+            /** Has */
+            has: components["schemas"]["BankRow"][];
+            /** Has Statement */
+            has_statement: boolean;
+            /** Missing */
+            missing: components["schemas"]["BankRow"][];
+        };
+        /** BankRow */
+        BankRow: {
+            amount: components["schemas"]["SignedMoney"];
+            /**
+             * Charge Id
+             * Format: uuid
+             */
+            charge_id: string;
+            /** Document Id */
+            document_id: string | null;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /**
+             * On
+             * Format: date
+             */
+            on: string;
+            /** Receipt Id */
+            receipt_id: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "missing" | "has" | "check" | "found";
+        };
+        /** BillOut */
+        BillOut: {
+            /** Client Name */
+            client_name: string | null;
+            fee: components["schemas"]["SignedMoney"];
+            /** Fee Percent */
+            fee_percent: number;
+            /** Lines */
+            lines: components["schemas"]["CostLine"][];
+            /**
+             * Month
+             * Format: date
+             */
+            month: string;
+            /** Project */
+            project: string;
+            subtotal: components["schemas"]["SignedMoney"];
+            total: components["schemas"]["SignedMoney"];
         };
         /**
          * Billing
@@ -1453,6 +1741,23 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** CostLine */
+        CostLine: {
+            amount: components["schemas"]["SignedMoney"];
+            /** Document Id */
+            document_id: string | null;
+            /** Kind */
+            kind: string;
+            /** Note */
+            note: ("cash" | "waiting" | "no_receipt") | null;
+            /**
+             * On
+             * Format: date
+             */
+            on: string;
+            /** Vendor */
+            vendor: string;
+        };
         /**
          * Currency
          * @description Supported currencies. The web app knows how to write each one.
@@ -1577,6 +1882,18 @@ export interface components {
          * @enum {string}
          */
         Doubt: "missing" | "not_readable" | "hard_to_read" | "no_quote" | "not_on_page" | "quote_differs" | "does_not_add_up" | "not_confirmed" | "reads_disagree" | "date_ambiguous" | "date_in_future" | "date_too_old" | "currency_unclear";
+        /** DuplicateOf */
+        DuplicateOf: {
+            /** Added By */
+            added_by: string | null;
+            /** Document Id */
+            document_id: string | null;
+            /** On */
+            on: string | null;
+            total: components["schemas"]["SignedMoney"] | null;
+            /** Vendor */
+            vendor: string;
+        };
         /**
          * DuplicateOut
          * @description The receipt this one looks like. original is null when you may not see it.
@@ -1747,6 +2064,30 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /** HomeOut */
+        HomeOut: {
+            /** By Project */
+            by_project: components["schemas"]["Slice"][];
+            /** By Type */
+            by_type: components["schemas"]["Slice"][];
+            /** Latest */
+            latest: components["schemas"]["ReceiptRow"][];
+            /** Missing */
+            missing: number;
+            /**
+             * Month
+             * Format: date
+             */
+            month: string;
+            /** Now On Statement */
+            now_on_statement: number;
+            price_rise: components["schemas"]["PriceRise"] | null;
+            /** Saved */
+            saved: number;
+            spent: components["schemas"]["SignedMoney"];
+            /** To Check */
+            to_check: number;
         };
         /**
          * InvitationCreated
@@ -1940,6 +2281,14 @@ export interface components {
          * @enum {string}
          */
         MoneyOut: "minus" | "plus";
+        /** NoReceiptIn */
+        NoReceiptIn: {
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+        };
         /** OrganizationIn */
         OrganizationIn: {
             base_currency: components["schemas"]["Currency"];
@@ -2064,6 +2413,22 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /** PaymentChoice */
+        PaymentChoice: {
+            amount: components["schemas"]["SignedMoney"];
+            /**
+             * Charge Id
+             * Format: uuid
+             */
+            charge_id: string;
+            /** Description */
+            description: string;
+            /**
+             * On
+             * Format: date
+             */
+            on: string;
+        };
         /**
          * Place
          * @description Where something is on a page, in ten-thousandths of the page's width and height.
@@ -2079,6 +2444,15 @@ export interface components {
             x: number;
             /** Y */
             y: number;
+        };
+        /** PriceRise */
+        PriceRise: {
+            /** Key */
+            key: string;
+            now: components["schemas"]["SignedMoney"];
+            /** Vendor */
+            vendor: string;
+            was: components["schemas"]["SignedMoney"];
         };
         /**
          * Problem
@@ -2124,6 +2498,43 @@ export interface components {
             status: components["schemas"]["ChargeStatus"];
             /** Vendor Name */
             vendor_name: string | null;
+        };
+        /** ProjectCost */
+        ProjectCost: {
+            budget: components["schemas"]["SignedMoney"] | null;
+            /** Client Name */
+            client_name: string | null;
+            /** Color Slot */
+            color_slot: number | null;
+            /** Name */
+            name: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            spent: components["schemas"]["SignedMoney"];
+        };
+        /** ProjectCostOut */
+        ProjectCostOut: {
+            /** Lines */
+            lines: components["schemas"]["CostLine"][];
+            /**
+             * Month
+             * Format: date
+             */
+            month: string;
+            project: components["schemas"]["ProjectCost"];
+        };
+        /** ProjectCostsOut */
+        ProjectCostsOut: {
+            /**
+             * Month
+             * Format: date
+             */
+            month: string;
+            /** Projects */
+            projects: components["schemas"]["ProjectCost"][];
         };
         /**
          * ProjectEdit
@@ -2333,6 +2744,21 @@ export interface components {
             source: string;
         };
         /**
+         * ReadDoubt
+         * @description Something read that a person has to settle before saving.
+         */
+        ReadDoubt: {
+            bank: components["schemas"]["SignedMoney"] | null;
+            /** Currency */
+            currency: string;
+            /** Fields */
+            fields: string[];
+            /** On */
+            on: string | null;
+            read: components["schemas"]["SignedMoney"] | null;
+            suggested: components["schemas"]["SignedMoney"] | null;
+        };
+        /**
          * ReceiptEdit
          * @description Only the fields that are sent change. A field that is sent counts as checked by a person,
          *     even when its value stays the same.
@@ -2349,6 +2775,13 @@ export interface components {
             total?: components["schemas"]["SignedMoney"] | null;
             /** Version */
             version: number;
+        };
+        /** ReceiptList */
+        ReceiptList: {
+            /** Saved */
+            saved: components["schemas"]["ReceiptRow"][];
+            /** To Check */
+            to_check: components["schemas"]["ReceiptRow"][];
         };
         /**
          * ReceiptMatch
@@ -2398,10 +2831,95 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * ReceiptRow
+         * @description One receipt in a list. A payment saved without a receipt has no document.
+         */
+        ReceiptRow: {
+            /** Added By */
+            added_by: string | null;
+            amount: components["schemas"]["SignedMoney"] | null;
+            /** Charge Id */
+            charge_id: string | null;
+            /** Document Id */
+            document_id: string | null;
+            /** Kind */
+            kind: string;
+            /** Note */
+            note: ("cash" | "waiting" | "no_receipt") | null;
+            /** On */
+            on: string | null;
+            original: components["schemas"]["SignedMoney"] | null;
+            /** Projects */
+            projects: components["schemas"]["Share"][];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "reading" | "check" | "duplicate" | "failed" | "done";
+            /** Vendor */
+            vendor: string;
+        };
         /** ReceiptVersion */
         ReceiptVersion: {
             /** Version */
             version: number;
+        };
+        /** ReceiptView */
+        ReceiptView: {
+            /** Added By */
+            added_by: string | null;
+            booked: components["schemas"]["SignedMoney"] | null;
+            /** Can Save */
+            can_save: boolean;
+            /** Charge Id */
+            charge_id: string | null;
+            /** Choices */
+            choices: components["schemas"]["PaymentChoice"][];
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            doubt: components["schemas"]["ReadDoubt"] | null;
+            duplicate_of: components["schemas"]["DuplicateOf"] | null;
+            /** Equal */
+            equal: boolean;
+            /** Failure */
+            failure: string | null;
+            /** File Name */
+            file_name: string;
+            /** Is Owner */
+            is_owner: boolean;
+            /** Kind */
+            kind: string;
+            /** Lines */
+            lines: components["schemas"]["LineOut"][];
+            /** On */
+            on: string | null;
+            /**
+             * Payment
+             * @enum {string}
+             */
+            payment: "bank" | "cash" | "waiting" | "none" | "choose" | "found";
+            /** Receipt Id */
+            receipt_id: string | null;
+            /** Sentence */
+            sentence: string;
+            /** Shares */
+            shares: components["schemas"]["Share"][];
+            /** Shares Reason */
+            shares_reason: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "reading" | "check" | "duplicate" | "failed" | "done";
+            total: components["schemas"]["SignedMoney"] | null;
+            /** Vendor */
+            vendor: string | null;
+            /** Version */
+            version: number | null;
         };
         /** ResolveDuplicate */
         ResolveDuplicate: {
@@ -2497,6 +3015,58 @@ export interface components {
             parts: components["schemas"]["SplitPartIn"][];
         };
         /**
+         * SaveIn
+         * @description Save the projects, confirm the bank payment if there is one, and approve, all at once.
+         */
+        SaveIn: {
+            /**
+             * Cash
+             * @default false
+             */
+            cash: boolean;
+            /** Charge Id */
+            charge_id?: string | null;
+            /**
+             * Equal
+             * @default false
+             */
+            equal: boolean;
+            /**
+             * Next Time
+             * @default false
+             */
+            next_time: boolean;
+            /** Shares */
+            shares: components["schemas"]["ShareIn"][];
+            /** Version */
+            version: number;
+        };
+        /** Share */
+        Share: {
+            amount: components["schemas"]["SignedMoney"] | null;
+            /** Color Slot */
+            color_slot: number | null;
+            /** Name */
+            name: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Share Bp */
+            share_bp: number;
+        };
+        /** ShareIn */
+        ShareIn: {
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Share Bp */
+            share_bp: number;
+        };
+        /**
          * SignedMoney
          * @description Money that may be negative, because credit notes and refunds are.
          */
@@ -2504,6 +3074,16 @@ export interface components {
             /** Amount Minor */
             amount_minor: number;
             currency: components["schemas"]["Currency"];
+        };
+        /** Slice */
+        Slice: {
+            amount: components["schemas"]["SignedMoney"];
+            /** Color Slot */
+            color_slot: number | null;
+            /** Label */
+            label: string;
+            /** Project Id */
+            project_id: string | null;
         };
         /**
          * SplitHistory
@@ -2867,6 +3447,32 @@ export interface components {
          * @enum {string}
          */
         StatementState: "draft" | "issued" | "voided";
+        /** SubscriptionOut */
+        SubscriptionOut: {
+            amount: components["schemas"]["SignedMoney"];
+            /** Key */
+            key: string;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /**
+             * Next On
+             * Format: date
+             */
+            next_on: string;
+            previous: components["schemas"]["SignedMoney"];
+            /** Rose */
+            rose: boolean;
+            /** Seen */
+            seen: boolean;
+        };
+        /** SubscriptionsOut */
+        SubscriptionsOut: {
+            /** Items */
+            items: components["schemas"]["SubscriptionOut"][];
+            monthly: components["schemas"]["SignedMoney"];
+        };
         /** SuggestedSplit */
         SuggestedSplit: {
             /** Lines */
@@ -2900,6 +3506,14 @@ export interface components {
             upload_id: string;
             /** Url */
             url: string;
+        };
+        /** UseBankIn */
+        UseBankIn: {
+            /**
+             * Charge Id
+             * Format: uuid
+             */
+            charge_id: string;
         };
         /**
          * VendorChoice
@@ -3483,6 +4097,119 @@ export interface operations {
             };
         };
     };
+    bank_check: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The organization to act in */
+                "X-Org-Id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankCheckOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_charges: {
         parameters: {
             query?: {
@@ -3624,6 +4351,125 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChargeDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    count_without_receipt: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The organization to act in */
+                "X-Org-Id": string;
+            };
+            path: {
+                charge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoReceiptIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankCheckOut"];
                 };
             };
             /** @description Unauthorized */
@@ -5236,6 +6082,121 @@ export interface operations {
             };
         };
     };
+    view_receipt: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The organization to act in */
+                "X-Org-Id": string;
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     reject_document: {
         parameters: {
             query?: never;
@@ -5843,6 +6804,122 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RatePreview"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_home: {
+        parameters: {
+            query?: {
+                /** @description Any day in the month. Empty: the usual one */
+                month?: string | null;
+            };
+            header: {
+                /** @description The organization to act in */
+                "X-Org-Id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeOut"];
                 };
             };
             /** @description Unauthorized */
@@ -7554,6 +8631,122 @@ export interface operations {
             };
         };
     };
+    project_costs: {
+        parameters: {
+            query?: {
+                /** @description Any day in the month. Empty: the usual one */
+                month?: string | null;
+            };
+            header: {
+                /** @description The organization to act in */
+                "X-Org-Id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectCostsOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_project_names: {
         parameters: {
             query?: never;
@@ -8137,6 +9330,362 @@ export interface operations {
             };
         };
     };
+    project_bill: {
+        parameters: {
+            query?: {
+                /** @description Any day in the month. Empty: the usual one */
+                month?: string | null;
+                fee_percent?: number;
+            };
+            header: {
+                /** @description The organization to act in */
+                "X-Org-Id": string;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    project_bill_csv: {
+        parameters: {
+            query?: {
+                /** @description Any day in the month. Empty: the usual one */
+                month?: string | null;
+                fee_percent?: number;
+            };
+            header: {
+                /** @description The organization to act in */
+                "X-Org-Id": string;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    project_cost: {
+        parameters: {
+            query?: {
+                /** @description Any day in the month. Empty: the usual one */
+                month?: string | null;
+            };
+            header: {
+                /** @description The organization to act in */
+                "X-Org-Id": string;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectCostOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_statements: {
         parameters: {
             query?: never;
@@ -8395,6 +9944,119 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectSummary"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_receipts: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The organization to act in */
+                "X-Org-Id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptList"];
                 };
             };
             /** @description Unauthorized */
@@ -9108,6 +10770,244 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocumentOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    save_receipt: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The organization to act in */
+                "X-Org-Id": string;
+            };
+            path: {
+                receipt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    use_bank_amount: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The organization to act in */
+                "X-Org-Id": string;
+            };
+            path: {
+                receipt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UseBankIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptView"];
                 };
             };
             /** @description Unauthorized */
@@ -11092,6 +12992,119 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StatementOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_subscriptions: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The organization to act in */
+                "X-Org-Id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionsOut"];
                 };
             };
             /** @description Unauthorized */

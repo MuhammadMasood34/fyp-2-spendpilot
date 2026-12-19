@@ -153,6 +153,12 @@ def shows_nothing(response: Any, b: Target) -> None:
         "/v1/overview",
         "/v1/overview?month=2026-12-01",
         "/v1/money-finder",
+        "/v1/home",
+        "/v1/home?month=2026-12-01",
+        "/v1/receipt-list",
+        "/v1/bank-check",
+        "/v1/project-costs",
+        "/v1/subscriptions",
     ],
 )
 def test_lists_hold_only_your_own(a: Person, b: Target, path: str) -> None:
@@ -249,6 +255,17 @@ SPLIT_ENDPOINTS = [
     ("POST", "/v1/statements/{statement}/issue", SHEET),
     ("POST", "/v1/statements/{statement}/void", SHEET),
     ("GET", "/v1/statements/{statement}/csv", None),
+    # The simple screens
+    (
+        "POST",
+        "/v1/receipts/{receipt}/save",
+        {**VERSION, "shares": [{"project_id": NOBODY, "share_bp": 10_000}]},
+    ),
+    ("POST", "/v1/receipts/{receipt}/use-bank", {"charge_id": NOBODY}),
+    ("POST", "/v1/charges/{charge}/no-receipt", {"project_id": NOBODY}),
+    ("GET", "/v1/projects/{project}/costs", None),
+    ("GET", "/v1/projects/{project}/bill", None),
+    ("GET", "/v1/projects/{project}/bill.csv", None),
 ]
 ONE_OF_THEIRS = [item for item in SPLIT_ENDPOINTS if "{" in item[1]]
 
@@ -283,6 +300,10 @@ ORG_ENDPOINTS = [
     ("POST", "/v1/money-finder/dismiss", {"key": "x"}),
     ("POST", "/v1/money-finder/restore", {"key": "x"}),
     ("POST", "/v1/sample/reset", None),
+    ("GET", "/v1/home", None),
+    ("GET", "/v1/bank-check", None),
+    ("GET", "/v1/project-costs", None),
+    ("GET", "/v1/subscriptions", None),
     *SPLIT_ENDPOINTS,
 ]
 
@@ -303,6 +324,8 @@ RECEIPT_ENDPOINTS = [
     ("PATCH", "/v1/receipts/{receipt}", {"version": 1, "invoice_number": "x"}),
     ("POST", "/v1/receipts/{receipt}/vendor/preview", NAME),
     ("POST", "/v1/receipts/{receipt}/vendor", {**NAME, "version": 1, "apply_to": "this"}),
+    ("GET", "/v1/receipt-list", None),
+    ("GET", "/v1/documents/{document}/plain", None),
 ]
 ONE_RECEIPT = [item for item in RECEIPT_ENDPOINTS if "{" in item[1]]
 

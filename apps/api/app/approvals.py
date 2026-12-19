@@ -8,7 +8,7 @@ from typing import Any
 from uuid import UUID
 
 from app import audit
-from app.bank import APPROVED, Bank, history_of, is_cash
+from app.bank import APPROVED, Bank, history_of, is_cash, is_waiting
 from app.bank_view import charge_brief
 from app.context import OrgCaller
 from app.domain.matching import vendor_of_text
@@ -244,6 +244,66 @@ class Approvals:
             SplitMethod.PERCENTAGE: "percentage",
         }.get(method, method.value)
         return {"method": kept, "parts": parts}
+
+    # Moving to the bank payment
+
+    def move_to_bank(self, document: Document, receipt: Receipt, charge_id: UUID) -> Charge:
+        """A receipt saved before its statement arrived moves to its real bank payment.
+
+        The bank payment becomes the booked cost, with the same projects and shares, so the cost
+        is counted once. The waiting booking, its match and its split go, and the history keeps
+        them. Everything happens in the caller's transaction.
+        """
+        if document.status != APPROVED:
+            raise ApiError(409, "not_approved", "Save this receipt first.")
+        rows = self.bank.matches.of_receipt(receipt.id, CONFIRMED)
+        waiting = [row for row in rows if is_waiting(row[1])]
+        if not waiting:
+            raise ApiError(409, "not_waiting", "This receipt already has its bank payment.")
+        old_charge = waiting[0][1]
+        current = self.splits.splits.current(old_charge.id)
+        if current is None:
+            raise ApiError(409, "no_split", "This receipt has no projects yet.")
+        self.splits.refuse_if_held(current)
+        shares = [(line.project_id, line.share_bp) for line in current.lines]
+        method = current.split.method
+        self.bank.undo_cash(receipt.id, moving=True)
+        checked = self.book.current(receipt)[0]
+        self.bank.confirm(receipt, checked, charge_id, moving=True)
+        charge = self.bank.charges.get_for_update(charge_id)
+        if charge is None:
+            raise not_found("charge")
+        if charge.base_amount_minor is None:
+            raise ApiError(409, "waiting_for_rate", "This bank payment has no value yet.")
+        before_split = self.splits.splits.current(charge.id)
+        choice = SplitIn(
+            method=SplitMethod.EQUAL if method == SplitMethod.EQUAL else SplitMethod.PERCENTAGE,
+            parts=[SplitPartIn(project_id=project, share_bp=share) for project, share in shares],
+        )
+        self.splits.save(
+            charge,
+            self.splits.work_out(charge.base_amount_minor, choice),
+            based_on=before_split.split.version if before_split else None,
+            reason="Moved from the saved receipt to its bank payment.",
+            rule_id=None,
+        )
+        after_split = self.splits.splits.current(charge.id)
+        assert after_split is not None  # noqa: S101 - saved above
+        self.book.record(
+            APPROVED_ACTION,
+            document.id,
+            audit.snapshot(document),
+            {
+                **audit.snapshot(document),
+                "receipt_id": str(receipt.id),
+                "charge_id": str(charge.id),
+                "split_version": after_split.split.version,
+                "split_before": before_split.split.version if before_split else None,
+                "confirmed_here": True,
+                "moved_from": str(old_charge.id),
+            },
+        )
+        return charge
 
     # Undoing
 

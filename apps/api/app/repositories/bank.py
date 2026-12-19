@@ -340,7 +340,18 @@ class MatchableRepository:
         self._org_id = org_id
 
     def receipts(self) -> list[tuple[Receipt, str | None, list[str] | None]]:
-        rows = self._session.execute(self._query())
+        """Open receipts, and saved ones still waiting for their bank statement."""
+        waiting = exists().where(
+            Match.org_id == Receipt.org_id,
+            Match.receipt_id == Receipt.id,
+            Match.state == CONFIRMED,
+            Charge.org_id == Match.org_id,
+            Charge.id == Match.charge_id,
+            Charge.import_id.is_(None),
+            Charge.fingerprint.like("waiting:%"),
+        )
+        query = self._query(approved_too=True).where(or_(Document.status.in_(OPEN), waiting))
+        rows = self._session.execute(query)
         return [(row[0], row[1], row[2]) for row in rows]
 
     def receipt(
@@ -415,6 +426,8 @@ class CashRepository:
                 Receipt.org_id == self._org_id,
                 Match.state == CONFIRMED,
                 Charge.import_id.is_(None),
+                # Waiting for its statement is not paid in cash.
+                Charge.fingerprint.not_like("waiting:%"),
                 Receipt.issued_on.is_not(None),
                 Receipt.total_minor.is_not(None),
             )

@@ -43,7 +43,7 @@ export function AcceptInvitation() {
         title="This page needs an invitation link."
         detail="Open the whole link you were sent. If it still doesn't work, ask for a new one."
         action={
-          <Link href="/inbox" className={buttonClass()}>
+          <Link href="/receipts" className={buttonClass()}>
             Go to SpendPilot
           </Link>
         }
@@ -88,7 +88,7 @@ export function AcceptInvitation() {
           ) : preview.error.name === "ApiError" && hasCode(preview.error, "offline") ? (
             <Button onClick={() => preview.refetch()}>Try again</Button>
           ) : (
-            <Link href="/inbox" className={buttonClass()} onClick={() => heldInvitation.write(null)}>
+            <Link href="/receipts" className={buttonClass()} onClick={() => heldInvitation.write(null)}>
               Go to SpendPilot
             </Link>
           )
@@ -117,7 +117,7 @@ export function AcceptInvitation() {
             onSuccess: (organization) => {
               chosenOrganization.write(organization.id);
               heldInvitation.write(null);
-              router.replace("/inbox");
+              router.replace("/");
             },
           })
         }

@@ -63,6 +63,10 @@ FEES_TO_LEARN_FROM = 20
 # These have to be settled first, because the match is worked out from them.
 MUST_BE_CLEAR = ("total", "currency", "issued_on")
 PAID_IN_CASH = "Paid in cash"
+# A receipt saved before its bank payment is on a statement. It is booked like cash, from its own
+# total at that day's rate, until the statement arrives and a person moves it to the bank payment.
+NOT_ON_STATEMENT = "Not on the bank statement yet"
+WAITING = "waiting:"
 APPROVED = "approved"
 
 
@@ -178,6 +182,11 @@ class Bank:
         if rate is None:
             return None, None
         return convert(amount_minor, rate, currency), rate.rate
+
+    def estimate(self, amount_minor: int, currency: Currency, on: date) -> int | None:
+        """What a receipt would be booked at on its own day, before any bank payment."""
+        self.fetch_rates([(currency, self._base, on)])
+        return self._value(amount_minor, currency, on, self.rates.all())[0]
 
     # Exchange rates
 
@@ -455,7 +464,8 @@ class Bank:
     def _unsettled(self, confirmed: Sequence[ConfirmedPair] | None = None) -> list[ReceiptFacts]:
         """Receipts that matching still works on: every one not confirmed to a charge."""
         confirmed = self.matches.confirmed() if confirmed is None else confirmed
-        settled = {item.receipt.id for item in confirmed}
+        # A receipt booked while waiting for its statement is still looking for its bank payment.
+        settled = {item.receipt.id for item in confirmed if not is_waiting(item.charge)}
         return [
             _receipt_facts(*row) for row in self._matchable.receipts() if row[0].id not in settled
         ]
@@ -488,8 +498,11 @@ class Bank:
 
     # What a person decides
 
-    def confirm(self, receipt: Receipt, checked: Checked, charge_id: UUID) -> Match:
-        found = self._matchable.receipt(receipt.id)
+    def confirm(
+        self, receipt: Receipt, checked: Checked, charge_id: UUID, *, moving: bool = False
+    ) -> Match:
+        """moving: a saved receipt moves from its waiting booking to its bank payment."""
+        found = self._matchable.receipt(receipt.id, approved_too=moving)
         if found is None:
             raise ApiError(
                 409, "not_ready", "Settle this receipt's date, total and possible duplicate first."
@@ -601,10 +614,11 @@ class Bank:
         assert found is not None  # noqa: S101 - the insert found it there
         return found
 
-    def mark_cash(self, receipt: Receipt, checked: Checked) -> Charge:
+    def mark_cash(self, receipt: Receipt, checked: Checked, *, waiting: bool = False) -> Charge:
         """Book the receipt from its own total, as a charge on the Cash account, confirmed to it.
 
-        Pressing it twice gives the same charge: its fingerprint comes from the receipt.
+        Pressing it twice gives the same charge: its fingerprint comes from the receipt. waiting
+        books it the same way while its bank payment isn't on a statement yet.
         """
         found = self._matchable.receipt(receipt.id)
         if found is None or any(name in checked.unsure for name in MUST_BE_CLEAR):
@@ -616,7 +630,7 @@ class Bank:
         mine = self.matches.of_receipt(receipt.id, CONFIRMED)
         if mine:
             charge = mine[0][1]
-            if is_cash(charge):
+            if is_cash(charge) and is_waiting(charge) == waiting:
                 return charge
             raise ApiError(
                 409, "already_matched", "This receipt already has a bank charge. Undo that first."
@@ -632,12 +646,12 @@ class Bank:
                     "account_id": account.id,
                     "import_id": None,
                     "posted_on": facts.issued_on,
-                    "description": PAID_IN_CASH,
+                    "description": NOT_ON_STATEMENT if waiting else PAID_IN_CASH,
                     "amount_minor": facts.total_minor,
                     "currency": facts.currency.value,
                     "base_amount_minor": base_minor,
                     "fx_rate_used": rate,
-                    "fingerprint": f"cash:{receipt.id}",
+                    "fingerprint": f"{WAITING if waiting else 'cash:'}{receipt.id}",
                     "vendor_id": receipt.vendor_id,
                 }
             ]
@@ -645,14 +659,18 @@ class Bank:
         if not added:
             raise ApiError(409, "already_paid_in_cash", "This receipt is already paid in cash.")
         charge = added[0]
-        self._record("charge.paid_in_cash", charge.id, after=audit.snapshot(charge))
+        action = "charge.waiting_for_statement" if waiting else "charge.paid_in_cash"
+        self._record(action, charge.id, after=audit.snapshot(charge))
         candidate = score_pair(facts, _charge_facts(charge), rates, history_of([]))
         self._decide(replace(candidate, confident=False), CONFIRMED, charge)
         return charge
 
-    def undo_cash(self, receipt_id: UUID) -> None:
-        """Remove the cash charge, its match and its split together. The history keeps them."""
-        self._refuse_if_approved(receipt_id)
+    def undo_cash(self, receipt_id: UUID, *, moving: bool = False) -> None:
+        """Remove the cash charge, its match and its split together. The history keeps them.
+
+        moving is for a waiting receipt that is approved and now moves to its bank payment."""
+        if not moving:
+            self._refuse_if_approved(receipt_id)
         mine = [row for row in self.matches.of_receipt(receipt_id, CONFIRMED) if is_cash(row[1])]
         if not mine:
             raise ApiError(409, "not_paid_in_cash", "This receipt isn't marked as paid in cash.")
@@ -771,6 +789,11 @@ class Bank:
 def is_cash(charge: Charge) -> bool:
     """Only a cash account's charges come from no statement. The database makes sure."""
     return charge.import_id is None
+
+
+def is_waiting(charge: Charge) -> bool:
+    """Booked from its receipt until the bank payment is on a statement."""
+    return charge.import_id is None and charge.fingerprint.startswith(WAITING)
 
 
 def _fill(match: Match, candidate: Candidate, amount_minor: int) -> None:

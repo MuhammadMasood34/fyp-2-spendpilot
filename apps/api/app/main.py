@@ -28,6 +28,7 @@ from app.routers import (
     receipts,
     rules,
     sample,
+    simple,
     splits,
     statements,
 )
@@ -125,6 +126,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         overview,
         finder,
         sample,
+        simple,
     ):
         v1.include_router(part.router)
     app.include_router(v1)

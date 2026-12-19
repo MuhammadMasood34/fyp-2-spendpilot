@@ -442,6 +442,24 @@ class SplitBook:
 
     type _Found = tuple[SuggestionSource, str, SplitMethod, UUID | None, SplitIn] | None
 
+    def suggest_for_receipt(
+        self, receipt: ReceiptSide, besides: UUID
+    ) -> tuple[SuggestionSource, SplitIn] | None:
+        """Projects for a receipt before it has a bank payment: a rule, its lines, the last
+        payment to the vendor, or the only project. Never headcount: then a person chooses."""
+        vendor_id, vendor = receipt.vendor_id, receipt.vendor_name or "this vendor"
+        lines = list(receipt.lines)
+        for found in (
+            self._from_rule(vendor_id, vendor, lines),
+            self._from_only_project(),
+            self._from_lines(lines),
+            self._from_last_splits(vendor_id, vendor, besides),
+            self._from_uploader(receipt),
+        ):
+            if found is not None:
+                return found[0], found[4]
+        return None
+
     def _from_rule(
         self, vendor_id: UUID | None, vendor: str, lines: list[tuple[str, int | None]]
     ) -> _Found:

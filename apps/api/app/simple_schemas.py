@@ -1,0 +1,244 @@
+"""What the simple screens send and receive. Money is always minor units and a currency."""
+
+from datetime import date, datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, Field, StringConstraints
+
+from app.domain.money import SignedMoney
+from app.schemas import Input, LineOut, ShareBp, Version
+
+ReceiptState = Literal["reading", "check", "duplicate", "failed", "done"]
+Note = Literal["cash", "waiting", "no_receipt"]
+
+
+class Share(BaseModel):
+    project_id: UUID
+    name: str
+    color_slot: int | None
+    share_bp: int
+    amount: SignedMoney | None
+
+
+class ReceiptRow(BaseModel):
+    """One receipt in a list. A payment saved without a receipt has no document."""
+
+    document_id: UUID | None
+    charge_id: UUID | None
+    vendor: str
+    on: date | None
+    kind: str
+    state: ReceiptState
+    amount: SignedMoney | None
+    """What it costs: the booked amount once saved, otherwise the receipt's own total."""
+    original: SignedMoney | None
+    """The receipt's own total, when it is in another currency."""
+    projects: list[Share]
+    note: Note | None
+    added_by: str | None
+
+
+class ReceiptList(BaseModel):
+    to_check: list[ReceiptRow]
+    saved: list[ReceiptRow]
+
+
+class Slice(BaseModel):
+    label: str
+    project_id: UUID | None
+    color_slot: int | None
+    amount: SignedMoney
+
+
+class PriceRise(BaseModel):
+    key: str
+    vendor: str
+    was: SignedMoney
+    now: SignedMoney
+
+
+class HomeOut(BaseModel):
+    month: date
+    spent: SignedMoney
+    saved: int
+    to_check: int
+    missing: int
+    now_on_statement: int
+    price_rise: PriceRise | None
+    by_project: list[Slice]
+    by_type: list[Slice]
+    latest: list[ReceiptRow]
+
+
+class PaymentChoice(BaseModel):
+    charge_id: UUID
+    on: date
+    description: str
+    amount: SignedMoney
+
+
+class ReadDoubt(BaseModel):
+    """Something read that a person has to settle before saving."""
+
+    fields: list[str]
+    read: SignedMoney | None
+    suggested: SignedMoney | None
+    bank: SignedMoney | None
+    on: date | None
+    currency: str
+
+
+class DuplicateOf(BaseModel):
+    document_id: UUID | None
+    vendor: str
+    on: date | None
+    total: SignedMoney | None
+    added_by: str | None
+
+
+Payment = Literal["bank", "cash", "waiting", "none", "choose", "found"]
+
+
+class ReceiptView(BaseModel):
+    document_id: UUID
+    receipt_id: UUID | None
+    version: int | None
+    state: ReceiptState
+    file_name: str
+    vendor: str | None
+    on: date | None
+    kind: str
+    total: SignedMoney | None
+    booked: SignedMoney | None
+    """In the company's currency: the saved cost, or what it would be at that day's rate."""
+    lines: list[LineOut]
+    added_by: str | None
+    doubt: ReadDoubt | None
+    payment: Payment
+    sentence: str
+    charge_id: UUID | None
+    """The bank payment that saving will use. Empty means cash or not on a statement yet."""
+    choices: list[PaymentChoice]
+    shares: list[Share]
+    shares_reason: str | None
+    equal: bool
+    duplicate_of: DuplicateOf | None
+    failure: str | None
+    can_save: bool
+    is_owner: bool
+
+
+class ShareIn(Input):
+    project_id: UUID
+    share_bp: ShareBp
+
+
+class SaveIn(Input):
+    """Save the projects, confirm the bank payment if there is one, and approve, all at once."""
+
+    version: Version
+    shares: Annotated[list[ShareIn], Field(min_length=1, max_length=20)]
+    equal: bool = False
+    charge_id: UUID | None = None
+    cash: bool = False
+    next_time: bool = False
+
+
+class UseBankIn(Input):
+    charge_id: UUID
+
+
+class NoReceiptIn(Input):
+    project_id: UUID
+
+
+class BankRow(BaseModel):
+    charge_id: UUID
+    on: date
+    name: str
+    kind: str
+    amount: SignedMoney
+    document_id: UUID | None
+    receipt_id: UUID | None
+    state: Literal["missing", "has", "check", "found"]
+
+
+class BankCheckOut(BaseModel):
+    has_statement: bool
+    missing: list[BankRow]
+    has: list[BankRow]
+    found: list[BankRow]
+    """Bank payments of receipts that were saved before the statement arrived."""
+
+
+class ProjectCost(BaseModel):
+    project_id: UUID
+    name: str
+    color_slot: int | None
+    client_name: str | None
+    spent: SignedMoney
+    budget: SignedMoney | None
+
+
+class ProjectCostsOut(BaseModel):
+    month: date
+    projects: list[ProjectCost]
+
+
+class CostLine(BaseModel):
+    document_id: UUID | None
+    vendor: str
+    on: date
+    kind: str
+    amount: SignedMoney
+    note: Note | None
+
+
+class ProjectCostOut(BaseModel):
+    month: date
+    project: ProjectCost
+    lines: list[CostLine]
+
+
+class BillOut(BaseModel):
+    month: date
+    project: str
+    client_name: str | None
+    lines: list[CostLine]
+    subtotal: SignedMoney
+    fee_percent: int
+    fee: SignedMoney
+    total: SignedMoney
+
+
+class SubscriptionOut(BaseModel):
+    name: str
+    kind: str
+    next_on: date
+    amount: SignedMoney
+    previous: SignedMoney
+    rose: bool
+    key: str
+    seen: bool
+
+
+class SubscriptionsOut(BaseModel):
+    items: list[SubscriptionOut]
+    monthly: SignedMoney
+
+
+class HistoryItem(BaseModel):
+    who: str
+    what: str
+    when: datetime
+
+
+class AskIn(Input):
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+
+
+class AskOut(BaseModel):
+    answer: str
+    documents: list[UUID]
+    by_ai: bool

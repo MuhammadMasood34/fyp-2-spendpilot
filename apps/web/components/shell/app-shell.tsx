@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { SignedInOnly } from "@/components/entry/signed-in-only";
 import { Button } from "@/components/ui/button";
@@ -11,8 +11,8 @@ import { useMe } from "@/lib/queries";
 import { signOut } from "@/lib/sign-out";
 import { chosenOrganization } from "@/lib/stored";
 import { UploadsProvider } from "@/lib/uploads";
-import { SampleBanner } from "./sample-banner";
-import { Sidebar, SidebarFrame } from "./sidebar";
+import { SimpleShell } from "@/components/simple/shell";
+import { SidebarFrame } from "./sidebar";
 
 const grid = "min-h-dvh grid-cols-[216px_minmax(0,1fr)] min-[761px]:grid";
 const main = "mx-auto w-full max-w-[1120px] px-10 pt-10 pb-16 max-[760px]:px-4 max-[760px]:pt-[26px]";
@@ -31,14 +31,13 @@ const waiting = (
 
 /** Every screen inside the app: signed in, with an organization chosen. */
 export const AppShell = ({ children }: { children: ReactNode }) => (
-  <SignedInOnly next="/inbox" waiting={waiting}>
+  <SignedInOnly next="/" waiting={waiting}>
     <WithOrganization>{children}</WithOrganization>
   </SignedInOnly>
 );
 
 function WithOrganization({ children }: { children: ReactNode }) {
   const router = useRouter();
-  const path = usePathname();
   const me = useMe();
   const chosen = chosenOrganization.useValue();
   const organizations = me.data?.organizations;
@@ -77,17 +76,9 @@ function WithOrganization({ children }: { children: ReactNode }) {
   return (
     // The key starts every screen fresh when the organization changes.
     <OrganizationProvider value={organization} key={organization.id}>
-      <div className={grid}>
-        <Sidebar me={me.data} />
-        <UploadsProvider>
-          <main className={path === "/inbox" ? "min-w-0" : main}>
-            <div className={path === "/inbox" ? "px-4 pt-4 empty:hidden" : undefined}>
-              <SampleBanner />
-            </div>
-            {children}
-          </main>
-        </UploadsProvider>
-      </div>
+      <UploadsProvider>
+        <SimpleShell me={me.data}>{children}</SimpleShell>
+      </UploadsProvider>
     </OrganizationProvider>
   );
 }

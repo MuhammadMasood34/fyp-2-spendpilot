@@ -1,0 +1,125 @@
+"""The simple screens. Everything starts with a receipt: a bank payment alone never counts."""
+
+from datetime import date
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Query, Response
+
+from app.context import OrgCallerDep, OwnerDep
+from app.domain.statements import csv_text, plain_amount
+from app.simple import Simple
+from app.simple_schemas import (
+    BankCheckOut,
+    BillOut,
+    HomeOut,
+    NoReceiptIn,
+    ProjectCostOut,
+    ProjectCostsOut,
+    ReceiptList,
+    ReceiptView,
+    SaveIn,
+    SubscriptionsOut,
+    UseBankIn,
+)
+
+router = APIRouter(tags=["simple"])
+
+Month = Annotated[date | None, Query(description="Any day in the month. Empty: the usual one")]
+FeePercent = Annotated[int, Query(ge=0, le=100)]
+
+
+@router.get("/home")
+def get_home(caller: OwnerDep, month: Month = None) -> HomeOut:
+    """The month's saved costs, what needs a person, and where the money went."""
+    return Simple(caller).home(month)
+
+
+@router.get("/receipt-list")
+def list_receipts(caller: OrgCallerDep) -> ReceiptList:
+    """Receipts to check, and saved ones. A member sees only their own."""
+    return Simple(caller).receipt_list()
+
+
+@router.get("/documents/{document_id}/plain")
+def view_receipt(document_id: UUID, caller: OrgCallerDep) -> ReceiptView:
+    """One receipt as the simple screen shows it: what was read, its payment and its projects."""
+    return Simple(caller).view(document_id)
+
+
+@router.post("/receipts/{receipt_id}/save")
+def save_receipt(receipt_id: UUID, body: SaveIn, caller: OwnerDep) -> ReceiptView:
+    """Save the projects, confirm the bank payment if there is one, and approve, in one press."""
+    simple = Simple(caller)
+    document_id = simple.save(receipt_id, body)
+    return Simple(caller).view(document_id)
+
+
+@router.post("/receipts/{receipt_id}/use-bank")
+def use_bank_amount(receipt_id: UUID, body: UseBankIn, caller: OwnerDep) -> ReceiptView:
+    """A receipt saved before its statement moves to its bank payment, so it counts once."""
+    document_id = Simple(caller).use_bank(receipt_id, body.charge_id)
+    return Simple(caller).view(document_id)
+
+
+@router.post("/charges/{charge_id}/no-receipt")
+def count_without_receipt(charge_id: UUID, body: NoReceiptIn, caller: OwnerDep) -> BankCheckOut:
+    """ "I don't have it": count a bank payment without its receipt, for one project."""
+    Simple(caller).no_receipt(charge_id, body.project_id)
+    return Simple(caller).bank_check()
+
+
+@router.get("/bank-check")
+def bank_check(caller: OwnerDep) -> BankCheckOut:
+    return Simple(caller).bank_check()
+
+
+@router.get("/project-costs")
+def project_costs(caller: OwnerDep, month: Month = None) -> ProjectCostsOut:
+    return Simple(caller).project_costs(month)
+
+
+@router.get("/projects/{project_id}/costs")
+def project_cost(project_id: UUID, caller: OwnerDep, month: Month = None) -> ProjectCostOut:
+    return Simple(caller).project_cost(project_id, month)
+
+
+@router.get("/projects/{project_id}/bill")
+def project_bill(
+    project_id: UUID, caller: OwnerDep, month: Month = None, fee_percent: FeePercent = 10
+) -> BillOut:
+    """The month's costs for the client, with your fee added."""
+    return Simple(caller).bill(project_id, month, fee_percent)
+
+
+@router.get(
+    "/projects/{project_id}/bill.csv",
+    response_class=Response,
+    responses={200: {"content": {"text/csv": {}}}},
+)
+def project_bill_csv(
+    project_id: UUID, caller: OwnerDep, month: Month = None, fee_percent: FeePercent = 10
+) -> Response:
+    """The bill as a spreadsheet. A cell can never run as a formula."""
+    bill = Simple(caller).bill(project_id, month, fee_percent)
+    currency = bill.total.currency
+    rows = [["Item", "Date", "Amount", "Currency"]]
+    rows += [
+        [line.vendor, line.on.isoformat(), plain_amount(line.amount.amount_minor), currency]
+        for line in bill.lines
+    ]
+    rows.append(["Costs", "", plain_amount(bill.subtotal.amount_minor), currency])
+    rows.append([f"Fee {bill.fee_percent}%", "", plain_amount(bill.fee.amount_minor), currency])
+    rows.append(["Total", "", plain_amount(bill.total.amount_minor), currency])
+    name = f"Bill {bill.project} {bill.month:%Y-%m}.csv".replace('"', "")
+    return Response(
+        content=csv_text(rows),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
+@router.get("/subscriptions")
+def list_subscriptions(caller: OwnerDep) -> SubscriptionsOut:
+    """Payments that repeat every month, found from the bank statement."""
+    return Simple(caller).subscriptions()
