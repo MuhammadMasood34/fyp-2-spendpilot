@@ -49,8 +49,11 @@ def test_it_keeps_its_made_up_rate_and_values_every_charge(visitor: Person) -> N
     assert {(rate["rate"], rate["source"]) for rate in rates} == {("281.5", "Sample data")}
     charges = visitor.get("/v1/charges?limit=100").json()
     assert charges["waiting_for_rate"] == 0
-    statement = (sample.SAMPLES / sample.STATEMENT).read_text().strip().splitlines()
-    assert len(charges["items"]) == len(statement) - 1, "every row but the titles"
+    rows = sum(
+        len((sample.SAMPLES / name).read_text().strip().splitlines()) - 1
+        for name in (sample.STATEMENT, sample.HISTORY)
+    )
+    assert len(charges["items"]) == rows, "every row of both files but the titles"
 
 
 def test_its_overview_opens_on_its_latest_month(visitor: Person) -> None:
