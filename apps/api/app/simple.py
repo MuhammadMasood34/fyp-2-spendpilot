@@ -784,7 +784,10 @@ class Simple:
             month=first,
             projects=[
                 self._cost(project, spent.get(project.id, 0), clients)
-                for project in self.projects_cache.values()
+                for project in sorted(
+                    self.projects_cache.values(),
+                    key=lambda item: (item.client_id is None, item.color_slot or 0, item.name),
+                )
                 if project.archived_at is None or spent.get(project.id)
             ],
         )

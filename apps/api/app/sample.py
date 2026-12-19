@@ -5,11 +5,15 @@ the matching are real. Receipts are read from answers both models gave once, rec
 `make eval --save-answers`, and replayed through the OpenAI library: nothing is sent anywhere and
 nothing is spent. Receipts uploaded later, by hand, are read by the real models as usual.
 
-The demo path's own receipts are left out, so they can be uploaded live.
+It is in rupees. Every cost in it has a receipt that a person saved, through the same Save
+code the Receipts screen uses, except three bank payments that are left without one, for the
+Bank check to show. The demo path's own receipts are left out, so they can be uploaded live:
+Cloudharbor, Clifton Grill and the photo of the ride. Their bank payments are there.
 """
 
 import hashlib
 import json
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date
@@ -41,12 +45,10 @@ from app.schemas import (
     ProjectIn,
     RateSave,
     Role,
-    SplitIn,
-    SplitMethod,
-    SplitPartIn,
-    SplitSave,
 )
 from app.storage import Storage
+
+logger = logging.getLogger(__name__)
 
 SAMPLES = Path(__file__).parents[3] / "sample-data"
 ANSWERS = Path(__file__).parents[1] / "tests" / "answers"
@@ -54,8 +56,28 @@ MODELS = ("gpt-6-luna", "gpt-6.1-terra")
 
 NAME = "Northstar Labs (sample)"
 TIMEZONE = "Asia/Karachi"
-# Uploaded live during the demo: the blurry restaurant photo, and the second copy of the ride.
-LEFT_OUT = frozenset({"03-clifton-grill.jpg", "05-zipway-ride-photo.jpg"})
+# Loaded and saved when the company is made. The rest are uploaded live during the demo, or are
+# there for tests and evals only.
+LOADED = frozenset(
+    {
+        "02-modelyard-dec.pdf",
+        "04-zipway-ride.pdf",
+        "06-pixelbench-nov.pdf",
+        "07-pixelbench-dec.pdf",
+        "09-saddar-print-b.pdf",
+        "11-tea-cash.jpg",
+    }
+)
+# Where a person put each loaded receipt, as in the design.
+SAVED_TO = {
+    "02-modelyard-dec.pdf": "Harbor Clinics",
+    "04-zipway-ride.pdf": "Fleetline",
+    "06-pixelbench-nov.pdf": "Souk Market",
+    "07-pixelbench-dec.pdf": "Souk Market",
+    "09-saddar-print-b.pdf": "Souk Market",
+    "11-tea-cash.jpg": "Our office",
+}
+PAID_IN_CASH = frozenset({"11-tea-cash.jpg"})
 # Made up for this data. A sample company never fetches real rates.
 RATE = "281.5"
 RATE_SOURCE = "Sample data"
@@ -70,16 +92,15 @@ RATE_DATES = (
     date(2026, 12, 8),
     date(2026, 12, 15),
 )
-STATEMENT = "bank-statement.csv"
-# Only the sample company has these: last month's tools, and December's charges with no receipt,
-# so Money Finder and the project pages have something real to show. Not used by tests or evals.
-HISTORY = "sample-company-history.csv"
-# December's costs already split by a person, by bank text. Fleetline ends up near its budget.
-SPLIT = {
-    "MAPGRID API ROUTING": "Fleetline",
-    "DEVICELAB TESTING": "Fleetline",
-    "STOCKFRAME IMAGES": "Souk",
-}
+# November and December from the company card. Only the sample company uses it.
+STATEMENT = "sample-company-statement.csv"
+# November's bank payments with no receipt, counted by a person with "I don't have it".
+# December's three stay without one, for the Bank check.
+NO_RECEIPT = (
+    (date(2026, 11, 1), date(2026, 11, 8)),
+    ("OFFICE INTERNET", "CODEVAULT TEAM", "VIDCALL PRO MONTHLY"),
+)
+OFFICE = "Our office"
 # Marks the receipts loaded here. They are read from recorded answers and never queued.
 SOURCE = "sample"
 AT_ONCE = 4
@@ -91,28 +112,24 @@ class SampleProject:
     client: str | None
     budget_minor: int | None
     headcount: int | None
-    monthly_fee_minor: int | None = None
 
 
+# Budgets in paisa: Rs 220,000, Rs 150,000, Rs 120,000 and Rs 80,000.
 PROJECTS = (
-    SampleProject("Harbor", "Harbor Clinics", 300_000, 4, 450_000),
-    SampleProject("Fleetline", "Fleetline Logistics", 150_000, 3, 280_000),
-    SampleProject("Souk", "Souk Market", 120_000, 2, 200_000),
-    SampleProject("Internal", None, None, 3),
+    SampleProject("Harbor Clinics", "Harbor Health", 22_000_000, 4),
+    SampleProject("Fleetline", "Fleetline Logistics", 15_000_000, 3),
+    SampleProject("Souk Market", "Souk Traders", 12_000_000, 2),
+    SampleProject(OFFICE, None, 8_000_000, 3),
 )
 
 
 def ready() -> bool:
     """Whether the files are here. They ship with the code; a slim image could leave them out."""
-    return (SAMPLES / STATEMENT).is_file() and (SAMPLES / HISTORY).is_file() and ANSWERS.is_dir()
+    return (SAMPLES / STATEMENT).is_file() and ANSWERS.is_dir()
 
 
 def receipts() -> list[Path]:
-    return sorted(
-        path
-        for path in (SAMPLES / "receipts").iterdir()
-        if path.suffix in {".pdf", ".jpg", ".png"} and path.name not in LEFT_OUT
-    )
+    return sorted(path for path in (SAMPLES / "receipts").iterdir() if path.name in LOADED)
 
 
 @dataclass(frozen=True)
@@ -120,6 +137,8 @@ class Made:
     """A new sample company, and the receipts still to be read once it is saved."""
 
     org_id: UUID
+    person: Person
+    projects: dict[str, UUID]
     unread: list[tuple[UUID, Path]]
 
 
@@ -130,7 +149,7 @@ def build(session: Session, storage: Storage, person: Person) -> Made:
     """
     organization = OrganizationRepository(session).create(
         name=NAME,
-        base_currency=Currency.USD.value,
+        base_currency=Currency.PKR.value,
         timezone=TIMEZONE,
         owner_id=person.id,
         is_sample=True,
@@ -150,7 +169,7 @@ def build(session: Session, storage: Storage, person: Person) -> Made:
         user=person,
         org_id=organization.id,
         role=Role.OWNER,
-        currency=Currency.USD,
+        currency=Currency.PKR,
         timezone=TIMEZONE,
         rates=None,
         is_sample=True,
@@ -158,8 +177,9 @@ def build(session: Session, storage: Storage, person: Person) -> Made:
     projects = _projects(owner)
     _statement(owner)
     _rates(owner)
-    _splits(owner, projects)
-    return Made(organization.id, [_document(owner, storage, path) for path in receipts()])
+    _no_receipt(owner, projects[OFFICE])
+    unread = [_document(owner, storage, path) for path in receipts()]
+    return Made(organization.id, person, projects, unread)
 
 
 def read(sessions: sessionmaker[Session], storage: Storage, made: Made) -> None:
@@ -167,6 +187,52 @@ def read(sessions: sessionmaker[Session], storage: Storage, made: Made) -> None:
     with ThreadPoolExecutor(AT_ONCE) as pool:
         for document_id, path in made.unread:
             pool.submit(read_one, sessions, storage, made.org_id, document_id, path.name, 1)
+    for document_id, path in made.unread:
+        try:
+            _save(sessions, made, document_id, path.name)
+        except Exception:
+            # Left to check by hand, as any receipt would be. The company is still usable.
+            logger.warning("A sample receipt was left to check", exc_info=True)
+
+
+def _owner(session: Session, made: Made) -> OrgCaller:
+    act_as(session, user_id=made.person.id, org_id=made.org_id)
+    return OrgCaller(
+        session=session,
+        user=made.person,
+        org_id=made.org_id,
+        role=Role.OWNER,
+        currency=Currency.PKR,
+        timezone=TIMEZONE,
+        rates=None,
+        is_sample=True,
+    )
+
+
+def _save(sessions: sessionmaker[Session], made: Made, document_id: UUID, name: str) -> None:
+    """Save one read receipt as a person would on the Receipts screen: project, payment, done."""
+    from app.simple import Simple  # Here, not at the top: simple imports what imports this.
+    from app.simple_schemas import SaveIn, ShareIn
+
+    with sessions() as session, session.begin():
+        view = Simple(_owner(session, made)).view(document_id)
+        if view.receipt_id is None or view.version is None or view.state != "check":
+            return
+        charge_id = view.charge_id
+        if view.payment == "choose" and view.choices:
+            charge_id = min(
+                view.choices,
+                key=lambda choice: abs(
+                    choice.amount.amount_minor - (view.booked.amount_minor if view.booked else 0)
+                ),
+            ).charge_id
+        body = SaveIn(
+            version=view.version,
+            shares=[ShareIn(project_id=made.projects[SAVED_TO[name]], share_bp=10_000)],
+            charge_id=charge_id if name not in PAID_IN_CASH else None,
+            cash=name in PAID_IN_CASH,
+        )
+        Simple(_owner(session, made)).save(view.receipt_id, body)
 
 
 def read_one(
@@ -193,13 +259,8 @@ def _projects(owner: OrgCaller) -> dict[str, UUID]:
                 clients[project.client] = made.id
             client_id = clients[project.client]
         budget = (
-            Money(amount_minor=project.budget_minor, currency=Currency.USD)
+            Money(amount_minor=project.budget_minor, currency=Currency.PKR)
             if project.budget_minor
-            else None
-        )
-        fee = (
-            Money(amount_minor=project.monthly_fee_minor, currency=Currency.USD)
-            if project.monthly_fee_minor
             else None
         )
         made_project = create_project(
@@ -207,7 +268,6 @@ def _projects(owner: OrgCaller) -> dict[str, UUID]:
                 name=project.name,
                 client_id=client_id,
                 budget=budget,
-                monthly_fee=fee,
                 headcount=project.headcount,
             ),
             owner,
@@ -222,29 +282,26 @@ def _statement(owner: OrgCaller) -> None:
     account = create_account(
         AccountIn(name="Company card", currency=Currency.PKR, last4="4242"), owner, Response(), None
     )
-    for name in (STATEMENT, HISTORY):
-        content = (SAMPLES / name).read_bytes()
-        mapping = preview_statement(account.id, owner, content).mapping
-        import_statement(account.id, owner, content, mapping.model_dump_json())
+    content = (SAMPLES / STATEMENT).read_bytes()
+    mapping = preview_statement(account.id, owner, content).mapping
+    import_statement(account.id, owner, content, mapping.model_dump_json())
 
 
-def _splits(owner: OrgCaller, projects: dict[str, UUID]) -> None:
-    """Split December's receipt-less costs as an owner would, each to its one client project."""
-    # Here, not at the top: splits imports documents, which imports this module.
-    from app.routers.splits import save_split
+def _no_receipt(owner: OrgCaller, office: UUID) -> None:
+    """November's tools with no receipt, counted by a person with "I don't have it"."""
+    from app.simple import Simple  # Here, not at the top: simple imports what imports this.
 
+    (first, last), names = NO_RECEIPT
     rows = owner.session.execute(
-        select(Charge.id, Charge.description).where(
-            Charge.org_id == owner.org_id, Charge.description.in_(SPLIT)
+        select(Charge.id).where(
+            Charge.org_id == owner.org_id,
+            Charge.description.in_(names),
+            Charge.posted_on >= first,
+            Charge.posted_on < last,
         )
     )
-    for charge_id, description in rows.all():
-        part = SplitPartIn(project_id=projects[SPLIT[description]], share_bp=10_000)
-        save_split(
-            charge_id,
-            SplitSave(based_on=None, split=SplitIn(method=SplitMethod.PERCENTAGE, parts=[part])),
-            owner,
-        )
+    for (charge_id,) in rows.all():
+        Simple(owner).no_receipt(charge_id, office)
 
 
 def _rates(owner: OrgCaller) -> None:

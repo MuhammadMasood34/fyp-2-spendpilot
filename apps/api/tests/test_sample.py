@@ -38,10 +38,10 @@ def test_it_is_read_from_recorded_answers_without_the_demo_receipts(visitor: Per
     assert names == sorted(path.name for path in sample.receipts())
     assert "03-clifton-grill.jpg" not in names
     assert "05-zipway-ride-photo.jpg" not in names
-    assert len(names) == 10
-    assert {item["status"] for item in inbox} <= {"ready", "needs_review", "approved", "duplicate"}
-    # The untrusted invoice was read as data, like any other.
-    assert any(item["vendor_name"] == "Northgate Supplies" for item in inbox)
+    assert "01-cloudharbor-dec.pdf" not in names
+    assert len(names) == 6
+    # A person saved each of them, as on the Receipts screen.
+    assert {item["status"] for item in inbox} == {"approved"}
 
 
 def test_it_keeps_its_made_up_rate_and_values_every_charge(visitor: Person) -> None:
@@ -49,11 +49,9 @@ def test_it_keeps_its_made_up_rate_and_values_every_charge(visitor: Person) -> N
     assert {(rate["rate"], rate["source"]) for rate in rates} == {("281.5", "Sample data")}
     charges = visitor.get("/v1/charges?limit=100").json()
     assert charges["waiting_for_rate"] == 0
-    rows = sum(
-        len((sample.SAMPLES / name).read_text().strip().splitlines()) - 1
-        for name in (sample.STATEMENT, sample.HISTORY)
-    )
-    assert len(charges["items"]) == rows, "every row of both files but the titles"
+    rows = len((sample.SAMPLES / sample.STATEMENT).read_text().strip().splitlines()) - 1
+    cash = 1  # the tea, paid in cash
+    assert len(charges["items"]) == rows + cash, "every row of the file but the titles"
 
 
 def test_its_overview_opens_on_its_latest_month(visitor: Person) -> None:
@@ -61,10 +59,10 @@ def test_its_overview_opens_on_its_latest_month(visitor: Person) -> None:
     assert seen["month"] == "2026-12-01"
     assert seen["total"]["amount_minor"] > 0
     assert {project["name"] for project in seen["projects"]} == {
-        "Harbor",
+        "Harbor Clinics",
         "Fleetline",
-        "Souk",
-        "Internal",
+        "Souk Market",
+        "Our office",
     }
 
 
@@ -94,7 +92,7 @@ def test_a_reset_starts_again_and_keeps_the_old_one_untouched(
     listed = someone.get("/v1/me").json()["organizations"]
     assert [item["id"] for item in listed] == [reset.json()["id"]]
     # Nothing was deleted, and the reset is in the old one's history.
-    assert rows(urls, "select count(*) from documents where org_id = %s", first["id"]) == [(10,)]
+    assert rows(urls, "select count(*) from documents where org_id = %s", first["id"]) == [(6,)]
     assert rows(
         urls,
         "select action from audit_events where org_id = %s and action = 'sample.reset'",
@@ -104,57 +102,14 @@ def test_a_reset_starts_again_and_keeps_the_old_one_untouched(
     assert again.status_code == 409, "the old copy can't be reset twice"
 
 
-def test_a_sample_receipt_is_read_again_from_its_recorded_answers(
-    visitor: Person, urls: Urls
-) -> None:
-    """It has no job in the queue. Waiting a moment is normal; a long wait offers a replay."""
-    inbox = visitor.get("/v1/documents?done=false&limit=100").json()["items"]
-    chosen = next(item for item in inbox if item["file_name"] == "12-untrusted-invoice.pdf")
-    document_id = chosen["id"]
-    rows(
-        urls,
-        "update documents set status = 'uploaded', created_at = now() where id = %s returning id",
-        document_id,
-    )
-    assert visitor.get(f"/v1/documents/{document_id}/events").json()["slow"] is False
-    assert visitor.post(f"/v1/documents/{document_id}/retry").status_code == 409
-    rows(
-        urls,
-        "update documents set created_at = now() - interval '31 seconds' "
-        "where id = %s returning id",
-        document_id,
-    )
-    assert visitor.get(f"/v1/documents/{document_id}/events").json()["slow"] is True
-    again = visitor.post(f"/v1/documents/{document_id}/retry")
-    assert again.status_code == 200, again.text
-    assert rows(urls, "select id from procrastinate_jobs where lock = %s", document_id) == []
-    read = visitor.get(f"/v1/documents/{document_id}").json()
-    assert read["status"] != "uploaded"
-    assert read["receipt"]["vendor"]["name"] == "Northgate Supplies"
-
-
-def test_a_sample_receipt_can_be_approved_with_a_rule(visitor: Person) -> None:
-    """The demo's step: Modelyard, split by its lines, always, approved."""
-    inbox = visitor.get("/v1/documents?done=false&limit=100").json()["items"]
-    found = [item for item in inbox if item["vendor_name"] == "Modelyard AI"]
-    assert found, [item["vendor_name"] for item in inbox]
-    document = visitor.get(f"/v1/documents/{found[0]['id']}").json()
-    receipt = document["receipt"]
-    splitting = document["bank"]["splitting"]
-    lines = splitting["suggestion"]["lines"]
-    approved = visitor.post(
-        f"/v1/receipts/{receipt['id']}/approve",
-        {
-            "version": receipt["version"],
-            "charge_id": splitting["charge_id"],
-            "split": {
-                "method": "by_line",
-                "parts": [
-                    {"project_id": line["project_id"], "weight": line["weight"]} for line in lines
-                ],
-            },
-            "always": True,
-        },
-    )
-    assert approved.status_code == 200, approved.text
-    assert approved.json()["status"] == "approved"
+def test_only_three_bank_payments_have_no_receipt_besides_the_demo_ones(visitor: Person) -> None:
+    check = visitor.get("/v1/bank-check").json()
+    missing = sorted(row["name"] for row in check["missing"])
+    assert missing == [
+        "Clifton Grill",
+        "Cloudharbor",
+        "Codevault Team",
+        "Office Internet",
+        "Vidcall Pro",
+    ]
+    assert check["found"] == []

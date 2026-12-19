@@ -17,4 +17,6 @@ The statement also holds six charges with no receipt. Two are decoys: a bookshop
 
 The exchange rate of 281.5 is made up for this data.
 
-`sample-company-history.csv` is used only by the sample company in the app ("Open a sample company"), not by tests or `make eval`. It adds November's tools and December charges with no receipt, so Money Finder has findings (a double TaskDeck charge, two video call tools, unbilled client costs) and Fleetline nears its budget. The sample company splits three of them to client projects when it is made.
+`sample-company-statement.csv` is used only by the sample company in the app ("Open the sample company"), not by tests or `make eval`. It holds November and December from the company card, in rupees. When the company is made, six receipts are saved through the normal Save (02, 04, 06, 07, 09, and 11 in cash), and November's internet, Codevault and Vidcall payments are counted with "I don't have it". December's three of those stay without a receipt for the Bank check. Cloudharbor (01), Clifton Grill (03) and the ride photo (05) are left out to upload live; their bank payments are there.
+
+`sample-company-history.csv` is no longer used by the app. It is kept for reference.
