@@ -60,7 +60,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.sessions = make_sessions(engine)
     app.state.storage = Storage(
-        settings.supabase_url, settings.supabase_secret_key.get_secret_value()
+        settings.supabase_url,
+        settings.supabase_secret_key.get_secret_value(),
+        settings.storage_link_base,
     )
     app.state.reading = ReadingQueue()
     app.state.rates = rate_finder(settings.fx_rates_url)

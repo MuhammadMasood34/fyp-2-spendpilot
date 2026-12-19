@@ -12,5 +12,5 @@ export default defineConfig([
   ...nextVitals,
   ...nextTypescript,
   { rules: { "no-restricted-syntax": ["error", ...noFloats] } },
-  globalIgnores([".next/**", "next-env.d.ts", "lib/api/schema.d.ts"]),
+  globalIgnores([".next/**", ".next-demo/**", "next-env.d.ts", "lib/api/schema.d.ts"]),
 ]);

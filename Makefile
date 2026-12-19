@@ -8,7 +8,7 @@ WEB := cd apps/web && pnpm
 SPENDING := LLM_LEDGER_FILE=$(CURDIR)/.openai-spending.jsonl LLM_LEDGER_LIMIT_USD=2
 
 .PHONY: help install dev dev-web dev-api dev-worker test test-api test-web check e2e build client \
-	client-check migrate doctor seed eval spending bucket
+	client-check migrate doctor seed eval spending bucket demo demo-stop demo-lock
 
 help: ## Show these commands
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-9s %s\n", $$1, $$2}'
@@ -16,6 +16,15 @@ help: ## Show these commands
 install: ## Install what the API and the web app need
 	cd apps/api && uv sync --frozen
 	$(WEB) install --frozen-lockfile
+
+demo: ## Everything on this Mac with a local Supabase, at http://localhost:8080. Fast
+	@python3 scripts/demo.py start
+
+demo-stop: ## Stop make demo. Its data stays for next time
+	@python3 scripts/demo.py stop
+
+demo-lock: ## Once per restart: keep the demo's database and Supabase to this Mac. Asks for a password
+	@python3 scripts/demo.py lock
 
 dev: ## Web, API and worker together. Stop them with Ctrl+C
 	@$(MAKE) -j3 dev-web dev-api dev-worker

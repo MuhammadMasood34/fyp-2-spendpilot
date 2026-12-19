@@ -21,7 +21,37 @@ const policy = [
   "frame-ancestors 'none'",
 ].join("; ");
 
+// make demo: one address for everything. The web app passes the API, sign-in and the two signed
+// storage links on to the servers on this Mac. Nothing else of Supabase is reachable: no admin
+// routes, no Data API, never the database.
+const sameOrigin = process.env.NEXT_PUBLIC_SAME_ORIGIN === "1";
+const apiOrigin = process.env.DEMO_API_ORIGIN ?? "http://127.0.0.1:8000";
+
 const config: NextConfig = {
+  // make demo builds into its own folder, so `make build` and `make dev` never mix with it.
+  distDir: process.env.NEXT_DIST_DIR ?? ".next",
+  rewrites: async () =>
+    sameOrigin
+      ? {
+          beforeFiles: [
+            { source: "/v1/:path*", destination: `${apiOrigin}/v1/:path*` },
+            {
+              source: "/auth/v1/:path((?!admin).*)",
+              destination: `${supabase}/auth/v1/:path`,
+            },
+            {
+              source: "/storage/v1/object/upload/sign/:path*",
+              destination: `${supabase}/storage/v1/object/upload/sign/:path*`,
+            },
+            {
+              source: "/storage/v1/object/sign/:path*",
+              destination: `${supabase}/storage/v1/object/sign/:path*`,
+            },
+          ],
+          afterFiles: [],
+          fallback: [],
+        }
+      : { beforeFiles: [], afterFiles: [], fallback: [] },
   poweredByHeader: false,
   // Next.js would otherwise write its own AGENTS.md here. CLAUDE.md is our only rule file.
   agentRules: false,

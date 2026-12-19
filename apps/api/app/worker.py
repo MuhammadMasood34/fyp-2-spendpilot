@@ -42,7 +42,11 @@ def main() -> None:
     )
     work = Work(
         sessions=make_sessions(engine),
-        storage=Storage(settings.supabase_url, settings.supabase_secret_key.get_secret_value()),
+        storage=Storage(
+            settings.supabase_url,
+            settings.supabase_secret_key.get_secret_value(),
+            settings.storage_link_base,
+        ),
         reader=reader,
         strong_reader=strong_reader,
         monthly_limit_micros=reading.monthly_limit_micros,

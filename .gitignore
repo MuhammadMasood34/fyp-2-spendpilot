@@ -18,3 +18,6 @@ CLAUDE.local.md
 next-env.d.ts
 *.tsbuildinfo
 .openai-spending.jsonl
+.next-demo/
+demo/logs/
+demo/supervisor.pid

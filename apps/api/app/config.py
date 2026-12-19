@@ -3,6 +3,7 @@
 Error messages name the variable and never include its value.
 """
 
+import os
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
@@ -12,7 +13,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.reading.prices import PRICES
 
-ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
+# The one .env file at the top of the repository, unless SPENDPILOT_ENV_FILE names another, as
+# `make demo` does with demo/.env.demo for the local stack.
+ENV_FILE = Path(
+    os.environ.get("SPENDPILOT_ENV_FILE") or Path(__file__).resolve().parents[3] / ".env"
+)
 
 
 class SetupError(Exception):
@@ -38,6 +43,9 @@ class Settings(_FromEnv):
     cors_origins: str = Field(default="http://localhost:3000", alias="CORS_ORIGINS")
     # Where exchange rates come from. Empty turns fetching off, as in tests.
     fx_rates_url: str = Field(default="https://api.frankfurter.dev", alias="FX_RATES_URL")
+    # Where the browser reaches storage, when not at NEXT_PUBLIC_SUPABASE_URL. The demo gives
+    # "/storage/v1": the web app's own address passes it on, so one address serves everything.
+    storage_link_base: str | None = Field(default=None, alias="STORAGE_LINK_BASE")
 
     @property
     def allowed_origins(self) -> list[str]:

@@ -33,7 +33,10 @@ export type MissingRate = Schemas["MissingRate"];
 export type RateIn = Schemas["RateIn"];
 export type Problem = Schemas["Problem"];
 
-export const api = createClient<paths>({ baseUrl: process.env.NEXT_PUBLIC_API_URL });
+// make demo serves the API at this page's own address, under /v1, so the links are relative.
+export const api = createClient<paths>({
+  baseUrl: process.env.NEXT_PUBLIC_SAME_ORIGIN === "1" ? "" : process.env.NEXT_PUBLIC_API_URL,
+});
 
 api.use({
   async onRequest({ request }) {

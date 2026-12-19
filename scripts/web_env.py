@@ -44,7 +44,9 @@ def main(argv):
     if len(argv) < 3:
         print(__doc__)
         return 2
-    env = environment(read(ROOT / ".env"), dict(os.environ))
+    # make demo points this at demo/.env.demo; everything else uses the .env at the top.
+    env_file = Path(os.environ.get("SPENDPILOT_ENV_FILE") or ROOT / ".env")
+    env = environment(read(env_file), dict(os.environ))
     missing = [
         name
         for name in (

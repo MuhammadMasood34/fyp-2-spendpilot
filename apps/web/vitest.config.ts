@@ -3,5 +3,5 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   resolve: { alias: { "@": path.resolve(import.meta.dirname) } },
-  test: { include: ["**/*.test.{ts,tsx}"], exclude: ["node_modules", ".next"] },
+  test: { include: ["**/*.test.{ts,tsx}"], exclude: ["node_modules", ".next", ".next-demo"] },
 });

@@ -1,0 +1,93 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  // SpendPilot's local demo stack, started by `make demo`. Only sign-in, file storage and the
+  // database run. The browser reaches sign-in and storage through the web app's own address; the
+  // database and the gateway port stay on this Mac. Reference:
+  // https://supabase.com/docs/guides/local-development/cli/config
+  "project_id": "spendpilot-demo",
+
+  "api": {
+    // The Data API (PostgREST) stays off, as on the online project: the browser never reads the
+    // database directly.
+    "enabled": false,
+    "port": 54321,
+    "schemas": [],
+    "extra_search_path": ["public", "extensions"],
+    "max_rows": 1000,
+    // New tables are not handed to Supabase's browser roles. Migration 0001 also takes that away.
+    "auto_expose_new_tables": false,
+    "tls": { "enabled": false }
+  },
+
+  "db": {
+    "port": 54322,
+    "shadow_port": 54320,
+    "health_timeout": "2m",
+    "major_version": 17,
+    "orioledb_version": "",
+    "pooler": { "enabled": false, "port": 54329, "pool_mode": "transaction", "default_pool_size": 20, "max_client_conn": 100 },
+    // Alembic owns the schema (`make demo` runs it); Supabase's own migrations and seed are unused.
+    "migrations": { "enabled": false, "schema_paths": [] },
+    "seed": { "enabled": false, "sql_paths": [] },
+    "network_restrictions": { "enabled": false, "allowed_cidrs": ["0.0.0.0/0"], "allowed_cidrs_v6": ["::/0"] }
+  },
+
+  "realtime": { "enabled": false },
+  "studio": { "enabled": false, "port": 54323, "api_url": "http://127.0.0.1" },
+  "local_smtp": { "enabled": false, "port": 54324 },
+
+  "storage": {
+    "enabled": true,
+    "file_size_limit": "10MiB",
+    "s3_protocol": { "enabled": false },
+    "analytics": { "enabled": false, "max_namespaces": 5, "max_tables": 10, "max_catalogs": 2 },
+    "vector": { "enabled": false, "max_buckets": 10, "max_indexes": 5 }
+  },
+
+  "auth": {
+    "enabled": true,
+    "site_url": "http://localhost:8080",
+    "additional_redirect_urls": [],
+    "jwt_expiry": 3600,
+    // Fixed, so tokens say the same issuer whichever address the browser used.
+    "jwt_issuer": "http://127.0.0.1:54321/auth/v1",
+    // ES256, made by `make demo` the first time. Never committed. The API refuses shared-secret tokens.
+    "signing_keys_path": "./signing_keys.json",
+    "enable_refresh_token_rotation": true,
+    "refresh_token_reuse_interval": 10,
+    "enable_signup": true,
+    "enable_anonymous_sign_ins": false,
+    "enable_manual_linking": false,
+    "minimum_password_length": 6,
+    "password_requirements": "",
+    "rate_limit": {
+      "email_sent": 2,
+      "sms_sent": 30,
+      "anonymous_users": 30,
+      "token_refresh": 150,
+      "sign_in_sign_ups": 30,
+      "token_verifications": 30,
+      "web3": 30
+    },
+    // Confirm email is off, as on the development project. Turn it on before real customers.
+    "email": {
+      "enabled": true,
+      "double_confirm_changes": true,
+      "enable_confirmations": false,
+      "secure_password_change": false,
+      "max_frequency": "1s",
+      "otp_length": 6,
+      "otp_expiry": 3600
+    },
+    "sms": { "enabled": false, "enable_confirmations": false, "template": "Your code is {{ .Code }}", "max_frequency": "5s" },
+    "mfa": {
+      "max_enrolled_factors": 10,
+      "totp": { "enroll_enabled": false, "verify_enabled": false },
+      "phone": { "enroll_enabled": false, "verify_enabled": false, "otp_length": 6, "template": "Your code is {{ .Code }}", "max_frequency": "5s" }
+    },
+    "oauth_server": { "enabled": false, "authorization_url_path": "/oauth/consent", "allow_dynamic_registration": false }
+  },
+
+  "edge_runtime": { "enabled": false, "policy": "per_worker", "inspector_port": 8083, "deno_version": 2 },
+  "analytics": { "enabled": false, "port": 54327, "backend": "postgres" }
+}

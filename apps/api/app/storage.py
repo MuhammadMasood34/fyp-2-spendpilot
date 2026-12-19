@@ -27,8 +27,10 @@ class FileMissing(StorageError):
 
 
 class Storage:
-    def __init__(self, supabase_url: str, secret_key: str) -> None:
+    def __init__(self, supabase_url: str, secret_key: str, link_base: str | None = None) -> None:
         self._base = f"{supabase_url.rstrip('/')}/storage/v1"
+        # Links handed to the browser start here. The API itself always talks to _base.
+        self._links = link_base.rstrip("/") if link_base else self._base
         self._client = httpx.Client(
             base_url=self._base,
             headers={"apikey": secret_key, "Authorization": f"Bearer {secret_key}"},
@@ -41,7 +43,7 @@ class Storage:
     def upload_link(self, path: str) -> str:
         """A link the browser can send one file to. Supabase ends it after two hours."""
         body = self._json("POST", f"/object/upload/sign/{BUCKET}/{quote(path)}", {})
-        return f"{self._base}{body['url']}"
+        return f"{self._links}{body['url']}"
 
     def view_links(self, paths: Sequence[str]) -> list[str]:
         """Links that show files for five minutes, in the same order."""
@@ -51,7 +53,7 @@ class Storage:
         links = {item["path"]: item.get("signedURL") for item in body}
         if not all(links.get(path) for path in paths):
             raise FileMissing("a file to show is missing")
-        return [f"{self._base}{links[path]}" for path in paths]
+        return [f"{self._links}{links[path]}" for path in paths]
 
     def download(self, path: str) -> bytes:
         """The file's content. Stops reading once it is over the size limit."""
