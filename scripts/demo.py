@@ -227,7 +227,8 @@ def programs() -> dict[str, dict]:
             "command": ["uv", "run", "--frozen", "uvicorn", "app.main:create_app", "--factory",
                         "--host", "127.0.0.1", "--port", "8000", "--no-access-log"],
             "cwd": ROOT / "apps/api",
-            "env": base,
+            # Ask uses the model from the API, so it is counted too. make share writes the list.
+            "env": {**base, **SPENDING, "SIGN_UP_EMAILS_FILE": str(DEMO / "share-emails.txt")},
         },
         "worker": {
             "command": ["uv", "run", "--frozen", "python", "-m", "app.worker"],

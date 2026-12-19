@@ -9,6 +9,7 @@ from fastapi import Depends, Header, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from app.config import allowed_emails
 from app.domain.money import Currency
 from app.errors import ApiError
 from app.fx import RateFinder
@@ -67,6 +68,14 @@ def _identify(
     found = identify(session, identity.auth_id, org_id)
     if found is None or found[0].email != identity.email:
         # Their first visit, or they changed their address. Both are rare.
+        allowed = allowed_emails(getattr(request.app.state, "sign_up_file", None))
+        if allowed is not None and identity.email.lower() not in allowed:
+            raise ApiError(
+                403,
+                "not_on_the_list",
+                "This copy of SpendPilot is shared with a few people only. Ask the owner to add "
+                "your email.",
+            )
         UserRepository(session).remember(identity.auth_id, identity.email, identity.name)
         found = identify(session, identity.auth_id, org_id)
     if found is None:

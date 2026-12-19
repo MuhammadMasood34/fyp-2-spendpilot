@@ -46,6 +46,9 @@ class Settings(_FromEnv):
     # Where the browser reaches storage, when not at NEXT_PUBLIC_SUPABASE_URL. The demo gives
     # "/storage/v1": the web app's own address passes it on, so one address serves everything.
     storage_link_base: str | None = Field(default=None, alias="STORAGE_LINK_BASE")
+    # When the app is shared by a public link (make share): a file of the only emails that may
+    # join, one a line. No file lets anyone sign up, as on this Mac alone; an empty one, nobody new.
+    sign_up_emails_file: Path | None = Field(default=None, alias="SIGN_UP_EMAILS_FILE")
 
     @property
     def allowed_origins(self) -> list[str]:
@@ -110,3 +113,13 @@ def load_reader_settings() -> ReaderSettings:
 
 def load_migration_settings() -> MigrationSettings:
     return load(MigrationSettings)
+
+
+def allowed_emails(path: Path | None) -> frozenset[str] | None:
+    """The emails that may sign up, or None when anyone may. Read each time: make share edits it."""
+    if path is None or not path.is_file():
+        return None
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return frozenset(
+        line.strip().lower() for line in lines if line.strip() and not line.startswith("#")
+    )

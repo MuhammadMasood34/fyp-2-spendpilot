@@ -8,7 +8,7 @@ WEB := cd apps/web && pnpm
 SPENDING := LLM_LEDGER_FILE=$(CURDIR)/.openai-spending.jsonl LLM_LEDGER_LIMIT_USD=2
 
 .PHONY: help install dev dev-web dev-api dev-worker test test-api test-web check e2e build client \
-	client-check migrate doctor seed eval spending bucket demo demo-stop demo-lock
+	client-check migrate doctor seed eval spending bucket demo demo-stop demo-lock share share-stop
 
 help: ## Show these commands
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-9s %s\n", $$1, $$2}'
@@ -25,6 +25,12 @@ demo-stop: ## Stop make demo. Its data stays for next time
 
 demo-lock: ## Once per restart: keep the demo's database and Supabase to this Mac. Asks for a password
 	@python3 scripts/demo.py lock
+
+share: ## Public link to make demo by Tailscale Funnel, port 8080 only. EMAILS="a@x.com,b@y.com" may sign up
+	@EMAILS="$(EMAILS)" python3 scripts/share.py start
+
+share-stop: ## Take the public link down
+	@python3 scripts/share.py stop
 
 dev: ## Web, API and worker together. Stop them with Ctrl+C
 	@$(MAKE) -j3 dev-web dev-api dev-worker

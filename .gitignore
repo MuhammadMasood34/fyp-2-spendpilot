@@ -21,3 +21,4 @@ next-env.d.ts
 .next-demo/
 demo/logs/
 demo/supervisor.pid
+demo/share-emails.txt

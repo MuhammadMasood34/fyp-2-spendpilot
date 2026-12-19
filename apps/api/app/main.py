@@ -69,6 +69,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.reading = ReadingQueue()
     app.state.rates = rate_finder(settings.fx_rates_url)
     app.state.verifier = TokenVerifier(settings.token_issuer)
+    app.state.sign_up_file = settings.sign_up_emails_file
 
     install_error_handlers(app)
 
