@@ -252,5 +252,7 @@ class AskIn(Input):
 
 class AskOut(BaseModel):
     answer: str
-    documents: list[UUID]
-    by_ai: bool
+    receipts: list[ReceiptRow] = []
+    project_id: UUID | None = None
+    """When the answer is about one project, the receipts show that project's part."""
+    by_ai: bool = False

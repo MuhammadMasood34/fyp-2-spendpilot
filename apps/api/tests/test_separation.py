@@ -168,6 +168,23 @@ def test_lists_hold_only_your_own(a: Person, b: Target, path: str) -> None:
     shows_nothing(response, b)
 
 
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Where did most money go?",
+        "What can I bill Harbor?",
+        "Which receipts are missing?",
+        "What renews next?",
+        "How much did Secret project cost?",
+    ],
+)
+def test_ask_answers_only_from_your_own(a: Person, b: Target, question: str) -> None:
+    response = a.post("/v1/ask", {"question": question})
+    assert response.status_code == 200
+    assert response.json()["by_ai"] is False, "the four questions never need the model"
+    shows_nothing(response, b)
+
+
 def test_reading_their_project_by_id_looks_like_it_does_not_exist(a: Person, b: Target) -> None:
     theirs = a.get(f"/v1/projects/{b.project['id']}")
     nothing = a.get(f"/v1/projects/{uuid4()}")
@@ -306,6 +323,7 @@ ORG_ENDPOINTS = [
     ("GET", "/v1/project-costs", None),
     ("GET", "/v1/subscriptions", None),
     ("GET", "/v1/team", None),
+    ("POST", "/v1/ask", {"question": "Where did most money go?"}),
     *SPLIT_ENDPOINTS,
 ]
 

@@ -10,6 +10,8 @@ from app.context import OrgCallerDep, OwnerDep
 from app.domain.statements import csv_text, plain_amount
 from app.simple import Simple
 from app.simple_schemas import (
+    AskIn,
+    AskOut,
     BankCheckOut,
     BillOut,
     HomeOut,
@@ -130,3 +132,11 @@ def list_subscriptions(caller: OwnerDep) -> SubscriptionsOut:
 def team(caller: OwnerDep) -> TeamOut:
     """Who is in the company, and what each person did, in plain words."""
     return Simple(caller).team()
+
+
+@router.post("/ask")
+def ask_question(body: AskIn, caller: OwnerDep) -> AskOut:
+    """A question about spending, answered only from this company's own figures."""
+    from app.ask import ask  # Here: ask loads the model settings only when it is used.
+
+    return ask(Simple(caller), body.question)

@@ -266,3 +266,10 @@ export function useTeam() {
     queryFn: ({ signal }) => send(api.GET("/v1/team", { signal, params: { header } })),
   });
 }
+
+export function useAsk() {
+  const { header } = useHeader();
+  return useMutation({
+    mutationFn: (question: string) => send(api.POST("/v1/ask", { params: { header }, body: { question } })),
+  });
+}
