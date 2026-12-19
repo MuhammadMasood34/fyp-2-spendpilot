@@ -2,10 +2,12 @@
 
     uv run python -m app.fix_rates            lists them, changes nothing
     uv run python -m app.fix_rates --apply    corrects the unconfirmed ones, lists the rest
+    ... --apply --confirmed CHARGE_ID          also corrects that confirmed one: the owner agreed
 
 A charge is wrong when its booked value is more than 20% away from the value at the rate service's
 rate for its date. Unconfirmed charges are valued again with the service's rate, with an audit event
-and their split following. Confirmed ones are only listed: an owner decides about those.
+and their split following. Confirmed ones are only listed: an owner decides about those, and a
+confirmed charge is corrected only when it is named, its match worked out again.
 
 It runs with the owner's database URL, because it looks at every organization. Sample companies
 are left alone: they keep their made-up rates.
@@ -15,6 +17,7 @@ import argparse
 import sys
 from dataclasses import dataclass
 from decimal import Decimal
+from uuid import UUID
 
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
@@ -30,6 +33,7 @@ from app.models import Organization
 
 @dataclass(frozen=True)
 class Finding:
+    charge_id: UUID
     org_name: str
     description: str
     posted_on: str
@@ -41,7 +45,13 @@ class Finding:
     corrected: bool
 
 
-def review(session: Session, finder: RateFinder, *, apply: bool) -> list[Finding]:
+def review(
+    session: Session,
+    finder: RateFinder,
+    *,
+    apply: bool,
+    confirmed: frozenset[UUID] | set[UUID] = frozenset(),
+) -> list[Finding]:
     found: list[Finding] = []
     organizations = session.scalars(select(Organization).order_by(Organization.name)).all()
     for organization in organizations:
@@ -56,7 +66,7 @@ def review(session: Session, finder: RateFinder, *, apply: bool) -> list[Finding
             ((Currency(c.currency), base, c.posted_on) for c in foreign), ignore_typed=True
         )
         fetched = [rate for rate in bank.rates.all() if rate.source in (SBP, BLENDED)]
-        confirmed = {item.charge.id for item in bank.matches.confirmed()}
+        decided = {item.charge.id for item in bank.matches.confirmed()}
         for charge in foreign:
             currency = Currency(charge.currency)
             service = find_rate(fetched, currency, base, charge.posted_on)
@@ -65,11 +75,15 @@ def review(session: Session, finder: RateFinder, *, apply: bool) -> list[Finding
             should_be = convert(charge.amount_minor, service, currency)
             if _close(charge.base_amount_minor, should_be):
                 continue
-            mine = charge.id in confirmed
-            if apply and not mine:
+            mine = charge.id in decided
+            fix = apply and (not mine or charge.id in confirmed)
+            if fix and mine:
+                bank.revalue_confirmed(charge, service)
+            elif fix:
                 bank.revalue(charge, service)
             found.append(
                 Finding(
+                    charge_id=charge.id,
                     org_name=organization.name,
                     description=charge.description,
                     posted_on=str(charge.posted_on),
@@ -78,7 +92,7 @@ def review(session: Session, finder: RateFinder, *, apply: bool) -> list[Finding
                     should_be=show_money(should_be, base),
                     rate=f"{service.rate} on {service.on} ({service.source})",
                     confirmed=mine,
-                    corrected=apply and not mine,
+                    corrected=fix,
                 )
             )
     return found
@@ -94,7 +108,16 @@ def _close(booked: int, should_be: int) -> bool:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--apply", action="store_true", help="correct the unconfirmed charges")
-    apply = parser.parse_args().apply
+    parser.add_argument(
+        "--confirmed",
+        action="append",
+        type=UUID,
+        default=[],
+        metavar="CHARGE_ID",
+        help="with --apply, also correct this confirmed charge: only when the owner agreed",
+    )
+    arguments = parser.parse_args()
+    apply, confirmed = arguments.apply, set(arguments.confirmed)
     try:
         owner_url = load(MigrationSettings).migration_database_url.get_secret_value()
         url = parse_url(owner_url, "MIGRATION_DATABASE_URL")
@@ -103,7 +126,7 @@ def main() -> None:
         sys.exit(f"\n{problem}\n")
     engine = create_engine(url)
     with Session(engine) as session:
-        found = review(session, finder, apply=apply)
+        found = review(session, finder, apply=apply, confirmed=confirmed)
         if apply:
             session.commit()
     engine.dispose()
@@ -112,13 +135,16 @@ def main() -> None:
         return
     for item in found:
         state = (
-            "CONFIRMED, not changed: the owner decides"
+            "corrected"
+            if item.corrected
+            else "CONFIRMED, not changed: the owner decides"
             if item.confirmed
-            else ("corrected" if item.corrected else "unconfirmed: --apply corrects it")
+            else "unconfirmed: --apply corrects it"
         )
         print(
-            f"{item.org_name} | {item.posted_on} {item.description} | {item.amount} booked as "
-            f"{item.booked}, should be {item.should_be} at {item.rate} | {state}"
+            f"{item.org_name} | charge {item.charge_id} | {item.posted_on} {item.description} | "
+            f"{item.amount} booked as {item.booked}, should be {item.should_be} at {item.rate} | "
+            f"{state}"
         )
 
 

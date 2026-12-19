@@ -232,3 +232,46 @@ def test_wrong_rates_are_corrected_where_unconfirmed_and_only_listed_where_confi
         boss.org_id,
     )
     assert valued[0][0] >= len(fixed)
+
+    # The owner agreed to this one: corrected, its match worked out again, the history kept.
+    before_events = rows(urls, "select count(*) from audit_events where org_id = %s", boss.org_id)[
+        0
+    ][0]
+    engine = create_engine(urls.admin.replace("postgresql://", "postgresql+psycopg://"))
+    with Session(engine) as session:
+        listed = review(session, RateFinder(Fixed()), apply=True, confirmed={UUID(wrong["id"])})
+        session.commit()
+    engine.dispose()
+    done = [item for item in listed if item.org_name == "Rate Mixup Studio" and item.corrected]
+    assert [item.description for item in done] == ["PIXELBENCH SUBSCRIPTION"]
+    assert all(item.confirmed for item in done)
+    # 20,876 PKR at 277.5 is 75.23 USD.
+    assert charge_called(boss, "PIXELBENCH", "2026-11-04")["booked"]["amount_minor"] == 7523
+    actions = [
+        action
+        for (action,) in rows(
+            urls,
+            "select action from audit_events where org_id = %s and entity_id = %s "
+            "order by created_at",
+            boss.org_id,
+            UUID(wrong["id"]),
+        )
+    ]
+    assert actions == ["charge.imported", "charge.matched", "charge.valued", "charge.fee_changed"]
+    # The wrong value stays where it was written, in the import's own event.
+    imported = rows(
+        urls,
+        "select after ->> 'base_amount_minor' from audit_events where org_id = %s "
+        "and entity_id = %s and action = 'charge.imported'",
+        boss.org_id,
+        UUID(wrong["id"]),
+    )
+    assert imported == [(str(wrong["booked"]["amount_minor"]),)]
+    assert "match.rate_changed" in [
+        action
+        for (action,) in rows(
+            urls, "select action from audit_events where org_id = %s", boss.org_id
+        )
+    ]
+    after_events = rows(urls, "select count(*) from audit_events where org_id = %s", boss.org_id)
+    assert after_events[0][0] > before_events

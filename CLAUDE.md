@@ -55,7 +55,7 @@ Keep this list current.
 - `make migrate`: apply database migrations
 - `make doctor`: try the values in `.env` and say which one is wrong, without showing it
 - `make seed`: not needed. Open a sample company from the company menu in the app; it is built from `sample-data` and its recorded readings, with no OpenAI calls
-- `make rates`: list charges valued at a wrong exchange rate. `ARGS=--apply` corrects unconfirmed ones; confirmed ones are only listed
+- `make rates`: list charges valued at a wrong exchange rate, with their ids. `ARGS=--apply` corrects unconfirmed ones; confirmed ones are only listed. Add `--confirmed CHARGE_ID` to correct a confirmed one, only when the owner has agreed
 - `make eval`: reads the samples with the real models and scores them against `expected.json`. Costs under a cent. Add `ARGS=--each-model` to run each model alone, `ARGS=--hard` for damaged copies, or `ARGS=--matching` for matching only, which is free
 - `make spending`: what OpenAI calls from this computer have cost, and the limit
 - `make bucket`: create the private storage bucket for receipts, or put its limits back

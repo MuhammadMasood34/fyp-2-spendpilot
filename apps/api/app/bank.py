@@ -232,6 +232,13 @@ class Bank:
         """Value a charge with this rate, as when a wrong one is corrected."""
         self._set_values([charge], [rate])
 
+    def revalue_confirmed(self, charge: Charge, rate: Rate) -> None:
+        """An owner agreed: value a confirmed charge with this rate, and work its match out again,
+        as when they tick "update confirmed" on a new rate. Every earlier event stays."""
+        pairs = [item for item in self.matches.confirmed() if item.charge.id == charge.id]
+        self._set_values([charge], [rate])
+        self._use_rate(pairs, [rate])
+
     def recent_rate(self, base: Currency, quote: Currency, on: date) -> Rate | None:
         """What a typed rate is compared with, turned to the same direction: the fetched rate
         nearest that date, else the service's latest, else the nearest typed one."""

@@ -8,7 +8,8 @@ Last updated: 19 December 2026.
 
 - **Current phase:** Phase 4A, being built from "Phase 4A: approved plan" below. Phase 3 is finished and committed locally. Nothing has been pushed.
 - **Next action:** the owner reviews the Phase 4A report and the click-through list. Phase 4A is built and checked and, if every check passed, committed locally. Don't start Phase 4B until asked.
-- **Waiting on the owner:** whether to correct the confirmed Anthropic charge in Luna Corp. ($20.00 booked at Rs 0.07; Rs 5,541.18 at the SBP rate of 277.0589 for 30 Oct 2026). `make rates` lists it; nothing changes without the owner.
+- **Waiting on the owner:** nothing. Phase 4B (Docker and AWS) starts only when the owner says so.
+- **Luna Corp. correction, 19 Dec, approved by the owner:** the confirmed Anthropic charge (paid in cash, 31 Oct 2026, $20.00) was booked at Rs 0.07 from a backwards rate. Corrected with `make rates ARGS="--apply --confirmed 99798e6b-b5cc-4d34-885b-c32d886e593e"` to Rs 5,541.18 at the State Bank of Pakistan rate of 277.0589 for 30 Oct. Nothing was deleted: the first event still shows Rs 0.07, followed by `charge.valued`, `charge.fee_changed`, `match.rate_changed` and `split.followed`. `make rates` now finds no wrong values.
 - **Supabase:** `.env` is filled in. All five migrations are applied to the development project, and the private `receipts` bucket exists. It holds test accounts ending in `@example.com` with copies of the samples, including "Rupee Studio", the organization Phase 3 was clicked through in. Confirm email is off there.
 
 How Phase 3 was checked, on 18 and 19 December:
