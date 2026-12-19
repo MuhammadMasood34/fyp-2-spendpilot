@@ -201,12 +201,11 @@ function SampleBanner() {
 const ACCEPT = ".pdf,image/jpeg,image/png,image/webp,image/heic,.heic";
 
 /** "Add a receipt": choose or drop files. One file opens it; several open the list. */
-export function AddReceipt() {
+/** Send files to be read, then open the receipt (one file) or the list (several). */
+export function useSendFiles() {
   const { uploads, add } = useUploads();
   const router = useRouter();
   const refresh = useRefresh();
-  const input = useRef<HTMLInputElement>(null);
-  const [over, setOver] = useState(false);
   const [waiting, setWaiting] = useState<{ from: number; count: number } | null>(null);
 
   const start = (files: FileList | null) => {
@@ -226,11 +225,21 @@ export function AddReceipt() {
     void refresh();
     const first = mine.find((item) => item.document)?.document;
     if (waiting.count === 1 && first) router.push(`/receipts/${first.id}`);
-    else router.push("/receipts");
+    else if (mine.some((item) => item.document)) router.push("/receipts");
   }, [uploads, waiting, router, refresh]);
 
-  const mine = waiting ? uploads.filter((item) => item.id > waiting.from) : [];
   const failed = uploads.filter((item) => item.state === "failed").slice(-1)[0];
+  return { uploads, waiting, start, failed };
+}
+
+export const ACCEPT_FILES = ACCEPT;
+
+export function AddReceipt() {
+  const { uploads, waiting, start, failed } = useSendFiles();
+  const input = useRef<HTMLInputElement>(null);
+  const [over, setOver] = useState(false);
+
+  const mine = waiting ? uploads.filter((item) => item.id > waiting.from) : [];
   return (
     <>
       <button

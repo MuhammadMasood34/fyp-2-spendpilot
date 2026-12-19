@@ -6,6 +6,7 @@ through repositories that filter on the organization, and writes through the sam
 screens used, so every change keeps its audit event.
 """
 
+import re
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from datetime import date, timedelta
@@ -80,7 +81,8 @@ NO_RECEIPT_REASON = "No receipt. Counted by a person."
 
 def pretty(description: str) -> str:
     """Bank text as a name: "CODEVAULT TEAM" becomes "Codevault Team"."""
-    words = cleaned(description) or description
+    words = re.sub(r"\.(example|com|io|ai|net|org)\b.*$", "", description, flags=re.IGNORECASE)
+    words = cleaned(words) or words
     return " ".join(word.capitalize() for word in words.split())
 
 

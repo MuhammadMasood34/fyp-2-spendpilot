@@ -120,6 +120,7 @@ function useBankChanged() {
   const queries = useQueryClient();
   return async () => {
     void queries.invalidateQueries({ queryKey: inboxKey(id) });
+    void queries.invalidateQueries({ queryKey: [id, "simple"] });
     await queries.invalidateQueries({ queryKey: bankKey(id) });
   };
 }

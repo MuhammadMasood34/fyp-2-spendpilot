@@ -22,8 +22,8 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
       open={open}
       onClose={onClose}
       wide
-      title="Import a statement"
-      detail="Download it from your bank as CSV. The file itself is not kept, only its charges."
+      title="Upload your bank statement"
+      detail="Download it from your bank as a CSV file. We compare it with your receipts and show what’s missing."
     >
       <Steps onClose={onClose} />
     </Dialog>
@@ -33,7 +33,8 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
 function Steps({ onClose }: { onClose: () => void }) {
   const accounts = useAccounts();
   const [chosen, setChosen] = useState<string | null>(null);
-  const accountId = chosen ?? accounts.data?.[0]?.id ?? "";
+  const banks = (accounts.data ?? []).filter((account) => account.kind === "bank");
+  const accountId = chosen ?? banks[0]?.id ?? "";
   const [creating, setCreating] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const look = usePreviewStatement();
@@ -57,10 +58,10 @@ function Steps({ onClose }: { onClose: () => void }) {
       </div>
     );
   }
-  if (creating || accounts.data.length === 0) {
+  if (creating || banks.length === 0) {
     return (
       <NewAccount
-        first={accounts.data.length === 0}
+        first={banks.length === 0}
         onCancel={() => setCreating(false)}
         onMade={(account) => {
           setChosen(account.id);
@@ -80,7 +81,7 @@ function Steps({ onClose }: { onClose: () => void }) {
         file: file!,
         mapping: seen.mapping,
       });
-      say(result.new ? `Imported ${plural(result.new, "charge")}` : "Nothing new to import");
+      say(result.new ? `Added ${plural(result.new, "bank payment")}` : "This statement is already here. Nothing new to add.");
       onClose();
     } catch {
       // The message is shown next to the button.
@@ -99,7 +100,7 @@ function Steps({ onClose }: { onClose: () => void }) {
               if (file) preview(file, null, event.target.value);
             }}
           >
-            {accounts.data.map((account) => (
+            {banks.map((account) => (
               <option key={account.id} value={account.id}>
                 {accountWords(account)}, {account.currency}
               </option>
@@ -265,7 +266,7 @@ function Preview({ seen, busy, error, change, save }: PreviewProps) {
       {!asked && (
         <div className="sticky -bottom-6 -mx-6 -mb-6 flex items-center gap-3 border-t border-line bg-page px-6 py-3">
           <Button look="primary" busy={busy} disabled={seen.new === 0} onClick={save}>
-            {seen.new === 0 ? "Nothing new to import" : `Import ${plural(seen.new, "charge")}`}
+            {seen.new === 0 ? "Nothing new to add" : `Add ${plural(seen.new, "bank payment")}`}
           </Button>
           {seen.unreadable > 0 && seen.new > 0 && (
             <span className="text-small text-ink-2">
