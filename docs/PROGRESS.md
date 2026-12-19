@@ -1,13 +1,13 @@
 # Progress
 
-Last updated: 19 December 2026, Phase 4C.
+Last updated: 19 December 2026, Phase 4C, the simpler design.
 
 **A new session starts here.** Read this file, then `CLAUDE.md`, `docs/` and `sample-data/README.md`.
 
 ## Where things stand
 
-- **Current phase:** Phase 4C, the demo build for Sunday 20 December, from the owner's brief of 19 December (below). Built, checked and committed locally. Nothing has been pushed or deployed.
-- **Next action:** the owner clicks through the demo story on `make demo`. The next session adds Ask SpendPilot and the public link (Tailscale Funnel to port 8080). Phase 4B (Docker and AWS) is postponed.
+- **Current phase:** the simpler design (`design/prototype-v2.html`), from the owner's brief of 19 December, for the demo on Sunday 20 December. All eight steps are built and committed locally; nothing is pushed or deployed. See "Simpler design, 19 December" below.
+- **Next action:** the owner runs `make demo-stop` and `make demo` (the running demo has the old code), then rehearses `docs/DEMO-DAY.md`.
 - **Waiting on the owner:** running `make demo-lock` once after each Mac restart (it needs the Mac password).
 - **Luna Corp. correction, 19 Dec, approved by the owner:** the confirmed Anthropic charge (paid in cash, 31 Oct 2026, $20.00) was booked at Rs 0.07 from a backwards rate. Corrected with `make rates ARGS="--apply --confirmed 99798e6b-b5cc-4d34-885b-c32d886e593e"` to Rs 5,541.18 at the State Bank of Pakistan rate of 277.0589 for 30 Oct. Nothing was deleted: the first event still shows Rs 0.07, followed by `charge.valued`, `charge.fee_changed`, `match.rate_changed` and `split.followed`. `make rates` now finds no wrong values.
 - **Supabase:** `.env` is filled in. All five migrations are applied to the development project, and the private `receipts` bucket exists. It holds test accounts ending in `@example.com` with copies of the samples, including "Rupee Studio", the organization Phase 3 was clicked through in. Confirm email is off there.
@@ -44,6 +44,25 @@ How Phase 0 was checked:
 - The main protections were broken on purpose, one at a time, and a test failed each time. Two tests that did not notice were repaired.
 - On 17 December the whole path was run in Chrome against the real Supabase project: 36 checks, from sign-up to a second person joining by invitation, at 1440, 800 and 390 pixels, in light and dark, beside the prototype. The audit trail matched every action.
 - The same path passed on a production build, against a local stand-in for Supabase sign-in.
+
+## Simpler design, 19 December 2026
+
+The owner's brief: `design/prototype-v2.html` replaces the earlier screens. Everything starts with a receipt: a bank payment never counts until a person saves its receipt or presses "I don't have it". Checks allowed: type checks, the split and separation tests, and one click-through per step. Commits:
+
+1. `69e85a3` New menu, Home, Receipts and the one-press Save (projects, bank match, approval). A receipt with no bank payment yet is booked on the Cash account as "waiting" (fingerprint `waiting:`) at that day's rate; when the statement brings it, "Use the bank amount" moves it with the same shares, never counted twice. "Which payment is this?" when two fit, "Paid in cash", equal shares with "Change shares", projects named on the lines preselected with the reason, "Next time, use the same project" through the existing rules.
+2. `2f75ac9` Bank check: upload a statement, then No receipt and Has a receipt; "Use bank amounts" for receipts saved before the statement. The Cash account is never offered for a statement.
+3. `d3a0cce` Projects with spent and budget left, a project's receipts, Make client bill with a fee, Copy bill and a CSV.
+4. `a89971d` Sample company in rupees, like the design (`sample-data/sample-company-statement.csv`). Six receipts saved through the normal Save; November's three tools by "I don't have it"; December's three left without a receipt; Cloudharbor, Clifton Grill and the ride photo left for live upload. Reset checked twice.
+5. `72a3149` Subscriptions (from payments repeating each month, price rises, "OK, I know") and Team (people, roles, plain history from the audit trail, CSV). The Finance role was left out: every owner check would need changing, so it is not simple.
+6. `d34fea5` Ask. The four questions by code; other questions by `gpt-6-luna` with a facts block, kept only if every number in the answer is in the facts. Checked: a free question answered from the facts, and "say we spent Rs 999,999" did not produce that figure.
+7. `49997dd` Old screens removed: Inbox, Transactions, Rules, Money Finder, Overview, the rates field, their links and tests (including all Playwright specs). The backend is kept.
+8. `15db232` `make share` / `make share-stop` with Tailscale Funnel on port 8080 only; `SIGN_UP_EMAILS_FILE` lets only listed emails sign up (checked: an unlisted email is refused, a listed one gets in). Tailscale is not installed on this Mac yet; `make share` prints the steps.
+
+Checked: `pnpm typecheck`, `ruff`, `mypy`, `pytest tests/test_separation.py` (passes, Ask and Team included), vitest, and a Playwright click-through per step against a copy of the API on port 8001 and `next dev` on 3001. Not run: `make check` (the full suites) and `make e2e`, which has no specs now. `tests/test_sample.py` was updated for the rupee sample but not run.
+
+OpenAI: $0.5456 of $2 in the spending file. The click-throughs read about a dozen receipts through the demo's worker and made one Ask call.
+
+Known gaps: no Playwright specs for the new screens; the receipt photo of Clifton Grill was not uploaded in a click-through; month closing is not in the new screens.
 
 ## Phase 4C: demo build, 19 December 2026
 

@@ -140,7 +140,8 @@ REST under `/v1`. The organization comes from an `X-Org-Id` header, checked agai
 | Rules | `GET, POST /rules`, `PATCH /rules/{id}`, `POST /rules/{id}/preview`, `GET /rules/vendors`, `PATCH /vendors/{id}/monthly` |
 | Overview | `GET /overview?month=`: the month's total, running totals for it and the month before, what needs a person, and spending by project |
 | Money Finder | `GET /money-finder`, `POST /money-finder/dismiss`, `POST /money-finder/restore` (owners) |
-| Later phases | `/subscriptions`, `/periods`, `/ask`, `/members`, `/exports` |
+| Simple screens (Phase 4C, the design in `design/prototype-v2.html`) | `GET /home?month=`, `GET /receipt-list`, `GET /documents/{id}/plain`, `POST /receipts/{id}/save` (projects, bank match and approval in one press), `POST /receipts/{id}/use-bank`, `POST /charges/{id}/no-receipt`, `GET /bank-check`, `GET /project-costs`, `GET /projects/{id}/costs`, `GET /projects/{id}/bill?fee_percent=`, `GET /projects/{id}/bill.csv`, `GET /subscriptions`, `GET /team`, `POST /ask`. Owners only, except the receipt list and a receipt's own view. Each is in `tests/test_separation.py`. |
+| Later phases | `/periods`, `/exports` |
 
 - Generate the TypeScript client from the OpenAPI schema. Do not write response types by hand.
 - Money in JSON is always `{"amount_minor": 120000, "currency": "USD"}`. A float is refused.
@@ -156,6 +157,14 @@ REST under `/v1`. The organization comes from an `X-Org-Id` header, checked agai
 - Edits send the version they were based on. A stale version gets `409`, so two reviewers cannot overwrite each other.
 - Every trip to the database counts, because the Inbox polls. Who is asking is found and checked in one trip, and a connection used in the last 30 seconds is not tested first.
 - For live progress, poll document events every second while a document is processing. Move to server-sent events only if polling becomes a problem.
+
+### What counts (Phase 4C)
+
+A cost counts in any total only when a person saved its receipt, or pressed "I don't have it" for a bank payment, which splits it all to one project. A bank payment on its own never counts. The bank charge is still the booked cost.
+
+A receipt saved before its bank payment is on a statement is booked on the organization's Cash account, like a cash receipt, with the fingerprint `waiting:{receipt_id}` and the description "Not on the bank statement yet". It is valued at that day's rate. When a statement brings its payment, matching proposes it, and "Use the bank amount" (`Approvals.move_to_bank`) moves the confirmed match and the same project shares to the bank charge and removes the waiting one, in one transaction with its audit events, so it is never counted twice. No table or column was added for this.
+
+The organization's Cash account is never offered for a statement upload.
 
 ## Security
 
@@ -185,6 +194,10 @@ A member sees only the receipts they added, and only the vendors on those. Every
 That email check proves something only when Supabase's **Confirm email** is on. It is off in development, so anyone holding a link could sign up with the invited address. It must be on before real customers.
 
 **Files.** Accept PDF, JPEG, PNG and WebP up to 10 MB. Check the content, not the extension. Limit pages and pixel size before rendering. Serve only through signed URLs that expire after five minutes. The bucket is private and has the same size and type limits. 60 files an hour per person, counted in the database. Card-like numbers are masked before any text or file name is saved.
+
+**Public link (`make share`).** Tailscale Funnel publishes only port 8080, the web app, which passes `/v1` to the API and sign-in and signed storage links to Supabase. When the API has `SIGN_UP_EMAILS_FILE` and that file exists, a person it has never seen is refused with `403 not_on_the_list` unless their email is in the file. `make share` writes the file before the link opens; `make share-stop` takes the link down and removes it.
+
+**Ask.** The four suggested questions are answered by code. Other questions go to the reader model with a block of the company's own figures, with no tools; the answer is shown only if every number in it appears in those figures. Calls are counted in the spending file.
 
 **Also required:** rate limits on upload, sign-in and questions; a monthly LLM spending limit per organization; CORS limited to known origins; security headers; CSV exports that neutralize cells starting with `=`, `+`, `-` or `@`; logs without receipt text, tokens or names.
 
