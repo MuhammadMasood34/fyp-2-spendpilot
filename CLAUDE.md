@@ -46,10 +46,13 @@ Read before working:
 Keep this list current.
 
 - `make install`: install what the API and web app need
+- `make demo`: everything on this Mac against a local Supabase, at http://localhost:8080. Fast; data survives restarts. Settings in the git-ignored `demo/.env.demo`
+- `make demo-stop`: stop `make demo`; its data stays
+- `make demo-lock`: once per Mac restart, keep the demo's database and Supabase ports to this Mac. Asks for the Mac password
 - `make dev`: web, API and worker together
 - `make test`: all tests. Docker must be running; tests use a throwaway Postgres, never Supabase
 - `make check`: lint, types and tests, the same as CI
-- `make e2e`: Playwright tests in a real browser: the demo path twice, and every screen's loading, empty, error and no-permission states. Run `make dev` first. The demo reads two photos with the real models, a fraction of a cent
+- `make e2e`: Playwright tests in a real browser: the demo path twice, and every screen's loading, empty, error and no-permission states. Run `make dev` first. The demo reads two photos with the real models, a fraction of a cent. Against `make demo`: `E2E_URL=http://localhost:8080`; `DEMO_RUNS=1` runs the demo path once
 - `make build`: production build of the web app
 - `make client`: regenerate the TypeScript client after any API change
 - `make migrate`: apply database migrations

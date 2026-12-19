@@ -1,14 +1,14 @@
 # Progress
 
-Last updated: 19 December 2026.
+Last updated: 19 December 2026, Phase 4C.
 
 **A new session starts here.** Read this file, then `CLAUDE.md`, `docs/` and `sample-data/README.md`.
 
 ## Where things stand
 
-- **Current phase:** Phase 4A, being built from "Phase 4A: approved plan" below. Phase 3 is finished and committed locally. Nothing has been pushed.
-- **Next action:** the owner reviews the Phase 4A report and the click-through list. Phase 4A is built and checked and, if every check passed, committed locally. Don't start Phase 4B until asked.
-- **Waiting on the owner:** nothing. Phase 4B (Docker and AWS) starts only when the owner says so.
+- **Current phase:** Phase 4C, the demo build for Sunday 20 December, from the owner's brief of 19 December (below). Built, checked and committed locally. Nothing has been pushed or deployed.
+- **Next action:** the owner clicks through the demo story on `make demo`. The next session adds Ask SpendPilot and the public link (Tailscale Funnel to port 8080). Phase 4B (Docker and AWS) is postponed.
+- **Waiting on the owner:** running `make demo-lock` once after each Mac restart (it needs the Mac password).
 - **Luna Corp. correction, 19 Dec, approved by the owner:** the confirmed Anthropic charge (paid in cash, 31 Oct 2026, $20.00) was booked at Rs 0.07 from a backwards rate. Corrected with `make rates ARGS="--apply --confirmed 99798e6b-b5cc-4d34-885b-c32d886e593e"` to Rs 5,541.18 at the State Bank of Pakistan rate of 277.0589 for 30 Oct. Nothing was deleted: the first event still shows Rs 0.07, followed by `charge.valued`, `charge.fee_changed`, `match.rate_changed` and `split.followed`. `make rates` now finds no wrong values.
 - **Supabase:** `.env` is filled in. All five migrations are applied to the development project, and the private `receipts` bucket exists. It holds test accounts ending in `@example.com` with copies of the samples, including "Rupee Studio", the organization Phase 3 was clicked through in. Confirm email is off there.
 
@@ -44,6 +44,32 @@ How Phase 0 was checked:
 - The main protections were broken on purpose, one at a time, and a test failed each time. Two tests that did not notice were repaired.
 - On 17 December the whole path was run in Chrome against the real Supabase project: 36 checks, from sign-up to a second person joining by invitation, at 1440, 800 and 390 pixels, in light and dark, beside the prototype. The audit trail matched every action.
 - The same path passed on a production build, against a local stand-in for Supabase sign-in.
+
+## Phase 4C: demo build, 19 December 2026
+
+The owner's brief: a demo-ready product by Sunday night, 20 December, run on the MacBook, with an older Windows laptop only opening a link. Speed over test coverage: only type checks, the split and separation tests, and one click-through of the demo story. Tables and columns may be added without asking.
+
+Demo story: open the sample company and read the Overview; upload the blurry restaurant photo and watch it being read; open the Cloudharbor invoice ($638.42 against Rs 185,107, with the rate and the 3% card fee); split it by receipt line, save the rule, approve; open the client project and its statement; upload the second ride receipt and see the duplicate caught; Money Finder.
+
+- [x] **1. Fast demo mode** (`2dcb13f`). `make demo`, `make demo-stop`, `make demo-lock`; see Deployment in `docs/ARCHITECTURE.md`. Supabase CLI 3.7.0 from Homebrew. Measured in Chrome through http://localhost:8080: sample company to its Overview 0.9 s, all ten receipts read 2.3 s (was up to a minute), approve 0.2 s (was about 9 s).
+- [x] **2. Money Finder** (`1fb6fa9`). A page, a sidebar link and an Overview card. New table `finding_dismissals`.
+- [x] **3. Project profit** (`427f163`). Profit before salaries, about-by-month-end, and a warning with the day the budget will pass.
+- [x] **4. Sample company** (`1512087`). `sample-data/sample-company-history.csv`, monthly fees ($4,500, $2,800, $2,000), weekly made-up rates, three splits. Five findings: unbilled Fleetline $1,158.61 and Souk $44.05 (certain), two video call tools $34.81, TaskDeck charged twice $30.02, Pixelbench up $18.54. Fleetline is at 77% of its $1,500 budget and warns for 25 December. The restaurant photo and the second ride are still left out.
+- [x] **5. Small fixes** (`a27b142`). Transactions has its title, and a Projects column with bars and names as in the prototype.
+
+How it was checked, on 19 December, against `make demo`:
+
+- API: ruff, mypy. Web: typecheck and lint. `tests/test_separation.py` and `tests/test_database.py` (188 tests, including the new endpoints and table), and every split and sample test: pass. The full `make check` was not run.
+- The demo story once in Chrome with Playwright (`E2E_URL=http://localhost:8080 DEMO_RUNS=1 npx playwright test e2e/demo.spec.ts`), with the real models for the two photos: passes. Steps: Overview 0.1 s, restaurant photo read 4.6 s, Cloudharbor opens 0.3 s, approve 0.2 s, project and statement 0.4 s, duplicate ride caught 8.7 s, Money Finder with dismiss and bring back 0.5 s.
+- OpenAI use: $0.5415 of the $2 limit, 500 calls. This phase used about $0.007.
+
+Choices made:
+
+- One address without a new package: the Next.js production server passes requests on (rewrites), only for `/v1`, `/auth/v1` but not its admin routes, and the two signed storage paths. `/rest/v1` and everything else of Supabase gets 404 there.
+- The sample company still reports in US dollars, as the prototype does; its card is in rupees. So Money Finder and project totals show dollars, and the Cloudharbor match shows Rs 185,107. Switching the sample to rupees would mean new budgets and fees.
+- Money Finder's tool kinds are a fixed keyword list (`TOOL_KINDS`), because vendor categories are still empty. Hosting and AI models are left out on purpose.
+- The "certain" amount is the costs themselves, without the client's markup.
+- Docker Desktop ignored a `daemon.json` setting to publish ports on 127.0.0.1 only; it was put back as it was.
 
 ## How to work with the owner
 
@@ -589,5 +615,8 @@ Then run `python3 scripts/check_env.py`. Its output is safe to paste in chat.
 - A reset leaves the old sample company in place, unlisted: removing it would need a database change (a delete policy on memberships). Ask the owner.
 - Not clicked through: an Issue or Void confirmation and the "nothing to bill" message in a browser, a DR/CR import, and renaming an account or setting its holder. API tests cover each; they are on the owner's click-through list.
 - The Mac idle-sleeps during long runs, which suspends the browser's network and drops database connections. `make e2e` now runs under `caffeinate -i`; a run that started during a sleep still fails and must be run again.
-- Small visual differences from the prototype: Transactions has no "Transactions" title line and shows a Split column instead of project bars; the Next.js development badge sits over the bottom right corner in development only.
+- Small visual differences from the prototype: the Next.js development badge sits over the bottom right corner in development only.
+- **Demo mode and the network.** Docker Desktop publishes the local database and Supabase gateway on every network, and a local Supabase's admin key is the same on every Mac. Until `make demo-lock` runs (once per restart, needs the Mac password), anyone on the same Wi-Fi could reach them. The public link must point only at port 8080.
+- **Demo mode is not tested by `make check`**: the same-address settings, the proxy rules and `scripts/demo.py` were checked by hand and by the Playwright run above.
+- Money Finder has no tests of its own (the owner chose speed for 4C). Its rules were checked on the sample company only.
 - Not tested: a real iPhone or Android phone, and files with many pages from the real models. The limits for pages and size are tested.

@@ -74,6 +74,7 @@ Editable tables also have `version integer not null default 1`. Every edit adds 
 | `client_statement_lines` | `statement_id`, `split_line_id` |
 | `periods` | `month`, `state` (open, closed), `closed_by` |
 | `audit_events` | `actor_id`, `action`, `entity`, `entity_id`, `before jsonb`, `after jsonb` |
+| `finding_dismissals` | `key`, `dismissed_by`. From Phase 4C: a Money Finder finding a person put aside. `unique (org_id, key)`; deleted when brought back |
 | `idempotency_keys` | `user_id`, `key`, `endpoint`, `request_hash`, `status_code`, `response jsonb`, `expires_at` |
 
 A person's correction is saved as an extraction too, with `provider` and `model` set to `person`. So the newest extraction's `confidence` always describes the receipt as it stands, and the history shows who read what.
@@ -115,6 +116,10 @@ Use expected price ranges and dates from `subscriptions` to detect a price chang
 
 **Exchange rates** (from Phase 4A). `app/fx.py` asks Frankfurter v2 for a range of days at once: the State Bank of Pakistan for PKR, which publishes monthly, then Frankfurter's blended daily rate for any day still without one. A day with no answer is not asked again for an hour. Only dates and currency codes are sent. If the service fails, a charge waits and an owner can type the rate; a typed rate that looks backwards, or is more than 20% from the latest known rate, is refused. Changes to receipts, matches, splits and statements take turns on one lock per organization (`take_turns`, a Postgres advisory lock held to the end of the transaction). Rates are fetched before that lock is taken and never while it is held, so nobody waits on it while the service answers; a request that is about to add charges or a receipt says which days it will need. A sample company never asks the service, in the API or the worker.
 
+**Money Finder** (from Phase 4C). Plain rules in `domain/money_finder.py`, no model. Certain: current billable split lines on client projects that no issued statement holds, one finding per project. Worth checking: the same payee and amount twice within 7 days (not when receipts explain both), a payee charged once a month whose latest charge is over 5% above the median of earlier months, and two active payees of the same kind of tool from a fixed keyword list. The payee is the cleaned bank text, or the vendor for cash. Each charge counts in one finding at most, claimed in that order, so nothing is counted twice. Findings are worked out on every request from the last 183 days; only dismissals are stored, and each dismissal or restore writes an audit event.
+
+**Project profit** (from Phase 4C). The project summary adds the monthly fee less the month's costs, the fee less the forecast, and the day the forecast reaches the budget at its pace. Salaries are not included, and the screen says so.
+
 ## API
 
 REST under `/v1`. The organization comes from an `X-Org-Id` header, checked against membership on every request.
@@ -134,6 +139,7 @@ REST under `/v1`. The organization comes from an `X-Org-Id` header, checked agai
 | Statements | `GET, POST /projects/{id}/statements`, `GET, PATCH /statements/{id}`, `POST /statements/{id}/issue`, `POST /statements/{id}/void`, `GET /statements/{id}/csv` |
 | Rules | `GET, POST /rules`, `PATCH /rules/{id}`, `POST /rules/{id}/preview`, `GET /rules/vendors`, `PATCH /vendors/{id}/monthly` |
 | Overview | `GET /overview?month=`: the month's total, running totals for it and the month before, what needs a person, and spending by project |
+| Money Finder | `GET /money-finder`, `POST /money-finder/dismiss`, `POST /money-finder/restore` (owners) |
 | Later phases | `/subscriptions`, `/periods`, `/ask`, `/members`, `/exports` |
 
 - Generate the TypeScript client from the OpenAPI schema. Do not write response types by hand.
@@ -196,6 +202,7 @@ LLM calls in normal tests replay recorded responses. Only `make eval` calls a re
 ## Deployment
 
 1. **Local:** web, API and worker through `make dev`, using the development Supabase project.
+1. **Demo on the Mac** (`make demo`, Phase 4C): Supabase runs locally from `demo/supabase/config.jsonc` with only Postgres, Auth (ES256 signing key in the git-ignored `demo/supabase/signing_keys.json`), Storage and its gateway; the Data API, Studio, Realtime, mail, edge functions and analytics are off. The web app is a production build in `apps/web/.next-demo` and is the one address, `http://localhost:8080`: with `NEXT_PUBLIC_SAME_ORIGIN=1` it passes `/v1` to the API and `/auth/v1` (not admin) and the two signed storage paths to the local gateway, and the API hands out storage links under `/storage/v1` (`STORAGE_LINK_BASE`). The database role, migrations and row-level security are the same as online. `SPENDPILOT_ENV_FILE` points the API, worker and web at `demo/.env.demo`. Docker Desktop publishes the database (54322) and gateway (54321) ports on every network and the local keys are well known, so `make demo-lock` blocks them for other computers with a macOS firewall rule.
 2. **GitHub:** private repository. CI runs `make check` on every pull request. Protect `main`.
 3. **Web on Vercel:** root directory `apps/web`. Preview deployments use the staging API.
 4. **API and worker on Render:** one Docker image, two start commands. Run migrations as a release step.
