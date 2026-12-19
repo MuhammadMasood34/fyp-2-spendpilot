@@ -20,6 +20,7 @@ import {
   type ReceiptView,
 } from "@/lib/simple";
 import { Failed, Loading, longDay, projectColor, rs, useSay, whereTo } from "./kit";
+import { byProject } from "./order";
 
 const WHOLE = 10_000;
 
@@ -228,7 +229,7 @@ function Review({ view }: { view: ReceiptView }) {
   }
 
   const done = view.state === "done";
-  const active = (projects.data?.items ?? []).filter((project) => !project.archived_at);
+  const active = (projects.data?.items ?? []).filter((project) => !project.archived_at).sort(byProject);
   const ordered = active.filter((project) => chosen.includes(project.id)).map((project) => project.id);
   const shares = equal ? equalShares(ordered.length) : ordered.map((id) => toBp(typed[id] ?? "") ?? 0);
   const sum = shares.reduce((total, value) => total + value, 0);

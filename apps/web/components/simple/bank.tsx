@@ -8,6 +8,7 @@ import { messageOf } from "@/lib/api/errors";
 import { useProjects } from "@/lib/queries";
 import { useBankCheck, useNoReceipt, useUseBank } from "@/lib/simple";
 import { day, Dialog, Failed, Head, Loading, plural, projectColor, rs, useSay } from "./kit";
+import { byProject } from "./order";
 import { ACCEPT_FILES, useSendFiles } from "./shell";
 
 type BankRow = components["schemas"]["BankRow"];
@@ -193,7 +194,7 @@ function NoReceipt({ row, onClose }: { row: BankRow; onClose: () => void }) {
   const projects = useProjects();
   const save = useNoReceipt();
   const say = useSay();
-  const active = (projects.data?.items ?? []).filter((project) => !project.archived_at);
+  const active = (projects.data?.items ?? []).filter((project) => !project.archived_at).sort(byProject);
   return (
     <Dialog title={`${row.name}, ${rs(row.amount)}`} onClose={onClose}>
       <p className="g">We’ll count it and mark it “no receipt”. Which project is it for?</p>
