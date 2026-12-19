@@ -83,10 +83,17 @@ function OwnerTransactions({ openCharge, startImport }: { openCharge: string | n
   return (
     <>
       <PageHead
-        title={data && !nothingYet ? heading(data, month) : "Transactions"}
+        title="Transactions"
         detail={
-          data && data.waiting_for_rate > 0 && data.waiting_for_rate < data.charges
-            ? `${plural(data.waiting_for_rate, "more")} ${data.waiting_for_rate === 1 ? "is" : "are"} waiting for an exchange rate, so not in this total.`
+          data && !nothingYet
+            ? [
+                heading(data, month),
+                data.waiting_for_rate > 0 && data.waiting_for_rate < data.charges
+                  ? `${plural(data.waiting_for_rate, "more")} ${data.waiting_for_rate === 1 ? "is" : "are"} waiting for an exchange rate, so not in this total.`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" ")
             : undefined
         }
         actions={
@@ -199,8 +206,8 @@ function ChargeTable({ charges }: { charges: Charge[] }) {
         <tr>
           <Th>Vendor</Th>
           <Th>Date</Th>
+          <Th className="max-[1100px]:hidden">Projects</Th>
           <Th className="max-[760px]:hidden">Receipt</Th>
-          <Th className="w-[140px] max-[1100px]:hidden">Split</Th>
           <Th className="text-right">Amount</Th>
         </tr>
       </thead>
@@ -227,21 +234,29 @@ function ChargeTable({ charges }: { charges: Charge[] }) {
               </span>
             </Td>
             <Td className="whitespace-nowrap">{formatDay(charge.posted_on)}</Td>
-            <Td className="max-[760px]:hidden">
-              <Status charge={charge} />
-            </Td>
             <Td className="max-[1100px]:hidden">
               {charge.split.length > 0 ? (
-                <SplitBar
-                  parts={charge.split.map((part) => ({
-                    name: part.project_name,
-                    colorSlot: part.color_slot,
-                    shareBp: part.share_bp,
-                  }))}
-                />
+                <span className="flex items-center gap-2 whitespace-nowrap">
+                  <SplitBar
+                    className="w-[72px] flex-none"
+                    parts={charge.split.map((part) => ({
+                      name: part.project_name,
+                      colorSlot: part.color_slot,
+                      shareBp: part.share_bp,
+                    }))}
+                  />
+                  <span className="text-small text-ink-2">
+                    {charge.split.length > 2
+                      ? plural(charge.split.length, "project")
+                      : charge.split.map((part) => part.project_name).join(", ")}
+                  </span>
+                </span>
               ) : (
-                <span className="text-small text-ink-3">Not split</span>
+                <span className="text-small text-ink-3">No project yet</span>
               )}
+            </Td>
+            <Td className="max-[760px]:hidden">
+              <Status charge={charge} />
             </Td>
             <Td className="text-right whitespace-nowrap tabular-nums">
               {charge.booked ? formatMoney(charge.booked) : "No rate"}
