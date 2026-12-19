@@ -18,6 +18,7 @@ from app.routers import (
     bank,
     clients,
     documents,
+    finder,
     health,
     invitations,
     matches,
@@ -122,6 +123,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         rules,
         statements,
         overview,
+        finder,
         sample,
     ):
         v1.include_router(part.router)

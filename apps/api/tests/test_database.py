@@ -58,6 +58,7 @@ def two(owner: MakePerson, signer: Signer, app_sessions: Sessions) -> tuple[Pers
         assert approved.status_code == 200, approved.text
         statement = statement_for(boss, project, opened["bank"]["match"]["charge"]["posted_on"])
         assert issue(boss, statement).status_code == 200
+        assert boss.post("/v1/money-finder/dismiss", {"key": "seed"}).status_code == 200
     return both
 
 
@@ -75,7 +76,7 @@ def tenant_tables(urls: Urls) -> list[str]:
 
 def test_every_tenant_table_has_org_id_and_row_level_security(urls: Urls) -> None:
     names = tenant_tables(urls)
-    assert len(names) == 22
+    assert len(names) == 23
     with psycopg.connect(urls.admin) as connection:
         for name in [*names, "users", "organizations"]:
             secured = connection.execute(
@@ -312,6 +313,7 @@ def test_the_app_role_has_only_the_access_it_needs(urls: Urls) -> None:
         "clients": "INSERT SELECT UPDATE",
         "projects": "INSERT SELECT UPDATE",
         "idempotency_keys": "DELETE INSERT SELECT",
+        "finding_dismissals": "DELETE INSERT SELECT",
         "vendors": "INSERT SELECT UPDATE",
         "documents": "INSERT SELECT UPDATE",
         "document_events": "INSERT SELECT",

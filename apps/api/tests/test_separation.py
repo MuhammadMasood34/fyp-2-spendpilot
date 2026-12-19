@@ -152,6 +152,7 @@ def shows_nothing(response: Any, b: Target) -> None:
         "/v1/rules/vendors",
         "/v1/overview",
         "/v1/overview?month=2026-12-01",
+        "/v1/money-finder",
     ],
 )
 def test_lists_hold_only_your_own(a: Person, b: Target, path: str) -> None:
@@ -278,6 +279,9 @@ ORG_ENDPOINTS = [
     ("POST", "/v1/matches/reject", {**PAIR, "charge_ids": [NOBODY]}),
     ("POST", "/v1/matches/{match}/undo", None),
     ("GET", "/v1/overview", None),
+    ("GET", "/v1/money-finder", None),
+    ("POST", "/v1/money-finder/dismiss", {"key": "x"}),
+    ("POST", "/v1/money-finder/restore", {"key": "x"}),
     ("POST", "/v1/sample/reset", None),
     *SPLIT_ENDPOINTS,
 ]

@@ -523,6 +523,16 @@ class AuditEvent(Tenant, Base):
     after: Mapped[dict[str, Any] | None]
 
 
+class FindingDismissal(Tenant, Base):
+    """A Money Finder finding a person put aside. Deleted when they bring it back."""
+
+    __tablename__ = "finding_dismissals"
+    __table_args__ = (UniqueConstraint("org_id", "key", name="uq_finding_dismissals_org_id_key"),)
+
+    key: Mapped[str]
+    dismissed_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+
+
 class IdempotencyKey(Tenant, Base):
     __tablename__ = "idempotency_keys"
     __table_args__ = (

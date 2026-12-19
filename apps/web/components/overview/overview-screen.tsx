@@ -11,6 +11,7 @@ import { projectColor } from "@/components/ui/project-color";
 import { Loading, Message, PageHead, Skeleton } from "@/components/ui/states";
 import { messageOf } from "@/lib/api/errors";
 import { formatMoney, formatRounded } from "@/lib/money";
+import { useMoneyFinder } from "@/lib/money-finder";
 import { useOrganization } from "@/lib/organization";
 import {
   comparison,
@@ -88,6 +89,7 @@ function OwnerOverview({ month }: { month: string | null }) {
       />
       <DropArea />
       <SoFar overview={data} current={current} />
+      <Recover />
       <div className="mt-2.5 grid gap-2.5 min-[761px]:grid-cols-2">
         <NeedsYou overview={data} />
         <Projects overview={data} />
@@ -229,6 +231,41 @@ function SoFar({ overview, current }: { overview: Overview; current: boolean }) 
           lastName={lastName}
         />
       )}
+    </Card>
+  );
+}
+
+/** Money Finder in one line. Quiet when there is nothing to recover, gone if it fails. */
+function Recover() {
+  const finder = useMoneyFinder();
+  const data = finder.data;
+  if (finder.isPending) return <Skeleton className="mt-2.5 h-[76px]" />;
+  if (!data) return null;
+  const certain = data.certain_total.amount_minor;
+  const checking = data.checking_total.amount_minor;
+  const total = certain + checking;
+  return (
+    <Card className="mt-2.5">
+      <Link href="/money-finder" className="group flex flex-wrap items-baseline justify-between gap-3">
+        <span>
+          <span className="block text-heading decoration-line-strong underline-offset-3 group-hover:underline">
+            {total > 0
+              ? `You could recover ${formatRounded({ ...data.certain_total, amount_minor: total })}`
+              : "Money Finder found nothing to recover"}
+          </span>
+          <span className="block text-small text-ink-2">
+            {total > 0
+              ? [
+                  certain > 0 && `${formatRounded(data.certain_total)} for certain`,
+                  checking > 0 && `${formatRounded(data.checking_total)} worth checking`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : "It looks again whenever charges or statements change."}
+          </span>
+        </span>
+        <span className="text-accent">Open Money Finder</span>
+      </Link>
     </Card>
   );
 }

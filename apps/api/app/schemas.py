@@ -1055,3 +1055,54 @@ class OverviewOut(BaseModel):
     projects: list[OverviewProject]
     unassigned: SignedMoney
     """Charges of this month that no project has yet."""
+
+
+# Money Finder
+
+
+class FindingKind(StrEnum):
+    UNBILLED = "unbilled"
+    DOUBLE = "double"
+    PRICE = "price"
+    OVERLAP = "overlap"
+
+
+class FindingCharge(BaseModel):
+    id: UUID
+    posted_on: date
+    description: str
+    vendor_name: str | None
+    amount: SignedMoney
+    """What the bank took, in the account's currency."""
+    booked: SignedMoney
+    """In the organization's reporting currency."""
+
+
+class FindingOut(BaseModel):
+    """The web app writes the sentence from these, as it does for a match's reasons."""
+
+    key: str
+    kind: FindingKind
+    certain: bool
+    amount: SignedMoney
+    charges: list[FindingCharge]
+    project_id: UUID | None
+    project_name: str | None
+    vendor_names: list[str]
+    tool_kind: str | None
+    usual: SignedMoney | None
+    """A price rise: the monthly amount it used to be."""
+    days_apart: int | None
+    dismissed: bool
+
+
+class MoneyFinderOut(BaseModel):
+    certain_total: SignedMoney
+    """Billable costs not yet on an issued statement. Dismissed findings are left out."""
+    checking_total: SignedMoney
+    """Leads worth a look. Never includes a charge already counted above."""
+    findings: list[FindingOut]
+
+
+class FindingKey(Input):
+    key: Annotated[str, Field(min_length=1, max_length=400)]

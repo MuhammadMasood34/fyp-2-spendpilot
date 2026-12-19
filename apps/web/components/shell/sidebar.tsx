@@ -64,6 +64,13 @@ export function Sidebar({ me }: { me: Me }) {
             >
               Rules
             </Link>
+            <Link
+              href="/money-finder"
+              className={item(path === "/money-finder")}
+              aria-current={path === "/money-finder" ? "page" : undefined}
+            >
+              Money Finder
+            </Link>
             <ProjectList />
           </>
         )}
