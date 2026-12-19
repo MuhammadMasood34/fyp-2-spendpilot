@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { SignedInOnly } from "@/components/entry/signed-in-only";
 import { Button } from "@/components/ui/button";
-import { Loading, Message, Skeleton } from "@/components/ui/states";
+import { Message } from "@/components/ui/states";
 import { hasCode, messageOf } from "@/lib/api/errors";
 import { OrganizationProvider } from "@/lib/organization";
 import { useMe } from "@/lib/queries";
@@ -12,19 +12,12 @@ import { signOut } from "@/lib/sign-out";
 import { chosenOrganization } from "@/lib/stored";
 import { UploadsProvider } from "@/lib/uploads";
 import { SimpleShell } from "@/components/simple/shell";
-import { SidebarFrame } from "./sidebar";
-
-const grid = "min-h-dvh grid-cols-[216px_minmax(0,1fr)] min-[761px]:grid";
-const main = "mx-auto w-full max-w-[1120px] px-10 pt-10 pb-16 max-[760px]:px-4 max-[760px]:pt-[26px]";
+import { Loading as SimpleLoading } from "@/components/simple/kit";
 
 const waiting = (
-  <div className={grid}>
-    <SidebarFrame />
-    <main className={main}>
-      <Loading label="Loading">
-        <Skeleton className="mb-7 h-16 w-72 max-w-full" />
-        <Skeleton className="h-40" />
-      </Loading>
+  <div className="s">
+    <main style={{ padding: 40 }}>
+      <SimpleLoading />
     </main>
   </div>
 );
@@ -51,7 +44,7 @@ function WithOrganization({ children }: { children: ReactNode }) {
   if (me.isError && !me.data) {
     const ended = hasCode(me.error, "not_signed_in");
     return (
-      <main className={main}>
+      <main className="mx-auto w-full max-w-[1120px] px-10 pt-10 pb-16 max-[760px]:px-4">
         <Message
           alert
           title={messageOf(me.error)}

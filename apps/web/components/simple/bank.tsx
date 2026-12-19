@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { ImportDialog } from "@/components/transactions/import-dialog";
+import { ImportDialog } from "./statement-dialog";
 import type { components } from "@/lib/api/schema";
 import { messageOf } from "@/lib/api/errors";
 import { useProjects } from "@/lib/queries";
@@ -64,7 +64,7 @@ export function BankScreen() {
     );
 
   const total = has.length + missing.length;
-  const useAll = async () => {
+  const moveAll = async () => {
     let moved = 0;
     for (const row of found) {
       if (!row.receipt_id) continue;
@@ -95,7 +95,7 @@ export function BankScreen() {
           {plural(found.length, "receipt")} you saved before the statement {found.length === 1 ? "is" : "are"}{" "}
           now on it: {found.map((row) => `${row.name} ${rs(row.amount)}`).join(", ")}.
           <div>
-            <button className="btn p" disabled={useBank.isPending} onClick={() => void useAll()}>
+            <button className="btn p" disabled={useBank.isPending} onClick={() => void moveAll()}>
               {useBank.isPending ? "Saving…" : "Use bank amounts"}
             </button>
           </div>

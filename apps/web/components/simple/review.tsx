@@ -102,7 +102,12 @@ function parts(total: Money | null | undefined, shares: number[]): (Money | null
 const equalShares = (count: number) =>
   Array.from({ length: count }, (_, index) => Math.floor(WHOLE / count) + (index < WHOLE % count ? 1 : 0));
 
-const percentText = (bp: number) => (bp % 100 === 0 ? String(bp / 100) : (bp / 100).toFixed(2));
+/** 3350 basis points as "33.5", from the digits, so no rounding creeps in. */
+function percentText(bp: number): string {
+  const digits = String(bp).padStart(3, "0");
+  const fraction = digits.slice(-2).replace(/0+$/, "");
+  return fraction ? `${digits.slice(0, -2)}.${fraction}` : digits.slice(0, -2);
+}
 
 /** "33.5" as 3350 basis points, read as text so no rounding creeps in. */
 function toBp(text: string): number | null {

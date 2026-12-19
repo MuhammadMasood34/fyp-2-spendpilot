@@ -221,6 +221,8 @@ export function useSendFiles() {
     if (mine.length < waiting.count) return;
     const finished = mine.every((item) => ["added", "already", "failed"].includes(item.state));
     if (!finished) return;
+    // The uploads live outside React; this effect is where their end is noticed.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setWaiting(null);
     void refresh();
     const first = mine.find((item) => item.document)?.document;
