@@ -2211,9 +2211,12 @@ export interface components {
         };
         /** ProjectSummary */
         ProjectSummary: {
+            /** Budget Passes On */
+            budget_passes_on: string | null;
             /** Charges */
             charges: components["schemas"]["ProjectCharge"][];
             forecast: components["schemas"]["ForecastOut"] | null;
+            forecast_profit: components["schemas"]["SignedMoney"] | null;
             /**
              * Month
              * Format: date
@@ -2221,6 +2224,7 @@ export interface components {
             month: string;
             /** Months */
             months: string[];
+            profit: components["schemas"]["SignedMoney"] | null;
             project: components["schemas"]["ProjectOut"];
             spent: components["schemas"]["SignedMoney"];
         };

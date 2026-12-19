@@ -2970,6 +2970,18 @@
       },
       "ProjectSummary": {
         "properties": {
+          "budget_passes_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Passes On"
+          },
           "charges": {
             "items": {
               "$ref": "#/components/schemas/ProjectCharge"
@@ -2981,6 +2993,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ForecastOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "forecast_profit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignedMoney"
               },
               {
                 "type": "null"
@@ -3000,6 +3022,16 @@
             "title": "Months",
             "type": "array"
           },
+          "profit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignedMoney"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "project": {
             "$ref": "#/components/schemas/ProjectOut"
           },
@@ -3013,7 +3045,10 @@
           "spent",
           "charges",
           "forecast",
-          "months"
+          "months",
+          "profit",
+          "forecast_profit",
+          "budget_passes_on"
         ],
         "title": "ProjectSummary",
         "type": "object"

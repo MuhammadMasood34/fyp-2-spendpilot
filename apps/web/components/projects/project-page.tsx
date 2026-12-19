@@ -247,11 +247,16 @@ function Facts({ summary }: { summary: Summary }) {
             detail="A forecast starts on the 6th of the month."
           />
         )}
-        {fee ? (
+        {fee && summary.profit ? (
           <Fact
-            label="Fee left after these costs"
-            figure={money({ ...fee, amount_minor: fee.amount_minor - spent.amount_minor })}
-            detail="Salaries not included"
+            label={`Profit in ${formatMonth(month).split(" ")[0]}, before salaries`}
+            figure={money(summary.profit)}
+            detail={
+              summary.forecast_profit
+                ? `${money(fee)} fee less costs. About ${money(summary.forecast_profit)} by month end. Salaries are not included.`
+                : `${money(fee)} fee less costs. Salaries are not included.`
+            }
+            bad={summary.profit.amount_minor < 0}
           />
         ) : (
           <Fact
@@ -261,6 +266,13 @@ function Facts({ summary }: { summary: Summary }) {
           />
         )}
       </div>
+      {summary.budget_passes_on && budget && (
+        <Note tone="bad">
+          At this pace {project.name} will pass its {money(budget)} budget around{" "}
+          {formatDay(summary.budget_passes_on)}. The forecast for {formatMonth(month).split(" ")[0]} is{" "}
+          {forecast ? money(forecast.total) : "over it"}.
+        </Note>
+      )}
       {forecast && (
         <div className="mt-3">
           <LinkButton className="text-small" aria-expanded={working} onClick={() => setWorking((last) => !last)}>

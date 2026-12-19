@@ -114,3 +114,25 @@ def _round(top: int, bottom: int) -> int:
     whole, part = divmod(abs(top), bottom)
     value = whole + (1 if part * 2 >= bottom else 0)
     return -value if top < 0 else value
+
+
+def passes_budget_on(
+    spent_minor: int, forecast_minor: int, budget_minor: int | None, today: date, month: date
+) -> date | None:
+    """The day this month's costs will reach the budget, if they keep to the forecast's pace.
+
+    None when there is no budget, the forecast stays inside it, it is already passed, or the
+    month is not this one. The pace is what the forecast adds for the days left, spread evenly.
+    """
+    if not budget_minor or budget_minor <= 0 or forecast_minor <= budget_minor:
+        return None
+    if spent_minor >= budget_minor or not (month <= today < month_after(month)):
+        return None
+    length = calendar.monthrange(month.year, month.month)[1]
+    days_left = length - today.day
+    still_to_come = forecast_minor - spent_minor
+    if days_left <= 0 or still_to_come <= 0:
+        return None
+    # Smallest whole number of days whose share of what is to come covers the gap.
+    days = -(-(budget_minor - spent_minor) * days_left // still_to_come)
+    return today + timedelta(days=min(days, days_left))

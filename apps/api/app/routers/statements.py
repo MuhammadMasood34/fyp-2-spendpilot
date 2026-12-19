@@ -14,7 +14,14 @@ from fastapi import APIRouter, Query, Response
 from app import audit
 from app.context import OrgCaller, OwnerDep
 from app.domain.dates import today_in
-from app.domain.forecast import Cost, forecast, month_after, month_before, subscriptions
+from app.domain.forecast import (
+    Cost,
+    forecast,
+    month_after,
+    month_before,
+    passes_budget_on,
+    subscriptions,
+)
 from app.domain.money import SignedMoney
 from app.domain.statements import csv_text, markup_of, plain_amount
 from app.errors import ApiError, not_found, stale
@@ -70,13 +77,26 @@ def project_summary(project_id: UUID, caller: OwnerDep, month: MonthQuery = None
     )
     spent = sum(item.line.amount_minor for item in lines)
     today = today_in(caller.timezone, database_now(caller.session))
+    predicted = _forecast(caller, project, first, lines, today)
+    fee = project.monthly_fee_minor
     return ProjectSummary(
         project=project_out(project, caller),
         month=first,
         spent=_money(spent, caller),
         charges=[_charge(item, caller) for item in lines],
-        forecast=_forecast(caller, project, first, lines, today),
+        forecast=predicted,
         months=ChargeRepository(caller.session, caller.org_id).months(),
+        profit=_money(fee - spent, caller) if fee else None,
+        forecast_profit=(
+            _money(fee - predicted.total.amount_minor, caller) if fee and predicted else None
+        ),
+        budget_passes_on=(
+            passes_budget_on(
+                spent, predicted.total.amount_minor, project.budget_minor, today, first
+            )
+            if predicted
+            else None
+        ),
     )
 
 

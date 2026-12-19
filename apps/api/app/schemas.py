@@ -756,6 +756,12 @@ class ProjectSummary(BaseModel):
     forecast: ForecastOut | None
     """None in the first five days of the month: not enough data yet."""
     months: list[date]
+    profit: SignedMoney | None
+    """The monthly fee less this month's costs. Salaries are not included. None without a fee."""
+    forecast_profit: SignedMoney | None
+    """The monthly fee less the forecast."""
+    budget_passes_on: date | None
+    """When the forecast passes the budget: the day costs reach it at the forecast's pace."""
 
 
 class StatementState(StrEnum):
