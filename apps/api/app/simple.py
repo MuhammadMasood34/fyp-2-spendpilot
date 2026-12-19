@@ -53,7 +53,9 @@ from app.simple_schemas import (
     BillOut,
     CostLine,
     DuplicateOf,
+    HistoryItem,
     HomeOut,
+    Member,
     Note,
     PaymentChoice,
     PriceRise,
@@ -70,9 +72,35 @@ from app.simple_schemas import (
     Slice,
     SubscriptionOut,
     SubscriptionsOut,
+    TeamOut,
 )
 
 WHOLE = 10_000
+ROLE_WORDS = {"owner": "Owner", "finance": "Finance", "member": "Employee"}
+CAN_DO = {
+    "owner": "Everything",
+    "finance": "Check receipts, bank check, client bills",
+    "member": "Add receipts and see their own",
+}
+# What people did, in plain words. Other events, such as matching done by the app, are left out.
+PLAIN = {
+    "organization.created": "made the company",
+    "document.added": "added a receipt from {name}",
+    "document.approved": "saved the {name} receipt",
+    "document.rejected": "set aside a receipt from {name}",
+    "receipt.updated": "corrected what was read on a receipt",
+    "statement.imported": "uploaded a bank statement",
+    "charge.paid_in_cash": "marked a receipt as paid in cash",
+    "rule.created": "asked to use the same project next time",
+    "project.created": "added the project {name}",
+    "project.updated": "changed the project {name}",
+    "client.created": "added the client {name}",
+    "invitation.created": "invited someone",
+    "invitation.accepted": "joined the company",
+    "finding.dismissed": "marked a price rise as seen",
+    "match.undone": "undid a bank match",
+    "sample.reset": "reset the sample company",
+}
 LATEST = 4
 # Subscriptions and price rises look this far back.
 SUBSCRIPTION_DAYS = 100
@@ -849,6 +877,40 @@ class Simple:
         )
 
     # Subscriptions
+
+    def team(self) -> TeamOut:
+        """The people, and what they did, in plain words. Only things a person did are listed."""
+        members = self.repo.members()
+        names = {user_id: name for user_id, name, _, _ in members}
+        people = [
+            Member(
+                name=name,
+                email=email,
+                role=ROLE_WORDS.get(role, role.title()),
+                can_do=CAN_DO.get(role, ""),
+            )
+            for _, name, email, role in members
+        ]
+        events = [
+            event for event in self.repo.history(200) if event.action in PLAIN and event.actor_id
+        ]
+        vendors = self.repo.vendors_of_documents(
+            {event.entity_id for event in events if event.action.startswith("document.")}
+        )
+        history: list[HistoryItem] = []
+        for event in events[:60]:
+            what = PLAIN[event.action]
+            named = vendors.get(event.entity_id) or (event.after or {}).get("name")
+            if "{name}" in what:
+                what = what.replace("{name}", str(named)) if named else what.replace(" {name}", "")
+            history.append(
+                HistoryItem(
+                    who=names.get(event.actor_id, "Someone") if event.actor_id else "Someone",
+                    what=what,
+                    when=event.created_at,
+                )
+            )
+        return TeamOut(people=people, history=history)
 
     def subscriptions(self) -> SubscriptionsOut:
         today = today_in(self.caller.timezone, database_now(self.session))

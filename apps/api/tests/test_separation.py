@@ -159,6 +159,7 @@ def shows_nothing(response: Any, b: Target) -> None:
         "/v1/bank-check",
         "/v1/project-costs",
         "/v1/subscriptions",
+        "/v1/team",
     ],
 )
 def test_lists_hold_only_your_own(a: Person, b: Target, path: str) -> None:
@@ -304,6 +305,7 @@ ORG_ENDPOINTS = [
     ("GET", "/v1/bank-check", None),
     ("GET", "/v1/project-costs", None),
     ("GET", "/v1/subscriptions", None),
+    ("GET", "/v1/team", None),
     *SPLIT_ENDPOINTS,
 ]
 

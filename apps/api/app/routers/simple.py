@@ -20,6 +20,7 @@ from app.simple_schemas import (
     ReceiptView,
     SaveIn,
     SubscriptionsOut,
+    TeamOut,
     UseBankIn,
 )
 
@@ -123,3 +124,9 @@ def project_bill_csv(
 def list_subscriptions(caller: OwnerDep) -> SubscriptionsOut:
     """Payments that repeat every month, found from the bank statement."""
     return Simple(caller).subscriptions()
+
+
+@router.get("/team")
+def team(caller: OwnerDep) -> TeamOut:
+    """Who is in the company, and what each person did, in plain words."""
+    return Simple(caller).team()

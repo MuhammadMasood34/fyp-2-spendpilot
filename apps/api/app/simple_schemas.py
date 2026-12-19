@@ -234,6 +234,18 @@ class HistoryItem(BaseModel):
     when: datetime
 
 
+class Member(BaseModel):
+    name: str
+    email: str
+    role: str
+    can_do: str
+
+
+class TeamOut(BaseModel):
+    people: list[Member]
+    history: list[HistoryItem]
+
+
 class AskIn(Input):
     question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 

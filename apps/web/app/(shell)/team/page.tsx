@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { TeamScreen } from "@/components/team/team-screen";
+import { TeamScreen } from "@/components/simple/team";
 
 export const metadata: Metadata = { title: "Team" };
 

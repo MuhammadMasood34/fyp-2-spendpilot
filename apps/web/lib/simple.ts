@@ -258,3 +258,11 @@ export function useSeenRise() {
     onSuccess: () => refresh(),
   });
 }
+
+export function useTeam() {
+  const { id, header } = useHeader();
+  return useQuery({
+    queryKey: [...simpleKey(id), "team"],
+    queryFn: ({ signal }) => send(api.GET("/v1/team", { signal, params: { header } })),
+  });
+}

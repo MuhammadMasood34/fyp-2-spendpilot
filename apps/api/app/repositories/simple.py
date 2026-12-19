@@ -16,11 +16,13 @@ from app.models import (
     Charge,
     Document,
     Match,
+    Membership,
     Project,
     Receipt,
     ReceiptLine,
     SplitLine,
     SplitSet,
+    User,
     Vendor,
 )
 from app.repositories.bank import CONFIRMED, PROPOSED
@@ -269,3 +271,26 @@ class SimpleRepository:
             .order_by(AuditEvent.created_at.desc(), AuditEvent.id)
             .limit(limit)
         ).all()
+
+    def members(self) -> list[tuple[UUID, str, str, str]]:
+        """Everyone in the organization: id, name, email and role."""
+        rows = self._session.execute(
+            select(User.id, User.name, User.email, Membership.role)
+            .join(Membership, Membership.user_id == User.id)
+            .where(Membership.org_id == self._org_id)
+            .order_by(Membership.created_at, User.name)
+        )
+        return [(row[0], row[1], row[2], row[3]) for row in rows]
+
+    def vendors_of_documents(self, ids: Collection[UUID]) -> dict[UUID, str]:
+        if not ids:
+            return {}
+        rows = self._session.execute(
+            select(Receipt.document_id, Vendor.name)
+            .join(
+                Vendor,
+                and_(Vendor.org_id == Receipt.org_id, Vendor.id == Receipt.vendor_id),
+            )
+            .where(Receipt.org_id == self._org_id, Receipt.document_id.in_(ids))
+        )
+        return {row[0]: row[1] for row in rows}
