@@ -19,13 +19,14 @@ from uuid import UUID, uuid4
 import httpx2
 import openai
 from fastapi import Response
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app import audit
 from app.context import OrgCaller
 from app.db import act_as
 from app.domain.money import Currency, Money
-from app.models import Document
+from app.models import Charge, Document
 from app.reading.job import ReadDocument, Work
 from app.reading.openai_reader import make_readers
 from app.reading.prepare import inspect
@@ -40,6 +41,10 @@ from app.schemas import (
     ProjectIn,
     RateSave,
     Role,
+    SplitIn,
+    SplitMethod,
+    SplitPartIn,
+    SplitSave,
 )
 from app.storage import Storage
 
@@ -54,8 +59,27 @@ LEFT_OUT = frozenset({"03-clifton-grill.jpg", "05-zipway-ride-photo.jpg"})
 # Made up for this data. A sample company never fetches real rates.
 RATE = "281.5"
 RATE_SOURCE = "Sample data"
-RATE_DATES = (date(2026, 11, 4), date(2026, 12, 1), date(2026, 12, 8))
+RATE_DATES = (
+    date(2026, 11, 1),
+    date(2026, 11, 4),
+    date(2026, 11, 8),
+    date(2026, 11, 15),
+    date(2026, 11, 22),
+    date(2026, 11, 29),
+    date(2026, 12, 1),
+    date(2026, 12, 8),
+    date(2026, 12, 15),
+)
 STATEMENT = "bank-statement.csv"
+# Only the sample company has these: last month's tools, and December's charges with no receipt,
+# so Money Finder and the project pages have something real to show. Not used by tests or evals.
+HISTORY = "sample-company-history.csv"
+# December's costs already split by a person, by bank text. Fleetline ends up near its budget.
+SPLIT = {
+    "MAPGRID API ROUTING": "Fleetline",
+    "DEVICELAB TESTING": "Fleetline",
+    "STOCKFRAME IMAGES": "Souk",
+}
 # Marks the receipts loaded here. They are read from recorded answers and never queued.
 SOURCE = "sample"
 AT_ONCE = 4
@@ -67,19 +91,20 @@ class SampleProject:
     client: str | None
     budget_minor: int | None
     headcount: int | None
+    monthly_fee_minor: int | None = None
 
 
 PROJECTS = (
-    SampleProject("Harbor", "Harbor Clinics", 300_000, 4),
-    SampleProject("Fleetline", "Fleetline Logistics", 150_000, 3),
-    SampleProject("Souk", "Souk Market", 120_000, 2),
+    SampleProject("Harbor", "Harbor Clinics", 300_000, 4, 450_000),
+    SampleProject("Fleetline", "Fleetline Logistics", 150_000, 3, 280_000),
+    SampleProject("Souk", "Souk Market", 120_000, 2, 200_000),
     SampleProject("Internal", None, None, 3),
 )
 
 
 def ready() -> bool:
     """Whether the files are here. They ship with the code; a slim image could leave them out."""
-    return (SAMPLES / STATEMENT).is_file() and ANSWERS.is_dir()
+    return (SAMPLES / STATEMENT).is_file() and (SAMPLES / HISTORY).is_file() and ANSWERS.is_dir()
 
 
 def receipts() -> list[Path]:
@@ -130,9 +155,10 @@ def build(session: Session, storage: Storage, person: Person) -> Made:
         rates=None,
         is_sample=True,
     )
-    _projects(owner)
+    projects = _projects(owner)
     _statement(owner)
     _rates(owner)
+    _splits(owner, projects)
     return Made(organization.id, [_document(owner, storage, path) for path in receipts()])
 
 
@@ -156,8 +182,9 @@ def read_one(
     ReadDocument(_replay(sessions, storage, path), org_id, document_id, attempt).run()
 
 
-def _projects(owner: OrgCaller) -> None:
+def _projects(owner: OrgCaller) -> dict[str, UUID]:
     clients: dict[str, UUID] = {}
+    made_projects: dict[str, UUID] = {}
     for project in PROJECTS:
         client_id = None
         if project.client is not None:
@@ -170,26 +197,54 @@ def _projects(owner: OrgCaller) -> None:
             if project.budget_minor
             else None
         )
-        create_project(
+        fee = (
+            Money(amount_minor=project.monthly_fee_minor, currency=Currency.USD)
+            if project.monthly_fee_minor
+            else None
+        )
+        made_project = create_project(
             ProjectIn(
                 name=project.name,
                 client_id=client_id,
                 budget=budget,
+                monthly_fee=fee,
                 headcount=project.headcount,
             ),
             owner,
             Response(),
             None,
         )
+        made_projects[project.name] = made_project.id
+    return made_projects
 
 
 def _statement(owner: OrgCaller) -> None:
     account = create_account(
         AccountIn(name="Company card", currency=Currency.PKR, last4="4242"), owner, Response(), None
     )
-    content = (SAMPLES / STATEMENT).read_bytes()
-    mapping = preview_statement(account.id, owner, content).mapping
-    import_statement(account.id, owner, content, mapping.model_dump_json())
+    for name in (STATEMENT, HISTORY):
+        content = (SAMPLES / name).read_bytes()
+        mapping = preview_statement(account.id, owner, content).mapping
+        import_statement(account.id, owner, content, mapping.model_dump_json())
+
+
+def _splits(owner: OrgCaller, projects: dict[str, UUID]) -> None:
+    """Split December's receipt-less costs as an owner would, each to its one client project."""
+    # Here, not at the top: splits imports documents, which imports this module.
+    from app.routers.splits import save_split
+
+    rows = owner.session.execute(
+        select(Charge.id, Charge.description).where(
+            Charge.org_id == owner.org_id, Charge.description.in_(SPLIT)
+        )
+    )
+    for charge_id, description in rows.all():
+        part = SplitPartIn(project_id=projects[SPLIT[description]], share_bp=10_000)
+        save_split(
+            charge_id,
+            SplitSave(based_on=None, split=SplitIn(method=SplitMethod.PERCENTAGE, parts=[part])),
+            owner,
+        )
 
 
 def _rates(owner: OrgCaller) -> None:
