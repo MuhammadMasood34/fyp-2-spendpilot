@@ -222,18 +222,20 @@ export function useBill(projectId: string, feePercent: number, enabled: boolean)
 export function useDownloadBill() {
   const { header } = useHeader();
   return async (projectId: string, feePercent: number) => {
-    const { response } = await api.GET("/v1/projects/{project_id}/bill.csv", {
+    const { data, response } = await api.GET("/v1/projects/{project_id}/bill.csv", {
       params: { header, path: { project_id: projectId }, query: { fee_percent: feePercent } },
       parseAs: "blob",
     });
-    if (!response.ok) throw new Error("The file couldn't be made. Try again.");
-    const blob = await response.blob();
+    if (!response.ok || !(data instanceof Blob)) throw new Error("The file couldn't be made. Try again.");
+    const blob = data;
     const name =
       /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? "bill.csv";
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
     link.download = name;
+    document.body.append(link);
     link.click();
+    link.remove();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   };
 }
