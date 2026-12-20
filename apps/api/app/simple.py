@@ -16,6 +16,7 @@ from app.approvals import Approvals
 from app.bank import APPROVED, MUST_BE_CLEAR, Bank, is_cash, is_waiting
 from app.context import OrgCaller
 from app.domain.bank_text import cleaned
+from app.domain.budget import budget_state
 from app.domain.dates import today_in
 from app.domain.forecast import month_after
 from app.domain.kinds import kind_of
@@ -25,10 +26,13 @@ from app.domain.overview import month_to_open
 from app.domain.statements import markup_of
 from app.domain.subscriptions import find as find_subscriptions
 from app.errors import ApiError, not_found
+from app.file_checks import FileChecks
 from app.models import Charge, Document, Project, Receipt
+from app.payment_flags import Outgoing, PaymentFlags
 from app.receipts import ReceiptBook
 from app.repositories.bank import CONFIRMED, PROPOSED
 from app.repositories.finder import FinderRepository
+from app.repositories.paybacks import PaybackRepository
 from app.repositories.people import OrganizationRepository
 from app.repositories.receipts import (
     BEING_READ,
@@ -43,16 +47,18 @@ from app.repositories.simple import (
     DocumentFacts,
     SimpleRepository,
 )
+from app.repositories.splits import StatementRepository
 from app.repositories.tenant import database_now
 from app.repositories.work import ClientRepository, ProjectRepository
 from app.review import receipt_out
-from app.schemas import ApproveIn, SplitIn, SplitMethod, SplitPartIn, SuggestionSource
+from app.schemas import ApproveIn, LineOut, SplitIn, SplitMethod, SplitPartIn, SuggestionSource
 from app.simple_schemas import (
     BankCheckOut,
     BankRow,
     BillOut,
     CostLine,
     DuplicateOf,
+    FileCheckOut,
     HistoryItem,
     HomeOut,
     Member,
@@ -99,9 +105,24 @@ PLAIN = {
     "invitation.accepted": "joined the company",
     "finding.dismissed": "marked a price rise as seen",
     "match.undone": "undid a bank match",
+    "document.checked": "checked a receipt the app asked about",
+    "payment.added": "added a client's payment proof",
+    "payment.arrived": "saw a client's payment arrive in the bank",
+    "payment.removed": "set aside a client's payment proof",
+    "invoice.created": "created an invoice",
+    "invoice.cancelled": "cancelled an invoice",
+    "payment.invoice": "linked a client's payment to an invoice",
+    "payback.asked": "said they paid a receipt with their own money",
+    "payback.approved": "approved paying someone back",
+    "payback.declined": "declined paying someone back",
+    "payback.paid": "marked someone as paid back",
+    "payment_flag.fine": "said a bank payment the app asked about is fine",
+    "payment_flag.not_ours": "said a bank payment was not the company's",
     "sample.reset": "reset the sample company",
 }
 LATEST = 4
+# Home shows at most this many payments that need checking.
+HOME_FLAGS = 3
 # Subscriptions and price rises look this far back.
 SUBSCRIPTION_DAYS = 100
 NO_RECEIPT_REASON = "No receipt. Counted by a person."
@@ -343,6 +364,12 @@ class Simple:
                 key=lambda item: -item.amount.amount_minor,
             ),
             latest=[row for row in saved if row.on and first <= row.on < after][:LATEST],
+            flags=[flag for flag in bank.flags if flag.state == "open"][:HOME_FLAGS],
+            budgets=[
+                project
+                for project in self.project_costs(first).projects
+                if project.budget_state in ("close", "over")
+            ],
         )
 
     def _kinds_of_charges(self, lines: Iterable[BookedLine]) -> dict[UUID, str]:
@@ -404,7 +431,9 @@ class Simple:
         mine = self.bank.matches.of_receipt(receipt.id, CONFIRMED)
         booked_charge = mine[0][1] if mine else None
         if state == "done":
-            return self._done_view(base, receipt, booked_charge, currency)
+            done = self._done_view(base, receipt, booked_charge, currency)
+            done.check = self._check(document, receipt, out.lines, booked_charge)
+            return done
 
         unsure = [name for name in MUST_BE_CLEAR if not getattr(out.fields, name).clear]
         bank_amount: SignedMoney | None = None
@@ -436,7 +465,35 @@ class Simple:
             base.booked = None if estimate is None else self.money(estimate)
         self._suggest(base, receipt, document)
         base.can_save = state == "check" and not unsure
+        proposed = self.bank.charges.get(base.charge_id) if base.charge_id else None
+        base.check = self._check(document, receipt, out.lines, booked_charge or proposed)
         return base
+
+    def _check(
+        self,
+        document: Document,
+        receipt: Receipt,
+        lines: Sequence[LineOut],
+        charge: Charge | None,
+    ) -> FileCheckOut:
+        """The receipt check, with the bank payment it is matched to, if any."""
+        bank: tuple[int, int, bool] | None = None
+        if (
+            charge is not None
+            and not is_cash(charge)
+            and receipt.total_minor is not None
+            and charge.amount_minor > 0
+        ):
+            if receipt.currency == charge.currency:
+                bank = (receipt.total_minor, charge.amount_minor, False)
+            elif charge.currency == self.base.value:
+                expected = self.bank.estimate(
+                    receipt.total_minor, Currency(receipt.currency), charge.posted_on
+                )
+                if expected is not None:
+                    bank = (expected, charge.amount_minor, True)
+        amounts = [line.amount.amount_minor for line in lines if line.amount is not None]
+        return FileChecks(self.caller).for_receipt(document, receipt, amounts, bank)
 
     def _done_view(
         self, base: ReceiptView, receipt: Receipt, charge: Charge | None, currency: Currency
@@ -720,6 +777,10 @@ class Simple:
             raise ApiError(409, "has_receipt", "This payment already has a receipt.")
         if self.bank.splits.splits.current(charge.id) is not None:
             raise ApiError(409, "already_counted", "This payment is already counted.")
+        if charge.id in PaybackRepository(self.session, self.org_id).transfers():
+            raise ApiError(
+                409, "paid_back", "This payment paid someone back. Its receipt is the cost."
+            )
         if charge.base_amount_minor is None:
             raise ApiError(409, "waiting_for_rate", "This payment has no value yet.")
         project = self.projects_cache.get(project_id)
@@ -750,7 +811,12 @@ class Simple:
         missing: list[BankRow] = []
         has: list[BankRow] = []
         found: list[BankRow] = []
+        outgoing: list[Outgoing] = []
+        # Transfers that paid a person back: the receipt behind them is the cost, not these.
+        paid_back = PaybackRepository(self.session, self.org_id).transfers()
         for charge in charges:
+            if charge.id in paid_back:
+                continue
             mine = by_charge.get(charge.id, [])
             confirmed = next((link for link in mine if link.state == CONFIRMED), None)
             proposed = [link for link in mine if link.state == PROPOSED]
@@ -771,6 +837,16 @@ class Simple:
                 document_id=confirmed.document_id if confirmed else None,
                 receipt_id=confirmed.receipt_id if confirmed else None,
                 state="has",
+            )
+            outgoing.append(
+                Outgoing(
+                    charge.id,
+                    charge.posted_on,
+                    pretty(charge.description),
+                    row.name,
+                    row.amount.amount_minor,
+                    row.amount.currency.value,
+                )
             )
             if confirmed is not None:
                 if confirmed.document_status != APPROVED:
@@ -797,7 +873,13 @@ class Simple:
                 continue
             if charge.amount_minor > 0:
                 missing.append(row)
-        return BankCheckOut(has_statement=bool(charges), missing=missing, has=has, found=found)
+        return BankCheckOut(
+            has_statement=bool(charges),
+            missing=missing,
+            has=has,
+            found=found,
+            flags=PaymentFlags(self.caller).run(outgoing, self.bank.estimate),
+        )
 
     # Projects
 
@@ -832,6 +914,8 @@ class Simple:
             client_name=clients.get(project.client_id) if project.client_id else None,
             spent=self.money(spent),
             budget=self.money(project.budget_minor) if project.budget_minor else None,
+            budget_state=budget_state(spent, project.budget_minor),
+            version=project.version,
         )
 
     def project_cost(self, project_id: UUID, chosen: date | None) -> ProjectCostOut:
@@ -861,19 +945,39 @@ class Simple:
             for line in lines
         ]
 
+    def bill_lines(self, project_id: UUID, first: date, after: date) -> list[BookedLine]:
+        """What the client is billed for: the project's counted costs of those days, less
+        payments a person said were not ours and costs an invoice already holds."""
+        not_ours = PaymentFlags(self.caller).not_ours()
+        taken = StatementRepository(self.session, self.org_id).taken_line_ids(uuid4())
+        return [
+            line
+            for line in self.counted(first, after)
+            if line.project_id == project_id
+            and line.charge.id not in not_ours
+            and line.line_id not in taken
+        ]
+
     def bill(self, project_id: UUID, chosen: date | None, fee_percent: int) -> BillOut:
-        cost = self.project_cost(project_id, chosen)
-        subtotal = cost.project.spent.amount_minor
+        project = self.projects_cache.get(project_id)
+        if project is None:
+            raise not_found("project")
+        first, after = self.month(chosen)
+        lines = self.bill_lines(project_id, first, after)
+        everything = [line for line in self.counted(first, after) if line.project_id == project_id]
+        held = StatementRepository(self.session, self.org_id).taken_line_ids(uuid4())
+        subtotal = sum(line.amount_minor for line in lines)
         fee = markup_of(subtotal, fee_percent * 100)
         return BillOut(
-            month=cost.month,
-            project=cost.project.name,
-            client_name=cost.project.client_name,
-            lines=cost.lines,
+            month=first,
+            project=project.name,
+            client_name=self._clients().get(project.client_id) if project.client_id else None,
+            lines=self._cost_lines(lines),
             subtotal=self.money(subtotal),
             fee_percent=fee_percent,
             fee=self.money(fee),
             total=self.money(subtotal + fee),
+            on_invoice=sum(line.line_id in held for line in everything),
         )
 
     # Subscriptions

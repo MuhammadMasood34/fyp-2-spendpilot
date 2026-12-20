@@ -6,7 +6,7 @@ through the OpenAI library itself, so nothing here costs money or needs a key.
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from urllib.request import Request, urlopen
@@ -86,14 +86,14 @@ class Desk:
             http_client=httpx2.Client(transport=httpx2.MockTransport(handle)),
         )
         reader, strong_reader = make_readers("test", MODELS, client=client)
-        return Work(
+        work = Work(
             sessions=self.sessions,
             storage=Storage(self.signer.url, SecretStr(SECRET_KEY).get_secret_value()),
             reader=reader,
             strong_reader=strong_reader,
             monthly_limit_micros=limit_micros,
-            **({"rates": self.rates} if self.rates else {}),
         )
+        return replace(work, rates=self.rates) if self.rates else work
 
     def read(
         self,

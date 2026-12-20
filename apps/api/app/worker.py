@@ -50,6 +50,7 @@ def main() -> None:
         reader=reader,
         strong_reader=strong_reader,
         monthly_limit_micros=reading.monthly_limit_micros,
+        look=True,
         rates=rate_finder(settings.fx_rates_url),
     )
 

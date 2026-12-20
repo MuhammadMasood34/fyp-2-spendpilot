@@ -160,6 +160,7 @@ def shows_nothing(response: Any, b: Target) -> None:
         "/v1/project-costs",
         "/v1/subscriptions",
         "/v1/team",
+        "/v1/payments",
     ],
 )
 def test_lists_hold_only_your_own(a: Person, b: Target, path: str) -> None:
@@ -324,6 +325,10 @@ ORG_ENDPOINTS = [
     ("GET", "/v1/subscriptions", None),
     ("GET", "/v1/team", None),
     ("POST", "/v1/ask", {"question": "Where did most money go?"}),
+    ("GET", "/v1/payments", None),
+    ("GET", "/v1/payments/{document}", None),
+    ("POST", "/v1/payments/{document}/choose", {"charge_id": NOBODY}),
+    ("POST", "/v1/payments/{document}/remove", None),
     *SPLIT_ENDPOINTS,
 ]
 
@@ -346,6 +351,20 @@ RECEIPT_ENDPOINTS = [
     ("POST", "/v1/receipts/{receipt}/vendor", {**NAME, "version": 1, "apply_to": "this"}),
     ("GET", "/v1/receipt-list", None),
     ("GET", "/v1/documents/{document}/plain", None),
+    ("GET", "/v1/paybacks", None),
+    ("POST", "/v1/documents/{document}/payback", None),
+]
+ORG_ENDPOINTS.append(("POST", "/v1/documents/{document}/checked", None))
+ORG_ENDPOINTS.append(("POST", "/v1/payment-flags/{charge}/decide", {"decision": "fine"}))
+ORG_ENDPOINTS += [
+    ("GET", "/v1/projects/{project}/invoices", None),
+    ("POST", "/v1/projects/{project}/invoices", {"fee_percent": 0}),
+    ("POST", "/v1/invoices/{statement}/cancel", {"version": 1}),
+    ("GET", "/v1/invoices/{statement}/pdf", None),
+    ("POST", "/v1/payments/{document}/invoice", {"statement_id": None}),
+    ("POST", "/v1/paybacks/{statement}/approve", {"project_id": str(uuid4())}),
+    ("POST", "/v1/paybacks/{statement}/decline", {"reason": "x"}),
+    ("POST", "/v1/paybacks/{statement}/paid", {}),
 ]
 ONE_RECEIPT = [item for item in RECEIPT_ENDPOINTS if "{" in item[1]]
 

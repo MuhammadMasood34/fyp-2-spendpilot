@@ -23,7 +23,7 @@ from uuid import UUID, uuid4
 import httpx2
 import openai
 from fastapi import Response
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app import audit
@@ -31,6 +31,7 @@ from app.context import OrgCaller
 from app.db import act_as
 from app.domain.money import Currency, Money
 from app.models import Charge, Document
+from app.reading import prompt
 from app.reading.job import ReadDocument, Work
 from app.reading.openai_reader import make_readers
 from app.reading.prepare import inspect
@@ -78,6 +79,18 @@ SAVED_TO = {
     "11-tea-cash.jpg": "Our office",
 }
 PAID_IN_CASH = frozenset({"11-tea-cash.jpg"})
+# Clients' payment proofs, loaded with their project. The first one arrived in the bank; the
+# second sends the same transaction ID again.
+PROOFS = {
+    "21-paynest-souk-paid.png": "Souk Market",
+    "22-paynest-souk-reused-id.png": "Souk Market",
+}
+CHECKS = SAMPLES / "fake-check"
+# Receipts left in "To check" for the receipt check: one whose total doesn't add up, and one whose
+# total was drawn in later (its AI look is recorded too).
+# Bought with a person's own money: a pay-back request waiting for an owner. Not saved here.
+PAYBACK = "27-hafeez-hardware-own-money.png"
+TO_CHECK = ("23-gulshan-total-wrong.png", "24-printhub-changed-total.png")
 # Made up for this data. A sample company never fetches real rates.
 RATE = "281.5"
 RATE_SOURCE = "Sample data"
@@ -96,10 +109,19 @@ RATE_DATES = (
 STATEMENT = "sample-company-statement.csv"
 # November's bank payments with no receipt, counted by a person with "I don't have it".
 # December's three stay without one, for the Bank check.
+# Bank payments counted with "I don't have it", for the office: November's, so the payment check
+# has a history, and one December payment to the wholesaler.
 NO_RECEIPT = (
-    (date(2026, 11, 1), date(2026, 11, 8)),
-    ("OFFICE INTERNET", "CODEVAULT TEAM", "VIDCALL PRO MONTHLY"),
+    (date(2026, 11, 1), date(2026, 12, 1)),
+    (
+        "OFFICE INTERNET",
+        "CODEVAULT TEAM",
+        "VIDCALL PRO MONTHLY",
+        "GREENLEAF WHOLESALE",
+        "CLOUDHARBOR.EXAMPLE SG",
+    ),
 )
+NO_RECEIPT_ALSO = ((date(2026, 12, 2), "GREENLEAF WHOLESALE"),)
 OFFICE = "Our office"
 # Marks the receipts loaded here. They are read from recorded answers and never queued.
 SOURCE = "sample"
@@ -114,12 +136,13 @@ class SampleProject:
     headcount: int | None
 
 
-# Budgets in paisa: Rs 220,000, Rs 150,000, Rs 120,000 and Rs 80,000.
+# Monthly purchase budgets in paisa: Rs 220,000, Rs 150,000, Rs 120,000 and Rs 25,000. The
+# office spends Rs 21,140 in December, 85% of its budget: "Close to budget".
 PROJECTS = (
     SampleProject("Harbor Clinics", "Harbor Health", 22_000_000, 4),
     SampleProject("Fleetline", "Fleetline Logistics", 15_000_000, 3),
     SampleProject("Souk Market", "Souk Traders", 12_000_000, 2),
-    SampleProject(OFFICE, None, 8_000_000, 3),
+    SampleProject(OFFICE, None, 2_500_000, 3),
 )
 
 
@@ -179,6 +202,11 @@ def build(session: Session, storage: Storage, person: Person) -> Made:
     _rates(owner)
     _no_receipt(owner, projects[OFFICE])
     unread = [_document(owner, storage, path) for path in receipts()]
+    unread += [_document(owner, storage, CHECKS / name) for name in (*TO_CHECK, PAYBACK)]
+    unread += [
+        _document(owner, storage, CHECKS / name, project_id=projects[project])
+        for name, project in PROOFS.items()
+    ]
     return Made(organization.id, person, projects, unread)
 
 
@@ -188,11 +216,51 @@ def read(sessions: sessionmaker[Session], storage: Storage, made: Made) -> None:
         for document_id, path in made.unread:
             pool.submit(read_one, sessions, storage, made.org_id, document_id, path.name, 1)
     for document_id, path in made.unread:
+        if path.name in PROOFS or path.name in TO_CHECK or path.name == PAYBACK:
+            continue
         try:
             _save(sessions, made, document_id, path.name)
         except Exception:
             # Left to check by hand, as any receipt would be. The company is still usable.
             logger.warning("A sample receipt was left to check", exc_info=True)
+    try:
+        _invoices(sessions, made)
+    except Exception:
+        logger.warning("The sample invoices were not made", exc_info=True)
+    try:
+        _payback(sessions, made)
+    except Exception:
+        logger.warning("The sample pay-back request was not made", exc_info=True)
+
+
+def _payback(sessions: sessionmaker[Session], made: Made) -> None:
+    from app.paybacks import Paybacks  # Here, not at the top: it imports what imports this.
+
+    documents = {path.name: document_id for document_id, path in made.unread}
+    with sessions() as session, session.begin():
+        Paybacks(_owner(session, made)).ask(documents[PAYBACK])
+
+
+# Invoices made from client bills, at a 10% fee: Souk Market's November one, which Souk Traders
+# paid (proof 21, on the bank statement on 5 December), and Fleetline's December one, unpaid.
+INVOICES = (
+    ("Souk Market", date(2026, 11, 1), "21-paynest-souk-paid.png"),
+    ("Fleetline", date(2026, 12, 1), None),
+)
+INVOICE_FEE_PERCENT = 10
+
+
+def _invoices(sessions: sessionmaker[Session], made: Made) -> None:
+    from app.invoices import Invoices  # Here, not at the top: it imports what imports this.
+    from app.payments import Payments
+
+    documents = {path.name: document_id for document_id, path in made.unread}
+    with sessions() as session, session.begin():
+        owner = _owner(session, made)
+        for project, month, proof in INVOICES:
+            invoice = Invoices(owner).create(made.projects[project], month, INVOICE_FEE_PERCENT)
+            if proof is not None:
+                Payments(owner).link_invoice(documents[proof], invoice.id)
 
 
 def _owner(session: Session, made: Made) -> OrgCaller:
@@ -244,7 +312,8 @@ def read_one(
     attempt: int,
 ) -> None:
     """Read one loaded receipt again from its recorded answers, as when it is tried again."""
-    (path,) = [path for path in receipts() if path.name == file_name]
+    files = [*receipts(), *(CHECKS / name for name in (*TO_CHECK, *PROOFS, PAYBACK))]
+    (path,) = [path for path in files if path.name == file_name]
     ReadDocument(_replay(sessions, storage, path), org_id, document_id, attempt).run()
 
 
@@ -288,7 +357,7 @@ def _statement(owner: OrgCaller) -> None:
 
 
 def _no_receipt(owner: OrgCaller, office: UUID) -> None:
-    """November's tools with no receipt, counted by a person with "I don't have it"."""
+    """Bank payments with no receipt, counted by a person with "I don't have it"."""
     from app.simple import Simple  # Here, not at the top: simple imports what imports this.
 
     (first, last), names = NO_RECEIPT
@@ -300,7 +369,18 @@ def _no_receipt(owner: OrgCaller, office: UUID) -> None:
             Charge.posted_on < last,
         )
     )
-    for (charge_id,) in rows.all():
+    also = owner.session.execute(
+        select(Charge.id).where(
+            Charge.org_id == owner.org_id,
+            or_(
+                *(
+                    and_(Charge.posted_on == on, Charge.description == name)
+                    for on, name in NO_RECEIPT_ALSO
+                )
+            ),
+        )
+    )
+    for (charge_id,) in [*rows.all(), *also.all()]:
         Simple(owner).no_receipt(charge_id, office)
 
 
@@ -310,7 +390,9 @@ def _rates(owner: OrgCaller) -> None:
         add_rate(rate, owner, Response(), None)
 
 
-def _document(owner: OrgCaller, storage: Storage, path: Path) -> tuple[UUID, Path]:
+def _document(
+    owner: OrgCaller, storage: Storage, path: Path, project_id: UUID | None = None
+) -> tuple[UUID, Path]:
     """Put the file where an upload goes, and add it as an upload would, but start no job."""
     content = path.read_bytes()
     facts = inspect(content)
@@ -328,7 +410,8 @@ def _document(owner: OrgCaller, storage: Storage, path: Path) -> tuple[UUID, Pat
             content_type=facts.content_type,
             size_bytes=len(content),
             page_count=facts.page_count,
-            project_id=None,
+            project_id=project_id,
+            kind="payment" if project_id else "receipt",
         )
     )
     audit.record(
@@ -339,6 +422,10 @@ def _document(owner: OrgCaller, storage: Storage, path: Path) -> tuple[UUID, Pat
         entity_id=document.id,
         after=audit.snapshot(document),
     )
+    if project_id is not None:
+        from app.payments import add_proof  # Here, not at the top, like Simple.
+
+        add_proof(owner, document, project_id)
     return document.id, path
 
 
@@ -346,8 +433,10 @@ def _replay(sessions: sessionmaker[Session], storage: Storage, path: Path) -> Wo
     """Readers for one file that answer what each model said about it, recorded once."""
 
     def answer(request: httpx2.Request) -> httpx2.Response:
-        model = json.loads(request.content)["model"]
-        recorded = ANSWERS / f"{path.stem}.{model}.json"
+        body = json.loads(request.content)
+        model = body["model"]
+        looking = body.get("instructions") == prompt.LOOK_INSTRUCTIONS
+        recorded = ANSWERS / f"{path.stem}.{model}{'.look' if looking else ''}.json"
         return httpx2.Response(200, json=json.loads(recorded.read_text()))
 
     client = openai.OpenAI(
@@ -362,4 +451,6 @@ def _replay(sessions: sessionmaker[Session], storage: Storage, path: Path) -> Wo
         reader=reader,
         strong_reader=strong_reader,
         monthly_limit_micros=5_000_000,
+        # Only where a look was recorded, so nothing is ever asked for that wasn't.
+        look=(ANSWERS / f"{path.stem}.{MODELS[0]}.look.json").is_file(),
     )

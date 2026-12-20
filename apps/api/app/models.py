@@ -21,6 +21,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -175,6 +176,8 @@ class Document(Tenant, Base):
     duplicate_of: Mapped[UUID | None]
     duplicate_reason: Mapped[str | None]
     failure_reason: Mapped[str | None]
+    # receipt, or payment: a client's payment proof
+    kind: Mapped[str] = mapped_column(server_default=text("'receipt'"))
 
 
 def _document_link(table: str) -> ForeignKeyConstraint:
@@ -477,10 +480,19 @@ class ClientStatement(Tenant, Base):
             name="fk_client_statements_project",
         ),
         Index("ix_client_statements_org_id_project_id", "org_id", "project_id", "period"),
+        Index(
+            "uq_client_statements_org_id_number",
+            "org_id",
+            "number",
+            unique=True,
+            postgresql_where=text("number is not null"),
+        ),
     )
 
     project_id: Mapped[UUID]
     period: Mapped[date]
+    # An invoice's number, unique in the company. Set when it is made from the client bill.
+    number: Mapped[int | None]
     state: Mapped[str] = mapped_column(server_default=text("'draft'"))
     markup_bp: Mapped[int]
     total_minor: Mapped[int | None] = mapped_column(BigInteger)
@@ -507,6 +519,137 @@ class ClientStatementLine(Tenant, Base):
 
     statement_id: Mapped[UUID]
     split_line_id: Mapped[UUID]
+
+
+class PaymentProof(Tenant, Base):
+    """A client's payment proof. charge_id is the bank's money-in row that shows it arrived:
+    only that makes it count, and one row settles one payment."""
+
+    __tablename__ = "payment_proofs"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_payment_proofs_org_id_id"),
+        UniqueConstraint("document_id", name="uq_payment_proofs_document_id"),
+        _document_link("payment_proofs"),
+        ForeignKeyConstraint(
+            ["org_id", "project_id"],
+            ["projects.org_id", "projects.id"],
+            name="fk_payment_proofs_project",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "charge_id"],
+            ["charges.org_id", "charges.id"],
+            name="fk_payment_proofs_charge",
+        ),
+        Index(
+            "uq_payment_proofs_org_id_charge_id",
+            "org_id",
+            "charge_id",
+            unique=True,
+            postgresql_where=text("charge_id is not null"),
+        ),
+        Index("ix_payment_proofs_org_id_created_at", "org_id", "created_at"),
+        ForeignKeyConstraint(
+            ["org_id", "statement_id"],
+            ["client_statements.org_id", "client_statements.id"],
+            name="fk_payment_proofs_statement",
+        ),
+        Index("ix_payment_proofs_org_id_statement_id", "org_id", "statement_id"),
+    )
+
+    document_id: Mapped[UUID]
+    project_id: Mapped[UUID]
+    amount_minor: Mapped[int | None] = mapped_column(BigInteger)
+    currency: Mapped[str | None] = mapped_column(CHAR(3))
+    paid_on: Mapped[date | None]
+    reference: Mapped[str | None]
+    sender: Mapped[str | None]
+    receiver: Mapped[str | None]
+    charge_id: Mapped[UUID | None]
+    chosen_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+    # The invoice this payment is for, if a person linked one.
+    statement_id: Mapped[UUID | None]
+
+
+class FileCheck(Tenant, Base):
+    """The receipt check's facts about one file, its AI look, and who said "I checked it"."""
+
+    __tablename__ = "file_checks"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_file_checks_org_id_id"),
+        UniqueConstraint("document_id", name="uq_file_checks_document_id"),
+        _document_link("file_checks"),
+    )
+
+    document_id: Mapped[UUID]
+    facts: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'"))
+    look: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    checked_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    checked_at: Mapped[datetime | None]
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+
+
+class PaymentFlag(Tenant, Base):
+    """A bank payment going out that the payment check asks a person to look at. key stays the same
+    when the check runs again. state: open, fine ("This is fine") or not_ours ("Not ours")."""
+
+    __tablename__ = "payment_flags"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_payment_flags_org_id_id"),
+        UniqueConstraint("org_id", "key", name="uq_payment_flags_org_id_key"),
+        ForeignKeyConstraint(
+            ["org_id", "charge_id"],
+            ["charges.org_id", "charges.id"],
+            name="fk_payment_flags_charge",
+        ),
+        Index("ix_payment_flags_org_id_charge_id", "org_id", "charge_id"),
+    )
+
+    key: Mapped[str]
+    rule: Mapped[str]
+    charge_id: Mapped[UUID]
+    charge_ids: Mapped[list[UUID]] = mapped_column(
+        ARRAY(PgUUID(as_uuid=True)), server_default=text("'{}'")
+    )
+    words: Mapped[str]
+    state: Mapped[str] = mapped_column(server_default=text("'open'"))
+    decided_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[datetime | None]
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+
+
+class Payback(Tenant, Base):
+    """A receipt someone paid with their own money. state: asked, approved, declined or
+    paid_back. charge_id is the bank transfer that paid the person back: never a cost itself."""
+
+    __tablename__ = "paybacks"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_paybacks_org_id_id"),
+        UniqueConstraint("document_id", name="uq_paybacks_document_id"),
+        _document_link("paybacks"),
+        ForeignKeyConstraint(
+            ["org_id", "charge_id"], ["charges.org_id", "charges.id"], name="fk_paybacks_charge"
+        ),
+        Index(
+            "uq_paybacks_org_id_charge_id",
+            "org_id",
+            "charge_id",
+            unique=True,
+            postgresql_where=text("charge_id is not null"),
+        ),
+        Index("ix_paybacks_org_id_created_at", "org_id", "created_at"),
+    )
+
+    document_id: Mapped[UUID]
+    requested_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    state: Mapped[str] = mapped_column(server_default=text("'asked'"))
+    reason: Mapped[str | None]
+    decided_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[datetime | None]
+    charge_id: Mapped[UUID | None]
+    paid_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    paid_at: Mapped[datetime | None]
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
 
 
 class AuditEvent(Tenant, Base):

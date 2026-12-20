@@ -6,16 +6,16 @@ import { ImportDialog } from "./statement-dialog";
 import type { components } from "@/lib/api/schema";
 import { messageOf } from "@/lib/api/errors";
 import { useProjects } from "@/lib/queries";
-import { useBankCheck, useNoReceipt, useUseBank } from "@/lib/simple";
+import { type PaymentFlag, useBankCheck, useDecideFlag, useNoReceipt, useUseBank } from "@/lib/simple";
 import { day, Dialog, Failed, Head, Loading, plural, projectColor, rs, useSay } from "./kit";
 import { byProject } from "./order";
 import { ACCEPT_FILES, useSendFiles } from "./shell";
 
 type BankRow = components["schemas"]["BankRow"];
 
-export function BankScreen() {
+export function BankScreen({ start = "miss" }: { start?: "miss" | "has" | "check" }) {
   const check = useBankCheck();
-  const [tab, setTab] = useState<"miss" | "has">("miss");
+  const [tab, setTab] = useState<"miss" | "has" | "check">(start);
   const [upload, setUpload] = useState(false);
   const [none, setNone] = useState<BankRow | null>(null);
   const useBank = useUseBank();
@@ -46,7 +46,8 @@ export function BankScreen() {
       </>
     );
 
-  const { missing, has, found, has_statement } = check.data;
+  const { missing, has, found, has_statement, flags } = check.data;
+  const open = flags.filter((flag) => flag.state === "open").length;
   if (!has_statement)
     return (
       <>
@@ -110,9 +111,25 @@ export function BankScreen() {
         <button role="tab" aria-selected={tab === "has"} className={tab === "has" ? "on" : ""} onClick={() => setTab("has")}>
           Has a receipt ({has.length})
         </button>
+        <button role="tab" aria-selected={tab === "check"} className={tab === "check" ? "on" : ""} onClick={() => setTab("check")}>
+          Needs checking ({open})
+        </button>
       </div>
 
-      {tab === "miss" ? (
+      {tab === "check" ? (
+        flags.length ? (
+          <>
+            <p className="g" style={{ margin: "6px 0 12px" }}>
+              These payments look different from what your company usually pays. Have a look, then decide.
+            </p>
+            {flags.map((flag) => (
+              <FlagRow key={flag.id} flag={flag} />
+            ))}
+          </>
+        ) : (
+          <p className="fine">No payment needs checking.</p>
+        )
+      ) : tab === "miss" ? (
         missing.length ? (
           <>
             <p className="g" style={{ margin: "6px 0 12px" }}>
@@ -165,6 +182,48 @@ export function BankScreen() {
       {none ? <NoReceipt row={none} onClose={() => setNone(null)} /> : null}
       {dialog}
     </>
+  );
+}
+
+function FlagRow({ flag }: { flag: PaymentFlag }) {
+  const decide = useDecideFlag();
+  const say = useSay();
+  const choose = (decision: "fine" | "not_ours") =>
+    decide.mutate(
+      { flagId: flag.id, decision },
+      {
+        onSuccess: () =>
+          say(decision === "fine" ? `${flag.name}: marked as fine` : `${flag.name}: marked as not ours`),
+      },
+    );
+  return (
+    <div className="row wr">
+      <div className="t">
+        {flag.name}
+        <small>
+          {day(flag.on)}. {flag.words}
+        </small>
+        {flag.state === "not_ours" ? (
+          <small>
+            {flag.decided_by ?? "Someone"} said this is not ours. Contact your bank about it. It stays off client
+            bills.
+          </small>
+        ) : null}
+      </div>
+      {flag.state === "not_ours" ? <span className="tag w">Not ours</span> : null}
+      <div className="a n">{rs(flag.amount)}</div>
+      {flag.state === "open" ? (
+        <div className="bt" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button className="btn" disabled={decide.isPending} onClick={() => choose("fine")}>
+            This is fine
+          </button>
+          <button className="btn" disabled={decide.isPending} onClick={() => choose("not_ours")}>
+            Not ours
+          </button>
+        </div>
+      ) : null}
+      {decide.isError ? <p className="err">{messageOf(decide.error)}</p> : null}
+    </div>
   );
 }
 

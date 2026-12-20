@@ -19,6 +19,7 @@ from app.domain.money import Currency, SignedMoney
 from app.errors import ApiError, not_found
 from app.jobs import Waiting, waiting
 from app.models import Document, DocumentEvent
+from app.payments import add_proof
 from app.reading.job import page_path
 from app.reading.prepare import MAX_BYTES, PDF, UnusableFile, inspect
 from app.receipts import ReceiptBook
@@ -45,6 +46,7 @@ from app.schemas import (
     MatchState,
     Progress,
     ResolveDuplicate,
+    Role,
     UploadIn,
     UploadLink,
 )
@@ -223,6 +225,11 @@ def create_document(
         storage.delete([path])
         raise ApiError(422, problem.code, problem.message) from None
 
+    if body.kind == "payment":
+        if caller.role is not Role.OWNER:
+            raise ApiError(403, "forbidden", "Only an owner can add a client's payment.")
+        if body.project_id is None:
+            raise ApiError(422, "unknown_project", "Choose the project.", "project_id")
     projects = ProjectNameRepository(caller.session, caller.org_id)
     if body.project_id is not None and projects.name(body.project_id, active_only=True) is None:
         raise ApiError(422, "unknown_project", "Choose one of the projects.", "project_id")
@@ -253,9 +260,12 @@ def create_document(
             size_bytes=len(content),
             page_count=facts.page_count,
             project_id=body.project_id,
+            kind=body.kind,
         )
     )
     _record(caller, "document.added", document)
+    if body.kind == "payment" and body.project_id is not None:
+        add_proof(caller, document, body.project_id)
     _start(caller, request, document, attempt=1)
     return DocumentAdded(
         result="added",

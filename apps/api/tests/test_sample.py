@@ -7,6 +7,7 @@ import pytest
 
 from app import sample
 from tests.conftest import MakePerson, Person, Urls
+from tests.desk import SAMPLES, Desk
 from tests.test_reading import rows
 
 
@@ -35,13 +36,19 @@ def test_it_is_read_from_recorded_answers_without_the_demo_receipts(visitor: Per
     for done in ("false", "true"):
         inbox += visitor.get(f"/v1/documents?done={done}&limit=100").json()["items"]
     names = sorted(item["file_name"] for item in inbox)
-    assert names == sorted(path.name for path in sample.receipts())
+    extra = (*sample.PROOFS, *sample.TO_CHECK, sample.PAYBACK)
+    assert names == sorted([*(path.name for path in sample.receipts()), *extra])
     assert "03-clifton-grill.jpg" not in names
     assert "05-zipway-ride-photo.jpg" not in names
     assert "01-cloudharbor-dec.pdf" not in names
-    assert len(names) == 6
-    # A person saved each of them, as on the Receipts screen.
-    assert {item["status"] for item in inbox} == {"approved"}
+    assert len(names) == 11
+    # A person saved each receipt, as on the Receipts screen. The two the receipt check asks about
+    # wait for a person, and the client's payment proofs are read.
+    status = {item["file_name"]: item["status"] for item in inbox}
+    assert {status[name] for name in status if name not in extra} == {"approved"}
+    assert {status[name] for name in sample.TO_CHECK} == {"needs_check"}
+    assert {status[name] for name in sample.PROOFS} == {"ready"}
+    assert status[sample.PAYBACK] in ("needs_check", "ready")
 
 
 def test_it_keeps_its_made_up_rate_and_values_every_charge(visitor: Person) -> None:
@@ -92,7 +99,7 @@ def test_a_reset_starts_again_and_keeps_the_old_one_untouched(
     listed = someone.get("/v1/me").json()["organizations"]
     assert [item["id"] for item in listed] == [reset.json()["id"]]
     # Nothing was deleted, and the reset is in the old one's history.
-    assert rows(urls, "select count(*) from documents where org_id = %s", first["id"]) == [(6,)]
+    assert rows(urls, "select count(*) from documents where org_id = %s", first["id"]) == [(11,)]
     assert rows(
         urls,
         "select action from audit_events where org_id = %s and action = 'sample.reset'",
@@ -102,14 +109,70 @@ def test_a_reset_starts_again_and_keeps_the_old_one_untouched(
     assert again.status_code == 409, "the old copy can't be reset twice"
 
 
-def test_only_three_bank_payments_have_no_receipt_besides_the_demo_ones(visitor: Person) -> None:
+def test_these_bank_payments_have_no_receipt_besides_the_demo_ones(visitor: Person) -> None:
     check = visitor.get("/v1/bank-check").json()
     missing = sorted(row["name"] for row in check["missing"])
     assert missing == [
         "Clifton Grill",
         "Cloudharbor",
         "Codevault Team",
+        "Codevault Team",
+        "Greenleaf Wholesale",
         "Office Internet",
+        "Skyline Imports",
         "Vidcall Pro",
     ]
     assert check["found"] == []
+
+
+def test_the_payment_check_flags_one_example_of_each_rule_and_no_normal_payment(
+    visitor: Person,
+) -> None:
+    flags = visitor.get("/v1/bank-check").json()["flags"]
+    assert sorted(flag["name"] for flag in flags) == [
+        "Codevault Team",
+        "Greenleaf Wholesale",
+        "Skyline Imports",
+    ]
+
+
+def test_it_has_a_paid_and_an_unpaid_invoice(visitor: Person) -> None:
+    projects = {item["name"]: item["id"] for item in visitor.get("/v1/projects").json()["items"]}
+    souk = visitor.get(f"/v1/projects/{projects['Souk Market']}/invoices").json()
+    fleetline = visitor.get(f"/v1/projects/{projects['Fleetline']}/invoices").json()
+    assert [(item["label"], item["state"]) for item in souk["invoices"]] == [("INV-0001", "paid")]
+    assert souk["invoices"][0]["total"]["amount_minor"] == 2_296_360
+    assert souk["client_paid"]["amount_minor"] == 2_296_360
+    assert [(item["label"], item["state"]) for item in fleetline["invoices"]] == [
+        ("INV-0002", "unpaid")
+    ]
+
+
+def test_the_demo_proofs_one_arrives_and_the_edited_one_is_not_in_the_bank(
+    visitor: Person, desk: Desk
+) -> None:
+    projects = {item["name"]: item["id"] for item in visitor.get("/v1/projects").json()["items"]}
+    states = {}
+    for name in ("25-paynest-harbor-paid.png", "26-paynest-harbor-edited.png"):
+        content = (SAMPLES / "fake-check" / name).read_bytes()
+        added = desk.add(
+            visitor, name, content, kind="payment", project_id=projects["Harbor Clinics"]
+        )
+        assert added.status_code == 201, added.text
+        document_id = added.json()["document"]["id"]
+        desk.read(visitor, document_id, name)
+        states[name] = visitor.get(f"/v1/payments/{document_id}").json()["state"]
+    assert states == {
+        "25-paynest-harbor-paid.png": "arrived",
+        "26-paynest-harbor-edited.png": "not_in_bank",
+    }
+
+
+def test_the_office_is_close_to_its_budget_on_home(visitor: Person) -> None:
+    budgets = visitor.get("/v1/home").json()["budgets"]
+    assert [(item["name"], item["budget_state"]) for item in budgets] == [("Our office", "close")]
+
+
+def test_it_has_one_pay_back_request_waiting(visitor: Person) -> None:
+    paybacks = visitor.get("/v1/paybacks").json()["paybacks"]
+    assert [(item["vendor"], item["state"]) for item in paybacks] == [("Hafeez Hardware", "asked")]

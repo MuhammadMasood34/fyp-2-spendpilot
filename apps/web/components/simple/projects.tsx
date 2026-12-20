@@ -6,8 +6,19 @@ import type { components } from "@/lib/api/schema";
 import { messageOf } from "@/lib/api/errors";
 import { parseMoney } from "@/lib/money";
 import { useOrganization } from "@/lib/organization";
-import { useCreateClient, useCreateProject } from "@/lib/queries";
-import { useBill, useDownloadBill, useProjectCost, useProjectCosts, useRefresh } from "@/lib/simple";
+import { useCreateClient, useCreateProject, useEditProject } from "@/lib/queries";
+import {
+  type Invoice,
+  useBill,
+  useCancelInvoice,
+  useCreateInvoice,
+  useDownloadBill,
+  useDownloadInvoice,
+  useProjectCost,
+  useProjectCosts,
+  useProjectMoney,
+  useRefresh,
+} from "@/lib/simple";
 import { copyText, day, Dialog, Failed, Head, Loading, monthName, projectColor, rs, useSay } from "./kit";
 
 type ProjectCost = components["schemas"]["ProjectCost"];
@@ -68,7 +79,8 @@ export function ProjectsScreen() {
                 </span>
                 <div className="big n">{rs(project.spent)}</div>
                 <small className="g" style={budget?.over ? { color: "var(--bad)" } : undefined}>
-                  {budget ? (budget.over ? `${rs(budget.gap)} over budget` : `${rs(budget.gap)} left`) : "No budget"}
+                  {budget ? (budget.over ? `Over budget by ${rs(budget.gap)}` : `${rs(budget.gap)} left`) : "No budget"}
+                  {project.budget_state === "close" ? ". Close to budget" : ""}
                 </small>
                 {budget ? (
                   <div className="bar" style={{ ...projectColor(project.color_slot), marginTop: 14 }}>
@@ -144,6 +156,7 @@ function NewProject({ onClose }: { onClose: () => void }) {
 export function ProjectScreen({ projectId }: { projectId: string }) {
   const cost = useProjectCost(projectId);
   const [billing, setBilling] = useState(false);
+  const [budgeting, setBudgeting] = useState(false);
   const back = (
     <Link className="lk" href="/projects">
       All projects
@@ -185,16 +198,31 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
             <i style={{ width: budget.width }} />
           </div>
           <p className="g" style={{ marginTop: 8 }}>
-            {budget.over ? (
+            {project.budget_state === "over" ? (
               <>
-                <span style={{ color: "var(--bad)" }}>{rs(budget.gap)} over</span> the {rs(project.budget)} budget
+                <span className="tag b">Over budget.</span> {rs(project.spent)} spent of the {rs(project.budget)} budget,{" "}
+                {rs(budget.gap)} over.
               </>
             ) : (
-              `${rs(budget.gap)} left of the ${rs(project.budget)} budget`
-            )}
+              <>
+                {project.budget_state === "close" ? <span className="tag w">Close to budget. </span> : null}
+                {rs(project.spent)} spent of the {rs(project.budget)} budget, {rs(budget.gap)} left.
+              </>
+            )}{" "}
+            <button className="lk" onClick={() => setBudgeting(true)}>
+              Change budget
+            </button>
           </p>
         </>
-      ) : null}
+      ) : (
+        <p className="g">
+          No purchase budget.{" "}
+          <button className="lk" onClick={() => setBudgeting(true)}>
+            Set a budget
+          </button>
+        </p>
+      )}
+      {project.client_name ? <ProjectMoney projectId={projectId} /> : null}
       <section>
         <h2>Receipts</h2>
         {lines.length === 0 ? (
@@ -226,6 +254,185 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
         )}
       </section>
       {billing ? <Bill projectId={projectId} onClose={() => setBilling(false)} /> : null}
+      {budgeting ? <ChangeBudget project={project} onClose={() => setBudgeting(false)} /> : null}
+    </>
+  );
+}
+
+function ChangeBudget({ project, onClose }: { project: ProjectCost; onClose: () => void }) {
+  const edit = useEditProject();
+  const refresh = useRefresh();
+  const { base_currency: currency } = useOrganization();
+  const say = useSay();
+  const [problem, setProblem] = useState("");
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const typed = String(new FormData(event.currentTarget).get("budget") ?? "").trim();
+    const budget = typed ? parseMoney(typed, currency) : null;
+    if (budget === undefined) return setProblem("Write the budget as a number, such as 150000.");
+    try {
+      await edit.mutateAsync({ projectId: project.project_id, body: { version: project.version, budget } });
+      await refresh();
+      say(budget ? "Budget saved" : "Budget removed");
+      onClose();
+    } catch (error) {
+      setProblem(messageOf(error));
+    }
+  }
+  return (
+    <Dialog title={`Budget for ${project.name}`} onClose={onClose}>
+      <form onSubmit={(event) => void submit(event)}>
+        <p className="g">
+          What you plan to spend on purchases each month. We say “Close to budget” from 80%. Nothing is ever blocked.
+        </p>
+        <label style={{ display: "grid", gap: 6, marginTop: 12 }}>
+          Monthly budget <span className="g">({currency}, leave empty for none)</span>
+          <input
+            type="text"
+            name="budget"
+            inputMode="decimal"
+            defaultValue={project.budget ? String(project.budget.amount_minor / 100) : ""}
+            placeholder="150000"
+          />
+        </label>
+        {problem ? <p className="err">{problem}</p> : null}
+        <div className="ft">
+          <button className="btn p" disabled={edit.isPending}>
+            {edit.isPending ? "Saving…" : "Save"}
+          </button>
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+const WIDE = { gridTemplateColumns: "minmax(0, 190px) minmax(0, 1fr)" };
+
+const INVOICE_STATE: Record<Invoice["state"], [string, string]> = {
+  unpaid: ["w", "Unpaid"],
+  part_paid: ["w", "Part paid"],
+  paid: ["ok", "Paid"],
+  cancelled: ["", "Cancelled"],
+};
+
+function reminder(invoice: Invoice) {
+  return [
+    `Hello${invoice.client_name ? ` ${invoice.client_name}` : ""},`,
+    "",
+    `A friendly reminder that invoice ${invoice.label} for ${invoice.project} has ${rs(invoice.left)} left to pay.`,
+    "If you have already sent it, thank you, and please ignore this message.",
+  ].join("\n");
+}
+
+function ProjectMoney({ projectId }: { projectId: string }) {
+  const money = useProjectMoney(projectId);
+  const download = useDownloadInvoice();
+  const cancel = useCancelInvoice();
+  const [asking, setAsking] = useState<Invoice | null>(null);
+  const say = useSay();
+  if (money.isPending) return <div className="sk" style={{ height: 120, marginTop: 30 }} />;
+  if (money.isError) return <Failed error={money.error} retry={() => money.refetch()} />;
+  const { client_paid, spent, left_after_purchases, invoices } = money.data;
+  return (
+    <>
+      <section>
+        <h2>Money so far</h2>
+        <div className="f" style={WIDE}>
+          <span className="g">Client paid</span>
+          <b className="n">{rs(client_paid)}</b>
+        </div>
+        <div className="f" style={WIDE}>
+          <span className="g">Spent</span>
+          <b className="n">{rs(spent)}</b>
+        </div>
+        <div className="f" style={WIDE}>
+          <span className="g">Left after purchases</span>
+          <b className="n" style={left_after_purchases.amount_minor < 0 ? { color: "var(--bad)" } : undefined}>
+            {rs(left_after_purchases)}
+          </b>
+        </div>
+        <p className="g" style={{ marginTop: 8 }}>
+          Client paid counts only payments that arrived in your bank. Salaries are not included.
+        </p>
+      </section>
+      <section>
+        <h2>Invoices</h2>
+        {invoices.length === 0 ? (
+          <p className="g">No invoices yet. Use “Make client bill”, then “Create invoice”.</p>
+        ) : (
+          invoices.map((invoice) => {
+            const [tone, words] = INVOICE_STATE[invoice.state];
+            const open = invoice.state === "unpaid" || invoice.state === "part_paid";
+            return (
+              <div className="row wr" key={invoice.id}>
+                <div className="t">
+                  {invoice.label}
+                  <small>
+                    {monthName(invoice.month)}, made {day(invoice.issued_on)}
+                    {invoice.state === "part_paid" ? `, ${rs(invoice.left)} left` : ""}
+                  </small>
+                </div>
+                <span className={`tag ${tone}`}>{words}</span>
+                <div className="a n">{rs(invoice.total)}</div>
+                <div className="bt" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button
+                    className="btn"
+                    onClick={() =>
+                      download(invoice.id).then(
+                        () => say(`${invoice.label} downloaded`),
+                        (error: unknown) => say(messageOf(error)),
+                      )
+                    }
+                  >
+                    PDF
+                  </button>
+                  {open ? (
+                    <button className="btn" onClick={() => void copyText(reminder(invoice), say, "Reminder copied")}>
+                      Copy reminder
+                    </button>
+                  ) : null}
+                  {invoice.state !== "cancelled" && invoice.state !== "paid" ? (
+                    <button className="btn" onClick={() => setAsking(invoice)}>
+                      Cancel
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </section>
+      {asking ? (
+        <Dialog title={`Cancel ${asking.label}?`} onClose={() => setAsking(null)}>
+          <p className="g">
+            Its costs can go on a new invoice. It stays in the history as cancelled. Tell your client if you already sent
+            it.
+          </p>
+          {cancel.isError ? <p className="err">{messageOf(cancel.error)}</p> : null}
+          <div className="ft">
+            <button
+              className="btn p"
+              disabled={cancel.isPending}
+              onClick={() =>
+                cancel.mutate(asking, {
+                  onSuccess: () => {
+                    say(`${asking.label} cancelled`);
+                    setAsking(null);
+                  },
+                })
+              }
+            >
+              Cancel invoice
+            </button>
+            <button className="btn" onClick={() => setAsking(null)}>
+              Keep it
+            </button>
+          </div>
+        </Dialog>
+      ) : null}
     </>
   );
 }
@@ -249,6 +456,7 @@ function Bill({ projectId, onClose }: { projectId: string; onClose: () => void }
   const [fee, setFee] = useState(10);
   const bill = useBill(projectId, fee, true);
   const download = useDownloadBill();
+  const create = useCreateInvoice();
   const say = useSay();
   const shown = bill.data;
   return (
@@ -262,7 +470,12 @@ function Bill({ projectId, onClose }: { projectId: string; onClose: () => void }
             {monthName(shown.month)}
           </p>
           <div style={{ marginTop: 14 }}>
-            {shown.lines.length === 0 ? <p className="g">No receipts this month.</p> : null}
+            {shown.lines.length === 0 ? (
+              <p className="g">{shown.on_invoice ? "Everything this month is already on an invoice." : "No receipts this month."}</p>
+            ) : null}
+            {shown.lines.length && shown.on_invoice ? (
+              <p className="g">{shown.on_invoice === 1 ? "1 cost is" : `${shown.on_invoice} costs are`} already on an invoice.</p>
+            ) : null}
             {shown.lines.map((line, index) => (
               <div className="row" key={index}>
                 <div className="t">
@@ -295,8 +508,26 @@ function Bill({ projectId, onClose }: { projectId: string; onClose: () => void }
             <span>Total</span>
             <span className="n">{rs(shown.total)}</span>
           </div>
+          {create.isError ? <p className="err">{messageOf(create.error)}</p> : null}
           <div className="ft">
-            <button className="btn p" onClick={() => void copyText(billText(shown), say, "Bill copied")}>
+            <button
+              className="btn p"
+              disabled={create.isPending || shown.lines.length === 0}
+              onClick={() =>
+                create.mutate(
+                  { projectId, month: shown.month, feePercent: fee },
+                  {
+                    onSuccess: (made) => {
+                      say(`${made.label} created. Download its PDF under Invoices.`);
+                      onClose();
+                    },
+                  },
+                )
+              }
+            >
+              {create.isPending ? "Creating…" : "Create invoice"}
+            </button>
+            <button className="btn" onClick={() => void copyText(billText(shown), say, "Bill copied")}>
               Copy bill
             </button>
             <button
