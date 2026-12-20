@@ -88,6 +88,8 @@ PROOFS = {
 CHECKS = SAMPLES / "fake-check"
 # Receipts left in "To check" for the receipt check: one whose total doesn't add up, and one whose
 # total was drawn in later (its AI look is recorded too).
+# Bought with a person's own money: a pay-back request waiting for an owner. Not saved here.
+PAYBACK = "27-hafeez-hardware-own-money.png"
 TO_CHECK = ("23-gulshan-total-wrong.png", "24-printhub-changed-total.png")
 # Made up for this data. A sample company never fetches real rates.
 RATE = "281.5"
@@ -200,7 +202,7 @@ def build(session: Session, storage: Storage, person: Person) -> Made:
     _rates(owner)
     _no_receipt(owner, projects[OFFICE])
     unread = [_document(owner, storage, path) for path in receipts()]
-    unread += [_document(owner, storage, CHECKS / name) for name in TO_CHECK]
+    unread += [_document(owner, storage, CHECKS / name) for name in (*TO_CHECK, PAYBACK)]
     unread += [
         _document(owner, storage, CHECKS / name, project_id=projects[project])
         for name, project in PROOFS.items()
@@ -214,7 +216,7 @@ def read(sessions: sessionmaker[Session], storage: Storage, made: Made) -> None:
         for document_id, path in made.unread:
             pool.submit(read_one, sessions, storage, made.org_id, document_id, path.name, 1)
     for document_id, path in made.unread:
-        if path.name in PROOFS or path.name in TO_CHECK:
+        if path.name in PROOFS or path.name in TO_CHECK or path.name == PAYBACK:
             continue
         try:
             _save(sessions, made, document_id, path.name)
@@ -225,6 +227,18 @@ def read(sessions: sessionmaker[Session], storage: Storage, made: Made) -> None:
         _invoices(sessions, made)
     except Exception:
         logger.warning("The sample invoices were not made", exc_info=True)
+    try:
+        _payback(sessions, made)
+    except Exception:
+        logger.warning("The sample pay-back request was not made", exc_info=True)
+
+
+def _payback(sessions: sessionmaker[Session], made: Made) -> None:
+    from app.paybacks import Paybacks  # Here, not at the top: it imports what imports this.
+
+    documents = {path.name: document_id for document_id, path in made.unread}
+    with sessions() as session, session.begin():
+        Paybacks(_owner(session, made)).ask(documents[PAYBACK])
 
 
 # Invoices made from client bills, at a 10% fee: Souk Market's November one, which Souk Traders
@@ -298,7 +312,7 @@ def read_one(
     attempt: int,
 ) -> None:
     """Read one loaded receipt again from its recorded answers, as when it is tried again."""
-    files = [*receipts(), *(CHECKS / name for name in (*TO_CHECK, *PROOFS))]
+    files = [*receipts(), *(CHECKS / name for name in (*TO_CHECK, *PROOFS, PAYBACK))]
     (path,) = [path for path in files if path.name == file_name]
     ReadDocument(_replay(sessions, storage, path), org_id, document_id, attempt).run()
 

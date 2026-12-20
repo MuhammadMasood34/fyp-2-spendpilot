@@ -32,6 +32,7 @@ from app.payment_flags import Outgoing, PaymentFlags
 from app.receipts import ReceiptBook
 from app.repositories.bank import CONFIRMED, PROPOSED
 from app.repositories.finder import FinderRepository
+from app.repositories.paybacks import PaybackRepository
 from app.repositories.people import OrganizationRepository
 from app.repositories.receipts import (
     BEING_READ,
@@ -111,6 +112,10 @@ PLAIN = {
     "invoice.created": "created an invoice",
     "invoice.cancelled": "cancelled an invoice",
     "payment.invoice": "linked a client's payment to an invoice",
+    "payback.asked": "said they paid a receipt with their own money",
+    "payback.approved": "approved paying someone back",
+    "payback.declined": "declined paying someone back",
+    "payback.paid": "marked someone as paid back",
     "payment_flag.fine": "said a bank payment the app asked about is fine",
     "payment_flag.not_ours": "said a bank payment was not the company's",
     "sample.reset": "reset the sample company",
@@ -772,6 +777,10 @@ class Simple:
             raise ApiError(409, "has_receipt", "This payment already has a receipt.")
         if self.bank.splits.splits.current(charge.id) is not None:
             raise ApiError(409, "already_counted", "This payment is already counted.")
+        if charge.id in PaybackRepository(self.session, self.org_id).transfers():
+            raise ApiError(
+                409, "paid_back", "This payment paid someone back. Its receipt is the cost."
+            )
         if charge.base_amount_minor is None:
             raise ApiError(409, "waiting_for_rate", "This payment has no value yet.")
         project = self.projects_cache.get(project_id)
@@ -803,7 +812,11 @@ class Simple:
         has: list[BankRow] = []
         found: list[BankRow] = []
         outgoing: list[Outgoing] = []
+        # Transfers that paid a person back: the receipt behind them is the cost, not these.
+        paid_back = PaybackRepository(self.session, self.org_id).transfers()
         for charge in charges:
+            if charge.id in paid_back:
+                continue
             mine = by_charge.get(charge.id, [])
             confirmed = next((link for link in mine if link.state == CONFIRMED), None)
             proposed = [link for link in mine if link.state == PROPOSED]

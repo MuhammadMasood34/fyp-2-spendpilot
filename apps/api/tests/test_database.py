@@ -72,6 +72,9 @@ def two(owner: MakePerson, signer: Signer, app_sessions: Sessions) -> tuple[Pers
         )
         bring_in(boss, open_account(boss, name="Second card"), twice)
         assert boss.get("/v1/bank-check").json()["flags"]
+        # A receipt someone paid with their own money
+        tea = Desk(signer, app_sessions).add_and_read(boss, "11-tea-cash.jpg")
+        assert boss.post(f"/v1/documents/{tea['id']}/payback").status_code == 201
     return both
 
 
@@ -89,7 +92,7 @@ def tenant_tables(urls: Urls) -> list[str]:
 
 def test_every_tenant_table_has_org_id_and_row_level_security(urls: Urls) -> None:
     names = tenant_tables(urls)
-    assert len(names) == 26
+    assert len(names) == 27
     with psycopg.connect(urls.admin) as connection:
         for name in [*names, "users", "organizations"]:
             secured = connection.execute(
@@ -241,10 +244,10 @@ def test_a_project_cannot_point_at_another_organizations_client(
 @pytest.mark.parametrize(
     "statement",
     [
-        "update receipts set vendor_id = (select id from vendors where org_id = %(b)s) "
+        "update receipts set vendor_id = (select id from vendors where org_id = %(b)s limit 1) "
         "where org_id = %(a)s",
         "update documents set duplicate_of = (select id from documents "
-        "where org_id = %(b)s and kind = 'receipt') "
+        "where org_id = %(b)s and kind = 'receipt' limit 1) "
         "where org_id = %(a)s",
         "update matches set charge_id = (select id from charges where org_id = %(b)s limit 1) "
         "where org_id = %(a)s",
@@ -332,6 +335,7 @@ def test_the_app_role_has_only_the_access_it_needs(urls: Urls) -> None:
         "payment_proofs": "INSERT SELECT",
         "file_checks": "INSERT SELECT",
         "payment_flags": "INSERT SELECT",
+        "paybacks": "INSERT SELECT",
         "vendors": "INSERT SELECT UPDATE",
         "documents": "INSERT SELECT UPDATE",
         "document_events": "INSERT SELECT",

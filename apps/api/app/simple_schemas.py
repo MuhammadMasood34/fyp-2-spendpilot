@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from app.domain.money import SignedMoney
 from app.schemas import Input, LineOut, ShareBp, Version
 
+PaybackState = Literal["asked", "approved", "declined", "paid_back"]
 ReceiptState = Literal["reading", "check", "duplicate", "failed", "done"]
 Note = Literal["cash", "waiting", "no_receipt"]
 
@@ -122,6 +123,8 @@ Payment = Literal["bank", "cash", "waiting", "none", "choose", "found"]
 
 
 class ReceiptView(BaseModel):
+    payback: PaybackState | None = None
+    """Whether someone said they paid this with their own money, and where that stands."""
     document_id: UUID
     receipt_id: UUID | None
     version: int | None
@@ -419,4 +422,43 @@ class FileCheckOut(BaseModel):
 
 ReceiptView.model_rebuild()
 PaymentRow.model_rebuild()
+
+
+# Pay back the team
+
+
+class PaybackOut(BaseModel):
+    id: UUID
+    document_id: UUID
+    person: str
+    mine: bool
+    vendor: str | None
+    on: date | None
+    amount: SignedMoney | None
+    state: PaybackState
+    reason: str | None
+    decided_by: str | None
+    transfer: str | None
+    """The bank transfer that paid the person back, if one was linked."""
+
+
+class PaybacksOut(BaseModel):
+    paybacks: list[PaybackOut]
+    can_decide: bool
+    transfers: list[BankRow] = []
+    """For an owner: bank payments with nothing on them, that could be the transfer."""
+
+
+class ApproveBackIn(Input):
+    project_id: UUID
+
+
+class DeclineBackIn(Input):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+
+
+class PaidBackIn(Input):
+    charge_id: UUID | None = None
+
+
 HomeOut.model_rebuild()

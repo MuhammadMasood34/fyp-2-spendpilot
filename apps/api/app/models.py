@@ -618,6 +618,40 @@ class PaymentFlag(Tenant, Base):
     version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
 
 
+class Payback(Tenant, Base):
+    """A receipt someone paid with their own money. state: asked, approved, declined or
+    paid_back. charge_id is the bank transfer that paid the person back: never a cost itself."""
+
+    __tablename__ = "paybacks"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_paybacks_org_id_id"),
+        UniqueConstraint("document_id", name="uq_paybacks_document_id"),
+        _document_link("paybacks"),
+        ForeignKeyConstraint(
+            ["org_id", "charge_id"], ["charges.org_id", "charges.id"], name="fk_paybacks_charge"
+        ),
+        Index(
+            "uq_paybacks_org_id_charge_id",
+            "org_id",
+            "charge_id",
+            unique=True,
+            postgresql_where=text("charge_id is not null"),
+        ),
+        Index("ix_paybacks_org_id_created_at", "org_id", "created_at"),
+    )
+
+    document_id: Mapped[UUID]
+    requested_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    state: Mapped[str] = mapped_column(server_default=text("'asked'"))
+    reason: Mapped[str | None]
+    decided_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[datetime | None]
+    charge_id: Mapped[UUID | None]
+    paid_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    paid_at: Mapped[datetime | None]
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+
+
 class AuditEvent(Tenant, Base):
     __tablename__ = "audit_events"
     __table_args__ = (

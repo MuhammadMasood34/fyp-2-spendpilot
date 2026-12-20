@@ -15,6 +15,7 @@ export type BankCheck = S["BankCheckOut"];
 export type BankRow = S["BankRow"];
 export type PaymentFlag = S["FlagOut"];
 export type Invoice = S["InvoiceOut"];
+export type Payback = S["PaybackOut"];
 export type ProjectMoney = S["ProjectMoneyOut"];
 export type ProjectCost = S["ProjectCost"];
 export type CostLine = S["CostLine"];
@@ -336,6 +337,58 @@ export function useDownloadInvoice() {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   };
+}
+
+export function usePaybacks() {
+  const { id, header } = useHeader();
+  return useQuery({
+    queryKey: [...simpleKey(id), "paybacks"],
+    queryFn: ({ signal }) => send(api.GET("/v1/paybacks", { signal, params: { header } })),
+  });
+}
+
+export function useAskPayback() {
+  const { header } = useHeader();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (documentId: string) =>
+      send(
+        api.POST("/v1/documents/{document_id}/payback", {
+          params: { header, path: { document_id: documentId } },
+        }),
+      ),
+    onSuccess: () => refresh(),
+  });
+}
+
+type PaybackAction =
+  | { kind: "approve"; paybackId: string; projectId: string }
+  | { kind: "decline"; paybackId: string; reason: string }
+  | { kind: "paid"; paybackId: string; chargeId: string | null };
+
+export function usePaybackAction() {
+  const { header } = useHeader();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (action: PaybackAction) => {
+      const path = { payback_id: action.paybackId };
+      if (action.kind === "approve")
+        return send(
+          api.POST("/v1/paybacks/{payback_id}/approve", {
+            params: { header, path },
+            body: { project_id: action.projectId },
+          }),
+        );
+      if (action.kind === "decline")
+        return send(
+          api.POST("/v1/paybacks/{payback_id}/decline", { params: { header, path }, body: { reason: action.reason } }),
+        );
+      return send(
+        api.POST("/v1/paybacks/{payback_id}/paid", { params: { header, path }, body: { charge_id: action.chargeId } }),
+      );
+    },
+    onSuccess: () => refresh(),
+  });
 }
 
 export function useSubscriptions(enabled = true) {

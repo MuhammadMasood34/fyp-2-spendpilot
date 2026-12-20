@@ -159,6 +159,16 @@ def main() -> None:
         reference="77310482",
         note="December invoice",
     )
+    # Bought with a team member's own money: a pay-back request. Nothing wrong with it.
+    receipt(
+        "27-hafeez-hardware-own-money.png",
+        shop="Hafeez Hardware",
+        when="12 Dec 2026",
+        number="HH-7731",
+        lines=[("Extension cable 5m", "Rs 1,450"), ("HDMI adapter", "Rs 1,600")],
+        tax="Rs 0",
+        total="Rs 3,050",
+    )
     # Items and tax come to Rs 12,818, but the total says Rs 14,818.
     receipt(
         "23-gulshan-total-wrong.png",

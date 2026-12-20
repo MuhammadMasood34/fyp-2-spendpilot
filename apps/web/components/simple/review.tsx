@@ -21,6 +21,7 @@ import {
 } from "@/lib/simple";
 import { Failed, Loading, longDay, projectColor, rs, useSay, whereTo } from "./kit";
 import { CheckBox } from "./check";
+import { PaybackButton } from "./payback";
 import { byProject } from "./order";
 
 const WHOLE = 10_000;
@@ -399,6 +400,7 @@ function Review({ view }: { view: ReceiptView }) {
         <div>
           <h1 style={{ fontSize: 28 }}>{done ? view.vendor : "Is this right?"}</h1>
           <CheckBox check={view.check} documentId={view.document_id} />
+          <PaybackButton view={view} />
           <div style={{ marginTop: 14 }}>
             <div className="f">
               <span className="g">Paid to</span>

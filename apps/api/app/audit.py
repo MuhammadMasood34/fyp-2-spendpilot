@@ -20,6 +20,7 @@ from app.models import (
     Match,
     Membership,
     Organization,
+    Payback,
     PaymentFlag,
     PaymentProof,
     Project,
@@ -110,6 +111,15 @@ _FIELDS: dict[type[object], tuple[str, ...]] = {
         "statement_id",
     ),
     PaymentFlag: ("key", "rule", "charge_id", "words", "state", "decided_by"),
+    Payback: (
+        "document_id",
+        "requested_by",
+        "state",
+        "reason",
+        "decided_by",
+        "charge_id",
+        "paid_by",
+    ),
 }
 
 

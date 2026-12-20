@@ -10,10 +10,12 @@ from app.context import OrgCallerDep, OwnerDep
 from app.domain.statements import csv_text, plain_amount
 from app.file_checks import FileChecks
 from app.invoices import Invoices
+from app.paybacks import Paybacks
 from app.payment_flags import PaymentFlags
 from app.payments import Payments
 from app.simple import Simple
 from app.simple_schemas import (
+    ApproveBackIn,
     AskIn,
     AskOut,
     BankCheckOut,
@@ -21,12 +23,15 @@ from app.simple_schemas import (
     CancelIn,
     ChooseIn,
     DecideIn,
+    DeclineBackIn,
     FileCheckOut,
     HomeOut,
     InvoiceIn,
     InvoiceOut,
     LinkInvoiceIn,
     NoReceiptIn,
+    PaidBackIn,
+    PaybacksOut,
     PaymentRow,
     PaymentsOut,
     ProjectCostOut,
@@ -61,7 +66,9 @@ def list_receipts(caller: OrgCallerDep) -> ReceiptList:
 @router.get("/documents/{document_id}/plain")
 def view_receipt(document_id: UUID, caller: OrgCallerDep) -> ReceiptView:
     """One receipt as the simple screen shows it: what was read, its payment and its projects."""
-    return Simple(caller).view(document_id)
+    view = Simple(caller).view(document_id)
+    view.payback = Paybacks(caller).state_of(document_id)
+    return view
 
 
 @router.post("/receipts/{receipt_id}/save")
@@ -137,6 +144,35 @@ def invoice_pdf(invoice_id: UUID, caller: OwnerDep) -> Response:
 def link_payment_invoice(document_id: UUID, body: LinkInvoiceIn, caller: OwnerDep) -> PaymentRow:
     """Say which invoice a client's payment is for, or none."""
     return Payments(caller).link_invoice(document_id, body.statement_id)
+
+
+@router.get("/paybacks")
+def list_paybacks(caller: OrgCallerDep) -> PaybacksOut:
+    """Receipts people paid with their own money. A member sees only their own."""
+    return Paybacks(caller).list()
+
+
+@router.post("/documents/{document_id}/payback", status_code=201)
+def ask_payback(document_id: UUID, caller: OrgCallerDep) -> PaybacksOut:
+    """ "I paid with my own money." It counts only when an owner approves it."""
+    return Paybacks(caller).ask(document_id)
+
+
+@router.post("/paybacks/{payback_id}/approve")
+def approve_payback(payback_id: UUID, body: ApproveBackIn, caller: OwnerDep) -> PaybacksOut:
+    """Save the receipt as a cash cost for one project. It counts once, from now."""
+    return Paybacks(caller).approve(payback_id, body.project_id)
+
+
+@router.post("/paybacks/{payback_id}/decline")
+def decline_payback(payback_id: UUID, body: DeclineBackIn, caller: OwnerDep) -> PaybacksOut:
+    return Paybacks(caller).decline(payback_id, body.reason)
+
+
+@router.post("/paybacks/{payback_id}/paid")
+def paid_back(payback_id: UUID, body: PaidBackIn, caller: OwnerDep) -> PaybacksOut:
+    """Mark as paid back, with the bank transfer if there is one. That transfer is never a cost."""
+    return Paybacks(caller).paid(payback_id, body.charge_id)
 
 
 @router.get("/project-costs")

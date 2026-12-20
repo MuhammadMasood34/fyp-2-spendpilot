@@ -36,18 +36,19 @@ def test_it_is_read_from_recorded_answers_without_the_demo_receipts(visitor: Per
     for done in ("false", "true"):
         inbox += visitor.get(f"/v1/documents?done={done}&limit=100").json()["items"]
     names = sorted(item["file_name"] for item in inbox)
-    extra = (*sample.PROOFS, *sample.TO_CHECK)
+    extra = (*sample.PROOFS, *sample.TO_CHECK, sample.PAYBACK)
     assert names == sorted([*(path.name for path in sample.receipts()), *extra])
     assert "03-clifton-grill.jpg" not in names
     assert "05-zipway-ride-photo.jpg" not in names
     assert "01-cloudharbor-dec.pdf" not in names
-    assert len(names) == 10
+    assert len(names) == 11
     # A person saved each receipt, as on the Receipts screen. The two the receipt check asks about
     # wait for a person, and the client's payment proofs are read.
     status = {item["file_name"]: item["status"] for item in inbox}
     assert {status[name] for name in status if name not in extra} == {"approved"}
     assert {status[name] for name in sample.TO_CHECK} == {"needs_check"}
     assert {status[name] for name in sample.PROOFS} == {"ready"}
+    assert status[sample.PAYBACK] in ("needs_check", "ready")
 
 
 def test_it_keeps_its_made_up_rate_and_values_every_charge(visitor: Person) -> None:
@@ -98,7 +99,7 @@ def test_a_reset_starts_again_and_keeps_the_old_one_untouched(
     listed = someone.get("/v1/me").json()["organizations"]
     assert [item["id"] for item in listed] == [reset.json()["id"]]
     # Nothing was deleted, and the reset is in the old one's history.
-    assert rows(urls, "select count(*) from documents where org_id = %s", first["id"]) == [(10,)]
+    assert rows(urls, "select count(*) from documents where org_id = %s", first["id"]) == [(11,)]
     assert rows(
         urls,
         "select action from audit_events where org_id = %s and action = 'sample.reset'",
@@ -170,3 +171,8 @@ def test_the_demo_proofs_one_arrives_and_the_edited_one_is_not_in_the_bank(
 def test_the_office_is_close_to_its_budget_on_home(visitor: Person) -> None:
     budgets = visitor.get("/v1/home").json()["budgets"]
     assert [(item["name"], item["budget_state"]) for item in budgets] == [("Our office", "close")]
+
+
+def test_it_has_one_pay_back_request_waiting(visitor: Person) -> None:
+    paybacks = visitor.get("/v1/paybacks").json()["paybacks"]
+    assert [(item["vendor"], item["state"]) for item in paybacks] == [("Hafeez Hardware", "asked")]
