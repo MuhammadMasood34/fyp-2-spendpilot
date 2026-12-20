@@ -2,6 +2,7 @@
 
 import { useReceiptList } from "@/lib/simple";
 import { Failed, Head, Loading, ReceiptLine } from "./kit";
+import { PaybackSection } from "./payback";
 import { AddReceipt } from "./shell";
 
 export function ReceiptsScreen() {
@@ -28,6 +29,7 @@ export function ReceiptsScreen() {
               ))}
             </section>
           ) : null}
+          <PaybackSection />
           <section>
             <h2>Saved</h2>
             {list.data.saved.length === 0 ? (

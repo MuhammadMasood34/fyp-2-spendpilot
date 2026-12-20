@@ -25,10 +25,14 @@ from app.models import (
     Document,
     DocumentEvent,
     Extraction,
+    FileCheck,
     FxRate,
     IdempotencyKey,
     Invitation,
     Match,
+    Payback,
+    PaymentFlag,
+    PaymentProof,
     Project,
     Receipt,
     ReceiptLine,
@@ -61,6 +65,10 @@ type TenantModel = (
     | SplitLine
     | ClientStatement
     | ClientStatementLine
+    | PaymentProof
+    | FileCheck
+    | PaymentFlag
+    | Payback
 )
 
 

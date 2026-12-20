@@ -13,6 +13,10 @@ export type ReceiptView = S["ReceiptView"];
 export type Share = S["Share"];
 export type BankCheck = S["BankCheckOut"];
 export type BankRow = S["BankRow"];
+export type PaymentFlag = S["FlagOut"];
+export type Invoice = S["InvoiceOut"];
+export type Payback = S["PaybackOut"];
+export type ProjectMoney = S["ProjectMoneyOut"];
 export type ProjectCost = S["ProjectCost"];
 export type CostLine = S["CostLine"];
 export type Bill = S["BillOut"];
@@ -166,6 +170,21 @@ export function useBankCheck(enabled = true) {
   });
 }
 
+export function useDecideFlag() {
+  const { header } = useHeader();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: ({ flagId, decision }: { flagId: string; decision: "fine" | "not_ours" }) =>
+      send(
+        api.POST("/v1/payment-flags/{flag_id}/decide", {
+          params: { header, path: { flag_id: flagId } },
+          body: { decision },
+        }),
+      ),
+    onSuccess: () => refresh(),
+  });
+}
+
 export function useNoReceipt() {
   const { header } = useHeader();
   const refresh = useRefresh();
@@ -240,6 +259,138 @@ export function useDownloadBill() {
   };
 }
 
+export function useProjectMoney(projectId: string) {
+  const { id, header } = useHeader();
+  return useQuery({
+    queryKey: [...simpleKey(id), "invoices", projectId],
+    queryFn: ({ signal }) =>
+      send(
+        api.GET("/v1/projects/{project_id}/invoices", {
+          signal,
+          params: { header, path: { project_id: projectId } },
+        }),
+      ),
+  });
+}
+
+export function useCreateInvoice() {
+  const { header } = useHeader();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: ({ projectId, month, feePercent }: { projectId: string; month: string; feePercent: number }) =>
+      send(
+        api.POST("/v1/projects/{project_id}/invoices", {
+          params: { header, path: { project_id: projectId } },
+          body: { month, fee_percent: feePercent },
+        }),
+      ),
+    onSuccess: () => refresh(),
+  });
+}
+
+export function useCancelInvoice() {
+  const { header } = useHeader();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (invoice: Invoice) =>
+      send(
+        api.POST("/v1/invoices/{invoice_id}/cancel", {
+          params: { header, path: { invoice_id: invoice.id } },
+          body: { version: invoice.version },
+        }),
+      ),
+    onSuccess: () => refresh(),
+  });
+}
+
+export function useLinkInvoice() {
+  const { header } = useHeader();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: ({ documentId, invoiceId }: { documentId: string; invoiceId: string | null }) =>
+      send(
+        api.POST("/v1/payments/{document_id}/invoice", {
+          params: { header, path: { document_id: documentId } },
+          body: { statement_id: invoiceId },
+        }),
+      ),
+    onSuccess: () => refresh(),
+  });
+}
+
+/** The invoice PDF. The link needs the sign-in, so it is fetched and saved from memory. */
+export function useDownloadInvoice() {
+  const { header } = useHeader();
+  return async (invoiceId: string) => {
+    const { data, response } = await api.GET("/v1/invoices/{invoice_id}/pdf", {
+      params: { header, path: { invoice_id: invoiceId } },
+      parseAs: "blob",
+    });
+    if (!response.ok || !(data instanceof Blob)) throw new Error("The PDF couldn't be made. Try again.");
+    const name =
+      /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? "invoice.pdf";
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(data);
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  };
+}
+
+export function usePaybacks() {
+  const { id, header } = useHeader();
+  return useQuery({
+    queryKey: [...simpleKey(id), "paybacks"],
+    queryFn: ({ signal }) => send(api.GET("/v1/paybacks", { signal, params: { header } })),
+  });
+}
+
+export function useAskPayback() {
+  const { header } = useHeader();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (documentId: string) =>
+      send(
+        api.POST("/v1/documents/{document_id}/payback", {
+          params: { header, path: { document_id: documentId } },
+        }),
+      ),
+    onSuccess: () => refresh(),
+  });
+}
+
+type PaybackAction =
+  | { kind: "approve"; paybackId: string; projectId: string }
+  | { kind: "decline"; paybackId: string; reason: string }
+  | { kind: "paid"; paybackId: string; chargeId: string | null };
+
+export function usePaybackAction() {
+  const { header } = useHeader();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (action: PaybackAction) => {
+      const path = { payback_id: action.paybackId };
+      if (action.kind === "approve")
+        return send(
+          api.POST("/v1/paybacks/{payback_id}/approve", {
+            params: { header, path },
+            body: { project_id: action.projectId },
+          }),
+        );
+      if (action.kind === "decline")
+        return send(
+          api.POST("/v1/paybacks/{payback_id}/decline", { params: { header, path }, body: { reason: action.reason } }),
+        );
+      return send(
+        api.POST("/v1/paybacks/{payback_id}/paid", { params: { header, path }, body: { charge_id: action.chargeId } }),
+      );
+    },
+    onSuccess: () => refresh(),
+  });
+}
+
 export function useSubscriptions(enabled = true) {
   const { id, header } = useHeader();
   return useQuery({
@@ -271,5 +422,84 @@ export function useAsk() {
   const { header } = useHeader();
   return useMutation({
     mutationFn: (question: string) => send(api.POST("/v1/ask", { params: { header }, body: { question } })),
+  });
+}
+
+// Client payments
+
+export type Payments = S["PaymentsOut"];
+export type PaymentRow = S["PaymentRow"];
+export type BankLine = S["BankLine"];
+
+export function usePayments(enabled = true) {
+  const { id, header } = useHeader();
+  return useQuery({
+    queryKey: [...simpleKey(id), "payments"],
+    queryFn: ({ signal }) => send(api.GET("/v1/payments", { signal, params: { header } })),
+    enabled,
+    refetchInterval: (query) =>
+      query.state.data?.rows.some((row) => row.state === "reading") ? 2000 : false,
+  });
+}
+
+export function usePayment(documentId: string) {
+  const { id, header } = useHeader();
+  return useQuery({
+    queryKey: [...simpleKey(id), "payment", documentId],
+    queryFn: ({ signal }) =>
+      send(
+        api.GET("/v1/payments/{document_id}", {
+          signal,
+          params: { header, path: { document_id: documentId } },
+        }),
+      ),
+    refetchInterval: (query) => (query.state.data?.state === "reading" ? 1000 : false),
+  });
+}
+
+export function useChoosePayment() {
+  const { header } = useHeader();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: ({ documentId, chargeId }: { documentId: string; chargeId: string }) =>
+      send(
+        api.POST("/v1/payments/{document_id}/choose", {
+          params: { header, path: { document_id: documentId } },
+          body: { charge_id: chargeId },
+        }),
+      ),
+    onSuccess: () => refresh(),
+  });
+}
+
+export function useRemovePayment() {
+  const { header } = useHeader();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (documentId: string) =>
+      send(
+        api.POST("/v1/payments/{document_id}/remove", {
+          params: { header, path: { document_id: documentId } },
+        }),
+      ),
+    onSuccess: () => refresh(),
+  });
+}
+
+// The receipt check
+
+export type FileCheck = S["FileCheckOut"];
+
+export function useMarkChecked() {
+  const { header } = useHeader();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (documentId: string) =>
+      send(
+        api.POST("/v1/documents/{document_id}/checked", {
+          params: { header, path: { document_id: documentId } },
+        }),
+      ),
+    onSuccess: () => refresh(),
   });
 }

@@ -17,7 +17,7 @@ from app.config import SetupError
 from app.db import act_as, check_database, make_engine
 from app.models import Base
 from tests.conftest import MakePerson, Person, Signer, Urls, invite, migrate, prepare_database
-from tests.desk import Desk
+from tests.desk import SAMPLES, Desk
 from tests.splitter import approve, issue, shares, statement_for
 from tests.teller import STATEMENT, bring_in, document, open_account, type_sample_rates
 
@@ -59,6 +59,22 @@ def two(owner: MakePerson, signer: Signer, app_sessions: Sessions) -> tuple[Pers
         statement = statement_for(boss, project, opened["bank"]["match"]["charge"]["posted_on"])
         assert issue(boss, statement).status_code == 200
         assert boss.post("/v1/money-finder/dismiss", {"key": "seed"}).status_code == 200
+        # A client's payment proof
+        desk = Desk(signer, app_sessions)
+        proof = "21-paynest-souk-paid.png"
+        content = (SAMPLES / "fake-check" / proof).read_bytes()
+        added = desk.add(boss, proof, content, kind="payment", project_id=project)
+        assert added.status_code == 201, added.text
+        desk.read(boss, added.json()["document"]["id"], proof)
+        # A payment the payment check flags: the same seller and amount twice in two days
+        twice = "Date,Description,Debit (PKR),Credit (PKR)\n" + "".join(
+            f"{day}/12/2026,SKYLINE IMPORTS,5000,\n" for day in ("13", "14")
+        )
+        bring_in(boss, open_account(boss, name="Second card"), twice)
+        assert boss.get("/v1/bank-check").json()["flags"]
+        # A receipt someone paid with their own money
+        tea = Desk(signer, app_sessions).add_and_read(boss, "11-tea-cash.jpg")
+        assert boss.post(f"/v1/documents/{tea['id']}/payback").status_code == 201
     return both
 
 
@@ -76,7 +92,7 @@ def tenant_tables(urls: Urls) -> list[str]:
 
 def test_every_tenant_table_has_org_id_and_row_level_security(urls: Urls) -> None:
     names = tenant_tables(urls)
-    assert len(names) == 23
+    assert len(names) == 27
     with psycopg.connect(urls.admin) as connection:
         for name in [*names, "users", "organizations"]:
             secured = connection.execute(
@@ -136,6 +152,7 @@ def test_organization_a_cannot_change_organization_b(
             "charges": "description",
             "matches": "fx_rate_source",
             "client_statements": "state",
+            "payment_proofs": "reference",
         }
         changes = [f"{column} = 'taken'" for column in columns.values()]
         changes += ["enabled = false", "is_current = false"]
@@ -227,14 +244,15 @@ def test_a_project_cannot_point_at_another_organizations_client(
 @pytest.mark.parametrize(
     "statement",
     [
-        "update receipts set vendor_id = (select id from vendors where org_id = %(b)s) "
+        "update receipts set vendor_id = (select id from vendors where org_id = %(b)s limit 1) "
         "where org_id = %(a)s",
-        "update documents set duplicate_of = (select id from documents where org_id = %(b)s) "
+        "update documents set duplicate_of = (select id from documents "
+        "where org_id = %(b)s and kind = 'receipt' limit 1) "
         "where org_id = %(a)s",
         "update matches set charge_id = (select id from charges where org_id = %(b)s limit 1) "
         "where org_id = %(a)s",
         "update charges set fingerprint = id::text, account_id = "
-        "(select id from accounts where org_id = %(b)s) where org_id = %(a)s",
+        "(select id from accounts where org_id = %(b)s limit 1) where org_id = %(a)s",
         "update documents set project_id = (select id from projects where org_id = %(b)s) "
         "where org_id = %(a)s",
         "insert into split_lines (org_id, split_set_id, project_id, share_bp, amount_minor, "
@@ -314,6 +332,10 @@ def test_the_app_role_has_only_the_access_it_needs(urls: Urls) -> None:
         "projects": "INSERT SELECT UPDATE",
         "idempotency_keys": "DELETE INSERT SELECT",
         "finding_dismissals": "DELETE INSERT SELECT",
+        "payment_proofs": "INSERT SELECT",
+        "file_checks": "INSERT SELECT",
+        "payment_flags": "INSERT SELECT",
+        "paybacks": "INSERT SELECT",
         "vendors": "INSERT SELECT UPDATE",
         "documents": "INSERT SELECT UPDATE",
         "document_events": "INSERT SELECT",

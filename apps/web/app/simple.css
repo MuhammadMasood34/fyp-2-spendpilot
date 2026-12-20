@@ -163,3 +163,9 @@
   .s .row.wr { flex-wrap: wrap; }
   .s .row.wr .bt { width: 100%; }
 }
+.s .todo span:first-child { flex: 1; min-width: 0; }
+/* Touch screens: every button and link at least 44 px tall, easy to tap. */
+@media (pointer: coarse) {
+  .s .btn, .s .banner .btn, .s .seg button, .s select { min-height: 44px; }
+  .s .lk { display: inline-flex; align-items: center; min-height: 44px; }
+}

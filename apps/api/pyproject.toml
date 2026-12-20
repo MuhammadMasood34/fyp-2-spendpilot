@@ -5,6 +5,7 @@ description = "SpendPilot API and worker"
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "alembic==1.20.1",
+    "c2pa-python==0.39.2",
     "fastapi==0.168.1",
     "httpx==0.29.0",
     "openai==3.71.0",

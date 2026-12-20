@@ -1,41 +1,47 @@
 # Demo day
 
-Five minutes, on the MacBook. Everything runs on this Mac with a local copy of Supabase. Only reading a new receipt and typed questions in Ask need the internet.
+Five minutes, on the MacBook. Everything runs on this Mac with a local copy of Supabase. Only reading a new file (receipt or payment screenshot) and typed questions in Ask need the internet.
 
 ## Before the professors arrive (10 minutes)
 
 1. Start Docker Desktop.
-2. In the project folder, run `make demo-stop`, then `make demo`. The first start after a code change rebuilds the web app, which takes about two minutes. It is ready when it prints "SpendPilot is running at http://localhost:8080".
+2. In the project folder, run `make demo-stop`, then `make demo`. The first start after a code change rebuilds the web app, which takes about two minutes. It is ready when it prints "SpendPilot is running at http://localhost:8080". If the build fails on removed pages, delete `apps/web/.next` and run `make demo` again.
 3. Run `make demo-lock` once after each restart of the Mac. It asks for the Mac password.
 4. Open http://localhost:8080 in Chrome and sign in.
 5. In the company menu (bottom left), choose **Northstar Labs (sample)**. If it isn't there, choose **Open the sample company**.
-6. Press **Reset** on the bar at the top, then **Start again**. Wait 20 seconds. Home should show **Rs 127,105**, "From 5 saved receipts", and the To do item "5 bank payments without a receipt".
-7. Keep these three files ready in Finder, from `sample-data/receipts`: `01-cloudharbor-dec.pdf`, `03-clifton-grill.jpg`, `05-zipway-ride-photo.jpg`.
+6. Press **Reset** on the bar at the top, then **Start again**. Wait 40 seconds, then reload. Home should show **Rs 146,605** spent in December, and under **Needs checking**: Our office close to budget, Skyline Imports and Greenleaf Wholesale.
+7. Keep these files ready in Finder:
+   - from `sample-data/receipts`: `01-cloudharbor-dec.pdf`
+   - from `sample-data/fake-check`: `25-paynest-harbor-paid.png` and `26-paynest-harbor-edited.png`
 
-To share a link instead (for example with the older laptop): `make share EMAILS="you@example.com"`, then open the printed https link there. `make share-stop` takes it down. First-time Tailscale steps are printed if it isn't set up yet.
+To share a link instead (for example with the older laptop): `make share EMAILS="you@example.com"`, then open the printed https link there. `make share-stop` takes it down.
 
-## The five minutes
+## The five minutes: receipt, project, invoice, client payment, bank, edited screenshot
 
 | Time | Click | Say |
 |---|---|---|
-| 0:00 | **Home** | "SpendPilot is for small software companies. One rule runs it: everything starts with a receipt. A bank payment on its own never counts until someone adds the receipt or says they don't have it. This month: Rs 127,105 from 5 saved receipts." |
-| 0:30 | **Add a receipt**, choose `01-cloudharbor-dec.pdf` | "This is a dollar hosting bill. An AI model reads it, and code checks the reading: totals, dates, currency. If a check fails, a stronger model reads it again." Wait about 10 seconds. |
-| 1:00 | On "Is this right?" point at the bank sentence and the selected projects | "It found the bank payment: the card paid Rs 185,107 for this $638.42 bill, and the difference is the bank's fee. The bill's lines name three client projects, so they're already selected, and the untagged line goes to our office. The shares add up to the exact paisa." Press **Save receipt**. |
-| 1:40 | **Add a receipt**, choose `05-zipway-ride-photo.jpg` | "Someone sent the same ride again as a photo. It's flagged as a duplicate, so it can't be counted twice." Press **Remove this one**. |
-| 2:10 | **Add a receipt**, choose `03-clifton-grill.jpg` | "A dark, blurry restaurant photo. Where the models aren't sure, a person decides." Settle any yellow question, tap **Our office**, **Save receipt**. |
-| 2:50 | **Bank check** | "Once a month we upload the bank statement. Two lists: payments with no receipt, and payments with one. Internet, Codevault and Vidcall have no receipt." Press **I don't have it** on Office Internet, choose **Our office**. "Now it counts, marked 'no receipt'." |
-| 3:30 | **Projects**, then **Harbor Clinics**, then **Make client bill** | "What each client cost us. Add our 10% fee, copy the bill or download it as a spreadsheet." |
-| 4:00 | **Subscriptions** | "Found from payments that repeat every month. Pixelbench went up from Rs 20,876 to Rs 26,095." Press **OK, I know**. |
-| 4:20 | **Ask**, press the four questions | "Answers come only from our own figures. The AI is never allowed to invent a number: if its answer has a figure that isn't in our data, we don't show it." |
-| 4:45 | **Team** | "Every change is recorded: who did what, and it downloads for an auditor." |
+| 0:00 | **Home** | "SpendPilot is for small software companies. Everything starts with a receipt: a bank payment alone never counts. Here is what needs a look: a project close to its budget, and two payments that look unusual for this company." |
+| 0:25 | **Add a receipt**, choose `01-cloudharbor-dec.pdf` | "A dollar hosting bill. An AI model reads it, and code checks the reading." Wait about 10 seconds. |
+| 0:45 | On "Is this right?", point at "No problems found", the bank sentence and the projects | "The receipt check found nothing wrong. It found the bank payment: the card paid Rs 185,107 for $638.42, the difference is the bank's fee. Its lines name three client projects, so they're already chosen, and the shares add up to the exact paisa." Press **Save receipt**. The app then opens the next receipt waiting to be checked (Hafeez Hardware); leave it. |
+| 1:20 | **Projects**, **Harbor Clinics** | "Each project: what we spent, the budget bar, and the client's money so far." |
+| 1:40 | **Make client bill** (fee 10%), then **Create invoice** | "The bill becomes invoice INV-0003, Rs 176,619.08. Its lines and total never change, and a cost can be on only one invoice: the database refuses a second." Press **PDF** to show the clean PDF. |
+| 2:20 | **Client payments**, **Add payment proof**, choose `25-paynest-harbor-paid.png`, then **Harbor Clinics** | "The client sends a screenshot. The same reading pipeline reads the amount, date and transaction ID." Wait about 10 seconds. |
+| 2:45 | Point at **Money arrived** and the bank row beside it | "Code, not AI, compares it with money coming in on the bank statement: same amount, within 3 days, the ID in the bank text. Only the bank row counts, never the picture." In **Invoice**, press **Link it** on the INV-0003 suggestion. |
+| 3:15 | **Projects**, **Harbor Clinics** | "INV-0003 is Paid, and Client paid shows the money that arrived. Left after purchases is what remains after what we spent for this client. It is not called profit: salaries aren't in it." |
+| 3:35 | **Client payments**, **Add payment proof**, choose `26-paynest-harbor-edited.png`, then **Harbor Clinics** | "Someone typed a bigger amount over the screenshot. It looks real." Wait about 10 seconds. |
+| 4:00 | Point at **Not in your bank**, then at "No problems found" under it | "The picture check found nothing wrong with this file. That is exactly why we don't trust the picture. The bank statement covers that day and nothing matches. We don't say it's fake; we say what we found and what to do: ask the client for their bank's confirmation. A person decides." |
+| 4:25 | **Bank check**, **Needs checking** | "Plain rules over our own payments, every one with real numbers: Rs 48,000 where we usually pay about Rs 19,500. No AI." Press **This is fine** on Greenleaf Wholesale. |
+| 4:45 | **Team** | "Every press is in the history: who did what, ready for an auditor." |
 
 ## If something goes wrong
 
-- **No internet, or reading fails:** the app, the sample company, Bank check, Projects, bills, Subscriptions, Team and the four Ask questions all work offline. Skip the uploads and open a saved receipt instead, such as **Modelyard AI** under Receipts, and explain the same points. Say: "Reading uses an AI model online; everything after that runs here."
-- **A receipt says "Reading…" for more than a minute:** open it and press **Try again**, or skip it.
-- **A typed question in Ask gets "The AI didn't answer just now":** use the four buttons; they never need the AI.
+- **No internet, or reading fails:** everything after reading works offline. Skip the uploads. Open **Client payments**: the sample already has Souk Traders' payment (**Money arrived**) and a reused transaction ID (**Already used**). Under **Projects**, **Souk Market** has a paid invoice and **Fleetline** an unpaid one with **Copy reminder**. Say: "Reading uses an AI model online; everything after that runs here."
+- **The invoice total isn't Rs 176,619.08:** the receipt was saved with other shares, or another fee was chosen. The real screenshot then shows "Not in your bank" too, which is right: the amounts differ. Cancel the invoice (**Cancel**), make the bill again at 10% with Harbor at 40%, or tell the story with the Souk invoice instead.
+- **A file says "Reading…" for more than a minute:** open it and press **Try again**, or skip it.
 - **The screen looks stuck:** reload the page. Data is saved after every press.
-- **Start the story again:** **Reset** on the bar at the top. It takes about 20 seconds and makes a fresh copy. Your own company is never touched.
+- **Start the story again:** **Reset** on the bar at the top. It takes about 40 seconds and makes a fresh copy. Your own company is never touched.
 - **The app doesn't open:** `make demo-stop`, then `make demo`. Logs are in `demo/logs`.
 
-AI use is capped at $2 in total. `make spending` shows what is used. A demo uses well under one cent.
+Also in the sample, if there is time: **Receipts** has a pay-back request (Hafeez Hardware, paid with someone's own money: **Approve**, then **Mark as paid back**) and two receipts the receipt check asks about (Gulshan Stationers: the items don't add up to the total; PrintHub Karachi: the total looks pasted in and the file was saved by Photoshop).
+
+AI use is capped at $2 in total. `make spending` shows what is used. A demo uses about one cent.

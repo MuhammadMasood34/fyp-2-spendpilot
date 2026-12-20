@@ -24,11 +24,12 @@ from app.bank import Bank
 from app.db import act_as
 from app.domain.checks import Checked, Context, check
 from app.domain.dates import today_in
-from app.domain.draft import ReceiptDraft
+from app.domain.draft import PaymentDraft, ReceiptDraft
 from app.domain.matching import AmountFit
 from app.domain.money import Currency, show_money
 from app.fx import NoRates, RateFinder
 from app.models import Document, Extraction, Receipt
+from app.reading.file_facts import gather
 from app.reading.prepare import JPEG, PDF, Prepared, UnusableFile, locate, prepare, sniff
 from app.reading.reader import (
     DocumentReader,
@@ -41,6 +42,7 @@ from app.reading.reader import (
 from app.reading.twice import read_twice_if_needed
 from app.receipts import ReceiptBook, found_copy
 from app.repositories.bank import PROPOSED
+from app.repositories.checks import FileCheckRepository
 from app.repositories.people import OrganizationRepository
 from app.repositories.receipts import (
     DocumentRepository,
@@ -68,6 +70,9 @@ class Work:
     monthly_limit_micros: int
     # Exchange rates for matching. Without a source nothing is fetched, as in tests.
     rates: RateFinder = field(default_factory=lambda: RateFinder(NoRates()))
+    # One cheap AI look at how each upload is drawn, for the receipt check. Off in tests and for
+    # the sample company, which make no model calls of their own.
+    look: bool = False
 
 
 @dataclass
@@ -131,9 +136,16 @@ class ReadDocument:
             if document is None or document.status not in UNFINISHED:
                 return  # Already finished, so this is a second run.
             document.status = "reading"
-            path, name = document.storage_path, document.file_name
+            path, name, kind = document.storage_path, document.file_name, document.kind
 
         content, prepared = self._open(path, name)
+        if kind == "payment":
+            self._payment(prepared, name)
+        else:
+            self._receipt(content, prepared, name)
+        self._look(prepared)
+
+    def _receipt(self, content: bytes, prepared: Prepared, name: str) -> None:
         context = self._context(prepared)
         first = self._first(content, prepared, context, name)
         second = _Second()
@@ -161,6 +173,74 @@ class ReadDocument:
                 document.status = "matching"
         self._finish(result.checked, context.base_currency)
 
+    # Payment proofs
+
+    def _payment(self, prepared: Prepared, name: str) -> None:
+        """Read a client's payment proof into its own form. Whether the money arrived is decided
+        later, by code, from the bank statement."""
+        saved = self._saved(FIRST)
+        draft: PaymentDraft | None = None
+        if saved is not None:
+            try:
+                draft = PaymentDraft.model_validate(saved.fields)
+            except ValidationError:
+                draft = None
+        else:
+            hints = ReadHints(prepared.page_text)
+            with self._transaction() as session:
+                spent = ExtractionRepository(session, self._org_id).spent_this_month_micros()
+            reader = self._work.reader
+            if spent + reader.worst_cost_micros(prepared.pages, hints) > (
+                self._work.monthly_limit_micros
+            ):
+                raise SpendingLimitReached("this organization's monthly limit")
+            why = None
+            try:
+                reading = reader.read_payment(prepared.pages, hints)
+                draft, usage = reading.draft, reading.usage
+            except ReadFailed as problem:
+                usage, why = problem.usage, problem.why
+            with self._transaction() as session:
+                self._save_payment(session, draft, usage, why)
+                self._event(session, FIRST, f"Read {name}", usage.seconds_ms)
+        if draft is None:
+            raise Unreadable("We couldn't read this file. Try again, or add a clearer copy.")
+        if draft.kind == "not_a_payment":
+            raise Unreadable("This doesn't look like a payment proof.")
+        with self._transaction() as session:
+            from app.payments import fill_proof  # Here: payments imports the bank, as we do.
+
+            document = self._mine(session)
+            if document is None or document.status not in UNFINISHED:
+                return
+            fill_proof(session, self._org_id, document, draft, self._base(session))
+            document.status = "ready"
+            self._event(session, "found", "Found the amount, date and reference")
+
+    def _base(self, session: Session) -> Currency:
+        organization = OrganizationRepository(session).current(self._org_id)
+        if organization is None:
+            raise Unreadable("This organization no longer exists.")
+        return Currency(organization.base_currency)
+
+    def _save_payment(
+        self, session: Session, draft: PaymentDraft | None, usage: Usage, why: str | None
+    ) -> None:
+        ExtractionRepository(session, self._org_id).add(
+            Extraction(
+                document_id=self._id,
+                version=self._version(FIRST),
+                provider=usage.provider,
+                model=usage.model,
+                prompt_version=usage.prompt_version,
+                fields=draft.model_dump() if draft else {"error": why},
+                confidence={},
+                input_tokens=usage.input_tokens,
+                output_tokens=usage.output_tokens,
+                cost_micros=usage.cost_micros,
+            )
+        )
+
     # Steps
 
     def _open(self, path: str, name: str) -> tuple[bytes, Prepared]:
@@ -173,12 +253,38 @@ class ReadDocument:
                 self._work.storage.save(page_path(path, number), page, JPEG)
         detail = f", {pages} pages" if pages > 1 else ""
         turned = " and turned it upright" if prepared.turned else ""
+        facts = gather(content, prepared.page_text)
         with self._transaction() as session:
             document = self._mine(session)
             if document is not None:
                 document.image_hash = prepared.image_hash
+            FileCheckRepository(session, self._org_id).save_facts(self._id, facts)
             self._event(session, "opened", f"Opened {name}{detail}{turned}", _since(started))
         return content, prepared
+
+    def _look(self, prepared: Prepared) -> None:
+        """The AI look for the receipt check. Only a hint, so any failure just leaves it out."""
+        if not self._work.look:
+            return
+        with self._transaction() as session:
+            checks = FileCheckRepository(session, self._org_id)
+            if checks.has_look(self._id):
+                return
+            spent = ExtractionRepository(session, self._org_id).spent_this_month_micros()
+        reader = self._work.reader
+        if spent + reader.worst_cost_micros(prepared.pages[:1], ReadHints()) > (
+            self._work.monthly_limit_micros
+        ):
+            return
+        try:
+            found, _ = reader.look(prepared.pages)
+        except (ReaderUnavailable, SpendingLimitReached) as problem:
+            log.warning("No AI look: %s", problem)
+            return
+        if found is None:
+            return
+        with self._transaction() as session:
+            FileCheckRepository(session, self._org_id).save_look(self._id, found.model_dump())
 
     def _context(self, prepared: Prepared) -> Context:
         with self._transaction() as session:

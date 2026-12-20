@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Protocol
 
-from app.domain.draft import ReceiptDraft
+from app.domain.draft import LookDraft, PaymentDraft, ReceiptDraft
 
 
 @dataclass(frozen=True)
@@ -33,6 +33,12 @@ class Reading:
     usage: Usage
 
 
+@dataclass(frozen=True)
+class PaymentReading:
+    draft: PaymentDraft
+    usage: Usage
+
+
 class ReadFailed(Exception):
     """The model answered, but not with something we can use. The call was still paid for."""
 
@@ -55,3 +61,7 @@ class DocumentReader(Protocol):
         """The most one call could cost. Checked against the limits before calling."""
 
     def read(self, pages: list[bytes], hints: ReadHints) -> Reading: ...
+
+    def read_payment(self, pages: list[bytes], hints: ReadHints) -> PaymentReading: ...
+
+    def look(self, pages: list[bytes]) -> tuple[LookDraft | None, Usage]: ...
