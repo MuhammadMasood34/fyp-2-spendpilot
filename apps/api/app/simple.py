@@ -27,6 +27,7 @@ from app.domain.subscriptions import find as find_subscriptions
 from app.errors import ApiError, not_found
 from app.file_checks import FileChecks
 from app.models import Charge, Document, Project, Receipt
+from app.payment_flags import Outgoing, PaymentFlags
 from app.receipts import ReceiptBook
 from app.repositories.bank import CONFIRMED, PROPOSED
 from app.repositories.finder import FinderRepository
@@ -105,9 +106,13 @@ PLAIN = {
     "payment.added": "added a client's payment proof",
     "payment.arrived": "saw a client's payment arrive in the bank",
     "payment.removed": "set aside a client's payment proof",
+    "payment_flag.fine": "said a bank payment the app asked about is fine",
+    "payment_flag.not_ours": "said a bank payment was not the company's",
     "sample.reset": "reset the sample company",
 }
 LATEST = 4
+# Home shows at most this many payments that need checking.
+HOME_FLAGS = 3
 # Subscriptions and price rises look this far back.
 SUBSCRIPTION_DAYS = 100
 NO_RECEIPT_REASON = "No receipt. Counted by a person."
@@ -349,6 +354,7 @@ class Simple:
                 key=lambda item: -item.amount.amount_minor,
             ),
             latest=[row for row in saved if row.on and first <= row.on < after][:LATEST],
+            flags=[flag for flag in bank.flags if flag.state == "open"][:HOME_FLAGS],
         )
 
     def _kinds_of_charges(self, lines: Iterable[BookedLine]) -> dict[UUID, str]:
@@ -786,6 +792,7 @@ class Simple:
         missing: list[BankRow] = []
         has: list[BankRow] = []
         found: list[BankRow] = []
+        outgoing: list[Outgoing] = []
         for charge in charges:
             mine = by_charge.get(charge.id, [])
             confirmed = next((link for link in mine if link.state == CONFIRMED), None)
@@ -807,6 +814,16 @@ class Simple:
                 document_id=confirmed.document_id if confirmed else None,
                 receipt_id=confirmed.receipt_id if confirmed else None,
                 state="has",
+            )
+            outgoing.append(
+                Outgoing(
+                    charge.id,
+                    charge.posted_on,
+                    pretty(charge.description),
+                    row.name,
+                    row.amount.amount_minor,
+                    row.amount.currency.value,
+                )
             )
             if confirmed is not None:
                 if confirmed.document_status != APPROVED:
@@ -833,7 +850,13 @@ class Simple:
                 continue
             if charge.amount_minor > 0:
                 missing.append(row)
-        return BankCheckOut(has_statement=bool(charges), missing=missing, has=has, found=found)
+        return BankCheckOut(
+            has_statement=bool(charges),
+            missing=missing,
+            has=has,
+            found=found,
+            flags=PaymentFlags(self.caller).run(outgoing, self.bank.estimate),
+        )
 
     # Projects
 
@@ -870,12 +893,19 @@ class Simple:
             budget=self.money(project.budget_minor) if project.budget_minor else None,
         )
 
-    def project_cost(self, project_id: UUID, chosen: date | None) -> ProjectCostOut:
+    def project_cost(
+        self, project_id: UUID, chosen: date | None, leave_out: set[UUID] | None = None
+    ) -> ProjectCostOut:
+        """leave_out: charges kept off the client's bill, because a person said "Not ours"."""
         project = self.projects_cache.get(project_id)
         if project is None:
             raise not_found("project")
         first, after = self.month(chosen)
-        lines = [line for line in self.counted(first, after) if line.project_id == project_id]
+        lines = [
+            line
+            for line in self.counted(first, after)
+            if line.project_id == project_id and line.charge.id not in (leave_out or set())
+        ]
         return ProjectCostOut(
             month=first,
             project=self._cost(project, sum(line.amount_minor for line in lines), self._clients()),
@@ -898,8 +928,8 @@ class Simple:
         ]
 
     def bill(self, project_id: UUID, chosen: date | None, fee_percent: int) -> BillOut:
-        cost = self.project_cost(project_id, chosen)
-        subtotal = cost.project.spent.amount_minor
+        cost = self.project_cost(project_id, chosen, leave_out=PaymentFlags(self.caller).not_ours())
+        subtotal = sum(line.amount.amount_minor for line in cost.lines)
         fee = markup_of(subtotal, fee_percent * 100)
         return BillOut(
             month=cost.month,

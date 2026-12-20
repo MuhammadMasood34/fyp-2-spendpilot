@@ -754,6 +754,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payment-flags/{flag_id}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Flag
+         * @description "This is fine" clears a payment the check asked about, for good. "Not ours" keeps it
+         *     marked and off client bills. Who decided is saved.
+         */
+        post: operations["decide_flag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payments": {
         parameters: {
             query?: never;
@@ -1665,6 +1686,11 @@ export interface components {
         };
         /** BankCheckOut */
         BankCheckOut: {
+            /**
+             * Flags
+             * @default []
+             */
+            flags: components["schemas"]["FlagOut"][];
             /** Found */
             found: components["schemas"]["BankRow"][];
             /** Has */
@@ -1963,6 +1989,14 @@ export interface components {
          * @enum {string}
          */
         DateOrder: "day_first" | "month_first";
+        /** DecideIn */
+        DecideIn: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "fine" | "not_ours";
+        };
         /**
          * DocumentAdded
          * @description already_added means this exact file was here before, and nothing was added.
@@ -2234,6 +2268,39 @@ export interface components {
             vendor_names: string[];
         };
         /**
+         * FlagOut
+         * @description A bank payment going out that the payment check asks a person to look at.
+         */
+        FlagOut: {
+            amount: components["schemas"]["SignedMoney"];
+            /**
+             * Charge Id
+             * Format: uuid
+             */
+            charge_id: string;
+            /** Decided By */
+            decided_by: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * On
+             * Format: date
+             */
+            on: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "open" | "not_ours";
+            /** Words */
+            words: string;
+        };
+        /**
          * ForecastOut
          * @description The working: subscriptions once, then the rest per day times the days left.
          */
@@ -2300,6 +2367,11 @@ export interface components {
             by_project: components["schemas"]["Slice"][];
             /** By Type */
             by_type: components["schemas"]["Slice"][];
+            /**
+             * Flags
+             * @default []
+             */
+            flags: components["schemas"]["FlagOut"][];
             /** Latest */
             latest: components["schemas"]["ReceiptRow"][];
             /** Missing */
@@ -9066,6 +9138,125 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OverviewOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    decide_flag: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The organization to act in */
+                "X-Org-Id": string;
+            };
+            path: {
+                flag_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankCheckOut"];
                 };
             };
             /** @description Unauthorized */

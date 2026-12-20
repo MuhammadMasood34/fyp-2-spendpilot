@@ -353,6 +353,7 @@ RECEIPT_ENDPOINTS = [
     ("GET", "/v1/documents/{document}/plain", None),
 ]
 ORG_ENDPOINTS.append(("POST", "/v1/documents/{document}/checked", None))
+ORG_ENDPOINTS.append(("POST", "/v1/payment-flags/{charge}/decide", {"decision": "fine"}))
 ONE_RECEIPT = [item for item in RECEIPT_ENDPOINTS if "{" in item[1]]
 
 

@@ -58,6 +58,23 @@ class PriceRise(BaseModel):
     now: SignedMoney
 
 
+class FlagOut(BaseModel):
+    """A bank payment going out that the payment check asks a person to look at."""
+
+    id: UUID
+    charge_id: UUID
+    on: date
+    name: str
+    amount: SignedMoney
+    words: str
+    state: Literal["open", "not_ours"]
+    decided_by: str | None
+
+
+class DecideIn(BaseModel):
+    decision: Literal["fine", "not_ours"]
+
+
 class HomeOut(BaseModel):
     month: date
     spent: SignedMoney
@@ -69,6 +86,8 @@ class HomeOut(BaseModel):
     by_project: list[Slice]
     by_type: list[Slice]
     latest: list[ReceiptRow]
+    flags: list[FlagOut] = []
+    """At most three open payment flags."""
 
 
 class PaymentChoice(BaseModel):
@@ -171,6 +190,8 @@ class BankCheckOut(BaseModel):
     has: list[BankRow]
     found: list[BankRow]
     """Bank payments of receipts that were saved before the statement arrived."""
+    flags: list[FlagOut] = []
+    """Needs checking: open flags first, then ones a person said were not ours."""
 
 
 class ProjectCost(BaseModel):

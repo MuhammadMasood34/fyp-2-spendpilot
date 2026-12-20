@@ -23,7 +23,7 @@ from uuid import UUID, uuid4
 import httpx2
 import openai
 from fastapi import Response
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app import audit
@@ -107,10 +107,19 @@ RATE_DATES = (
 STATEMENT = "sample-company-statement.csv"
 # November's bank payments with no receipt, counted by a person with "I don't have it".
 # December's three stay without one, for the Bank check.
+# Bank payments counted with "I don't have it", for the office: November's, so the payment check
+# has a history, and one December payment to the wholesaler.
 NO_RECEIPT = (
-    (date(2026, 11, 1), date(2026, 11, 8)),
-    ("OFFICE INTERNET", "CODEVAULT TEAM", "VIDCALL PRO MONTHLY"),
+    (date(2026, 11, 1), date(2026, 12, 1)),
+    (
+        "OFFICE INTERNET",
+        "CODEVAULT TEAM",
+        "VIDCALL PRO MONTHLY",
+        "GREENLEAF WHOLESALE",
+        "CLOUDHARBOR.EXAMPLE SG",
+    ),
 )
+NO_RECEIPT_ALSO = ((date(2026, 12, 2), "GREENLEAF WHOLESALE"),)
 OFFICE = "Our office"
 # Marks the receipts loaded here. They are read from recorded answers and never queued.
 SOURCE = "sample"
@@ -307,7 +316,7 @@ def _statement(owner: OrgCaller) -> None:
 
 
 def _no_receipt(owner: OrgCaller, office: UUID) -> None:
-    """November's tools with no receipt, counted by a person with "I don't have it"."""
+    """Bank payments with no receipt, counted by a person with "I don't have it"."""
     from app.simple import Simple  # Here, not at the top: simple imports what imports this.
 
     (first, last), names = NO_RECEIPT
@@ -319,7 +328,18 @@ def _no_receipt(owner: OrgCaller, office: UUID) -> None:
             Charge.posted_on < last,
         )
     )
-    for (charge_id,) in rows.all():
+    also = owner.session.execute(
+        select(Charge.id).where(
+            Charge.org_id == owner.org_id,
+            or_(
+                *(
+                    and_(Charge.posted_on == on, Charge.description == name)
+                    for on, name in NO_RECEIPT_ALSO
+                )
+            ),
+        )
+    )
+    for (charge_id,) in [*rows.all(), *also.all()]:
         Simple(owner).no_receipt(charge_id, office)
 
 

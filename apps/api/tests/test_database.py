@@ -66,6 +66,12 @@ def two(owner: MakePerson, signer: Signer, app_sessions: Sessions) -> tuple[Pers
         added = desk.add(boss, proof, content, kind="payment", project_id=project)
         assert added.status_code == 201, added.text
         desk.read(boss, added.json()["document"]["id"], proof)
+        # A payment the payment check flags: the same seller and amount twice in two days
+        twice = "Date,Description,Debit (PKR),Credit (PKR)\n" + "".join(
+            f"{day}/12/2026,SKYLINE IMPORTS,5000,\n" for day in ("13", "14")
+        )
+        bring_in(boss, open_account(boss, name="Second card"), twice)
+        assert boss.get("/v1/bank-check").json()["flags"]
     return both
 
 
@@ -83,7 +89,7 @@ def tenant_tables(urls: Urls) -> list[str]:
 
 def test_every_tenant_table_has_org_id_and_row_level_security(urls: Urls) -> None:
     names = tenant_tables(urls)
-    assert len(names) == 25
+    assert len(names) == 26
     with psycopg.connect(urls.admin) as connection:
         for name in [*names, "users", "organizations"]:
             secured = connection.execute(
@@ -243,7 +249,7 @@ def test_a_project_cannot_point_at_another_organizations_client(
         "update matches set charge_id = (select id from charges where org_id = %(b)s limit 1) "
         "where org_id = %(a)s",
         "update charges set fingerprint = id::text, account_id = "
-        "(select id from accounts where org_id = %(b)s) where org_id = %(a)s",
+        "(select id from accounts where org_id = %(b)s limit 1) where org_id = %(a)s",
         "update documents set project_id = (select id from projects where org_id = %(b)s) "
         "where org_id = %(a)s",
         "insert into split_lines (org_id, split_set_id, project_id, share_bp, amount_minor, "
@@ -325,6 +331,7 @@ def test_the_app_role_has_only_the_access_it_needs(urls: Urls) -> None:
         "finding_dismissals": "DELETE INSERT SELECT",
         "payment_proofs": "INSERT SELECT",
         "file_checks": "INSERT SELECT",
+        "payment_flags": "INSERT SELECT",
         "vendors": "INSERT SELECT UPDATE",
         "documents": "INSERT SELECT UPDATE",
         "document_events": "INSERT SELECT",

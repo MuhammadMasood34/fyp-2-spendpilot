@@ -13,6 +13,7 @@ export type ReceiptView = S["ReceiptView"];
 export type Share = S["Share"];
 export type BankCheck = S["BankCheckOut"];
 export type BankRow = S["BankRow"];
+export type PaymentFlag = S["FlagOut"];
 export type ProjectCost = S["ProjectCost"];
 export type CostLine = S["CostLine"];
 export type Bill = S["BillOut"];
@@ -163,6 +164,21 @@ export function useBankCheck(enabled = true) {
     queryKey: [...simpleKey(id), "bank"],
     queryFn: ({ signal }) => send(api.GET("/v1/bank-check", { signal, params: { header } })),
     enabled,
+  });
+}
+
+export function useDecideFlag() {
+  const { header } = useHeader();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: ({ flagId, decision }: { flagId: string; decision: "fine" | "not_ours" }) =>
+      send(
+        api.POST("/v1/payment-flags/{flag_id}/decide", {
+          params: { header, path: { flag_id: flagId } },
+          body: { decision },
+        }),
+      ),
+    onSuccess: () => refresh(),
   });
 }
 

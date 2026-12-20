@@ -67,6 +67,19 @@ export function HomeScreen() {
         ) : null}
         {nothingToDo ? <p className="fine">All done for {monthName(data.month)}.</p> : null}
       </section>
+      {data.flags.length ? (
+        <section>
+          <h2>Needs checking</h2>
+          {data.flags.map((flag) => (
+            <Link className="todo" href="/bank?tab=check" key={flag.id}>
+              <span>
+                {flag.name}: {flag.words}
+              </span>
+              <span>Look</span>
+            </Link>
+          ))}
+        </section>
+      ) : null}
       <section>
         <h2>Where the money went</h2>
         <div className="seg">

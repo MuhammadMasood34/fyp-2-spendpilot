@@ -28,6 +28,20 @@ Code: `apps/api/app/domain/file_check.py` (rules, with tests), `apps/api/app/rea
 
 A payment screenshot never makes a payment count. Only a money-in row on the bank statement does, and one bank row can settle only one payment; the database enforces both. Code compares the proof with the bank: same currency, exact amount, within 3 days, and when the bank text shows a reference it must be the proof's own. A proof in another currency only lists rows within 5% of that day's rate, for a person to choose.
 
+## The payment check (bank payments going out)
+
+Plain rules, no AI. All limits are in `apps/api/app/domain/payment_check.py`. A payment is compared only with the same company's earlier payments, in its own currency, and the seller is matched by the bank's own text.
+
+| Rule | Flags when | Needs |
+|---|---|---|
+| Same amount twice | the same seller and amount again within 3 days (the later one) | nothing |
+| Above usual | more than 2× the seller's median | 3 earlier payments to that seller |
+| New seller, large | a first payment above 1.5× the company's highest so far | 10 earlier payments |
+| Many in a day | 3 or more payments to one seller on one day (one flag) | nothing |
+| Bank amount | the bank took a different amount than the matched receipt (the receipt check's test) | a matched receipt |
+
+A cancelled subscription that still took money is not checked: the app does not record cancelling. "This is fine" clears a flag for good; "Not ours" keeps it marked, says to contact the bank, and keeps it off client bills. Both save who decided, in the history. The limits are starting values, not tuned on real cases.
+
 ## What we chose not to do
 
 - **Error Level Analysis.** Not added. It highlights areas that were compressed differently, but phone screenshots, chat apps and PDF printers recompress whole images, so on ordinary files it lights up everywhere and explains nothing a person can act on.

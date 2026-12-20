@@ -21,6 +21,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -568,6 +569,35 @@ class FileCheck(Tenant, Base):
     look: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     checked_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
     checked_at: Mapped[datetime | None]
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+
+
+class PaymentFlag(Tenant, Base):
+    """A bank payment going out that the payment check asks a person to look at. key stays the same
+    when the check runs again. state: open, fine ("This is fine") or not_ours ("Not ours")."""
+
+    __tablename__ = "payment_flags"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_payment_flags_org_id_id"),
+        UniqueConstraint("org_id", "key", name="uq_payment_flags_org_id_key"),
+        ForeignKeyConstraint(
+            ["org_id", "charge_id"],
+            ["charges.org_id", "charges.id"],
+            name="fk_payment_flags_charge",
+        ),
+        Index("ix_payment_flags_org_id_charge_id", "org_id", "charge_id"),
+    )
+
+    key: Mapped[str]
+    rule: Mapped[str]
+    charge_id: Mapped[UUID]
+    charge_ids: Mapped[list[UUID]] = mapped_column(
+        ARRAY(PgUUID(as_uuid=True)), server_default=text("'{}'")
+    )
+    words: Mapped[str]
+    state: Mapped[str] = mapped_column(server_default=text("'open'"))
+    decided_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[datetime | None]
     version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
 
 

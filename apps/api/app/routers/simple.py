@@ -9,6 +9,7 @@ from fastapi import APIRouter, Query, Response
 from app.context import OrgCallerDep, OwnerDep
 from app.domain.statements import csv_text, plain_amount
 from app.file_checks import FileChecks
+from app.payment_flags import PaymentFlags
 from app.payments import Payments
 from app.simple import Simple
 from app.simple_schemas import (
@@ -17,6 +18,7 @@ from app.simple_schemas import (
     BankCheckOut,
     BillOut,
     ChooseIn,
+    DecideIn,
     FileCheckOut,
     HomeOut,
     NoReceiptIn,
@@ -80,6 +82,14 @@ def count_without_receipt(charge_id: UUID, body: NoReceiptIn, caller: OwnerDep) 
 
 @router.get("/bank-check")
 def bank_check(caller: OwnerDep) -> BankCheckOut:
+    return Simple(caller).bank_check()
+
+
+@router.post("/payment-flags/{flag_id}/decide")
+def decide_flag(flag_id: UUID, body: DecideIn, caller: OwnerDep) -> BankCheckOut:
+    """ "This is fine" clears a payment the check asked about, for good. "Not ours" keeps it
+    marked and off client bills. Who decided is saved."""
+    PaymentFlags(caller).decide(flag_id, body.decision)
     return Simple(caller).bank_check()
 
 

@@ -20,6 +20,7 @@ from app.models import (
     Match,
     Membership,
     Organization,
+    PaymentFlag,
     PaymentProof,
     Project,
     Receipt,
@@ -99,6 +100,7 @@ _FIELDS: dict[type[object], tuple[str, ...]] = {
         "charge_id",
         "chosen_by",
     ),
+    PaymentFlag: ("key", "rule", "charge_id", "words", "state", "decided_by"),
 }
 
 
