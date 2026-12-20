@@ -391,6 +391,38 @@ export function usePaybackAction() {
   });
 }
 
+export type ExportName = "receipts" | "bank";
+
+/** One part of the company's data as a CSV file, fetched and saved like the bill. */
+export function useExport() {
+  const { header } = useHeader();
+  return async (name: ExportName) => {
+    const { data, response } =
+      name === "receipts"
+        ? await api.GET("/v1/export/receipts.csv", { params: { header }, parseAs: "blob" })
+        : await api.GET("/v1/export/bank.csv", { params: { header }, parseAs: "blob" });
+    if (!response.ok || !(data instanceof Blob)) throw new Error("The file couldn't be made. Try again.");
+    const found = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(data);
+    link.download = found ?? `SpendPilot ${name}.csv`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  };
+}
+
+/** The company's own address for receipts by email, or null when that is off. */
+export function useEmailAddress() {
+  const { id, header } = useHeader();
+  return useQuery({
+    queryKey: [id, "email-address"],
+    queryFn: ({ signal }) => send(api.GET("/v1/email-address", { signal, params: { header } })),
+    staleTime: Infinity,
+  });
+}
+
 export function useSubscriptions(enabled = true) {
   const { id, header } = useHeader();
   return useQuery({

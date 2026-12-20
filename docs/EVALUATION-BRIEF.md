@@ -85,6 +85,6 @@ Most missed matches had bank text with nothing of the vendor's name in it. The m
 - One bank statement format family (CSV). No direct bank connection.
 - The Finance and Project lead roles are designed but not built; only Owner and Employee exist.
 - Ask answers the four suggested questions by code. Other questions use AI, and an answer is shown only if every number in it is in the company's data, so some correct answers are refused.
-- No receipts by email yet.
+- Receipts by email work with one Gmail inbox and attached files only.
 - The redesigned screens were checked by clicking through each one, not by a full automated browser suite.
 - Runs as a local demo; cloud deployment is designed but postponed.

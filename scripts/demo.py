@@ -50,6 +50,9 @@ COPIED_FROM_ENV = [
     "LLM_MONTHLY_LIMIT_USD",
 ]
 
+# Receipts by email. Both come from .env, and leaving either out turns it off.
+MAIL = ["MAIL_ADDRESS", "MAIL_APP_PASSWORD"]
+
 
 def say(message: str) -> None:
     print(message, flush=True)
@@ -137,6 +140,9 @@ def make_env_file(keys: dict[str, str]) -> dict[str, str]:
     copied = {name: from_main.get(name, "") for name in COPIED_FROM_ENV}
     for name in COPIED_FROM_ENV:  # keep what the file already has if .env lost it
         copied[name] = current.get(name) or copied[name]
+    mail = {name: from_main.get(name, "") for name in MAIL}
+    if not all(mail.values()):
+        mail = dict.fromkeys(MAIL, "")
     values = {
         "NEXT_PUBLIC_SUPABASE_URL": "http://127.0.0.1:54321",
         "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": keys["publishable"],
@@ -149,6 +155,7 @@ def make_env_file(keys: dict[str, str]) -> dict[str, str]:
         "CORS_ORIGINS": ADDRESS,
         "STORAGE_LINK_BASE": "/storage/v1",
         **copied,
+        **mail,
     }
     lines = [
         "# Made by scripts/demo.py for make demo. Git ignores it. Never paste it into a chat.",
@@ -160,6 +167,7 @@ def make_env_file(keys: dict[str, str]) -> dict[str, str]:
         handle.write("\n".join(lines) + "\n")
     if not copied["OPENAI_API_KEY"]:
         say("Note: .env has no OPENAI_API_KEY, so live uploads will not be read.")
+    say(f"Receipts by email: {'on' if all(mail.values()) else 'off'}")
     return values
 
 
@@ -217,12 +225,12 @@ def build_web() -> None:
         sys.exit(f"The web build failed. See {LOGS / 'build.log'}")
 
 
-# ---- The three programs and their supervisor -----------------------------------------------
+# ---- The programs and their supervisor -----------------------------------------------------
 
 
 def programs() -> dict[str, dict]:
     base = {**os.environ, "SPENDPILOT_ENV_FILE": str(ENV_FILE)}
-    return {
+    found = {
         "api": {
             "command": ["uv", "run", "--frozen", "uvicorn", "app.main:create_app", "--factory",
                         "--host", "127.0.0.1", "--port", "8000", "--no-access-log"],
@@ -242,10 +250,18 @@ def programs() -> dict[str, dict]:
             "env": {**base, "NEXT_DIST_DIR": WEB_DIST},
         },
     }
+    settings = read_env(ENV_FILE)
+    if all(settings.get(name) for name in MAIL):
+        found["mail"] = {
+            "command": ["uv", "run", "--frozen", "python", "-m", "app.mail"],
+            "cwd": ROOT / "apps/api",
+            "env": base,
+        }
+    return found
 
 
 def supervise() -> None:
-    """Keep the three programs running until told to stop. Runs in the background."""
+    """Keep the programs running until told to stop. Runs in the background."""
     LOGS.mkdir(parents=True, exist_ok=True)
     children: dict[str, subprocess.Popen] = {}
     pauses: dict[str, float] = {}
