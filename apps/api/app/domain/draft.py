@@ -63,3 +63,26 @@ class ReceiptDraft(_Strict):
             return value
 
         return ReceiptDraft.model_validate(clean(self.model_dump()))
+
+
+class PaymentDraft(_Strict):
+    """What a model may say about a payment proof, such as a bank app's screenshot. Text as
+    printed: code turns it into values and compares them with the bank."""
+
+    kind: Literal["payment", "not_a_payment"]
+    amount: str | None = Field(description="Exactly as printed, with separators and symbol")
+    currency: str | None = Field(
+        description="Three-letter code if one is printed, otherwise the symbol as printed"
+    )
+    paid_on: str | None = Field(description="YYYY-MM-DD")
+    reference: str | None = Field(description="The transaction ID or reference, as printed")
+    sender: str | None = Field(description="Who sent the money, as printed")
+    receiver: str | None = Field(description="Who received the money, as printed")
+
+    def without_card_numbers(self) -> "PaymentDraft":
+        return PaymentDraft.model_validate(
+            {
+                key: mask_card_numbers(value) if isinstance(value, str) else value
+                for key, value in self.model_dump().items()
+            }
+        )

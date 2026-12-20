@@ -20,10 +20,11 @@ export type Upload = {
   document?: InboxRow | null;
 };
 
-type Job = { file: File; projectId: string | null; uploadId?: string };
+export type UploadKind = "receipt" | "payment";
+type Job = { file: File; projectId: string | null; kind: UploadKind; uploadId?: string };
 type Uploads = {
   uploads: Upload[];
-  add: (files: Iterable<File>, projectId: string | null) => void;
+  add: (files: Iterable<File>, projectId: string | null, kind?: UploadKind) => void;
   retry: (id: number) => void;
   clearFinished: () => void;
 };
@@ -83,10 +84,10 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
   }, [work]);
 
   const add = useCallback(
-    (files: Iterable<File>, projectId: string | null) => {
+    (files: Iterable<File>, projectId: string | null, kind: UploadKind = "receipt") => {
       const fresh = Array.from(files, (file): Upload => {
         const id = ++lastId.current;
-        jobs.current.set(id, { file, projectId });
+        jobs.current.set(id, { file, projectId, kind });
         queue.current.push(id);
         return { id, name: file.name, state: "waiting", percent: 0 };
       });
@@ -154,7 +155,7 @@ async function upload(orgId: string, job: Job, onPercent: (percent: number) => v
     return await send(
       api.POST("/v1/documents", {
         params: { header },
-        body: { upload_id: job.uploadId, file_name: job.file.name, project_id: job.projectId },
+        body: { upload_id: job.uploadId, file_name: job.file.name, project_id: job.projectId, kind: job.kind },
       }),
     );
   } catch (error) {

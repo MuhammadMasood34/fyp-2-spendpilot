@@ -841,6 +841,8 @@ class DocumentIn(Input):
     upload_id: UUID
     file_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     project_id: UUID | None = None
+    kind: Literal["receipt", "payment"] = "receipt"
+    """payment: a client's payment proof. Owners only, and it needs its project."""
 
 
 class DocumentRow(BaseModel):

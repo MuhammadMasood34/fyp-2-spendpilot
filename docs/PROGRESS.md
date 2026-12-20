@@ -1,10 +1,14 @@
 # Progress
 
-Last updated: 19 December 2026, Phase 4C, the simpler design.
+Last updated: 20 December 2026, the feature-freeze brief (client payments and checks).
 
 **A new session starts here.** Read this file, then `CLAUDE.md`, `docs/` and `sample-data/README.md`.
 
 ## Where things stand
+
+- **Current work (20 Dec 2026):** the owner's feature-freeze brief, on branch `features` (a teammate deploys from `main`; don't touch deployment files). Freeze at 6 PM Pakistan time; no new step after 4 PM (`TZ=Asia/Karachi date`). Steps in order: 1 Client payments, 2 Receipt check, 3 Payment check, 4 Client invoice and project money, 5 Project budget, 6 Phone, 7 Pay back the team, then the Finish list. See "Feature freeze, 20 December" below for what is done.
+- **OpenAI for this brief:** at most $0.50 more than the $0.5496 used before it, so stop at $1.04 in `make spending`. Record answers with `LLM_LEDGER_LIMIT_USD=1.04`.
+- **Migrations:** only on the local demo database (`SPENDPILOT_ENV_FILE=../../demo/.env.demo uv run --frozen alembic upgrade head` in `apps/api`; `make demo` also applies them). Ask the owner before any migration on the online Supabase project.
 
 - **Current phase:** the simpler design (`design/prototype-v2.html`), from the owner's brief of 19 December, for the demo on Sunday 20 December. All eight steps are built and committed locally; nothing is pushed or deployed. See "Simpler design, 19 December" below.
 - **Next action:** the owner runs `make demo-stop` and `make demo` (the running demo has the old code), then rehearses `docs/DEMO-DAY.md`.
@@ -44,6 +48,19 @@ How Phase 0 was checked:
 - The main protections were broken on purpose, one at a time, and a test failed each time. Two tests that did not notice were repaired.
 - On 17 December the whole path was run in Chrome against the real Supabase project: 36 checks, from sign-up to a second person joining by invitation, at 1440, 800 and 390 pixels, in light and dark, beside the prototype. The audit trail matched every action.
 - The same path passed on a production build, against a local stand-in for Supabase sign-in.
+
+## Feature freeze, 20 December 2026
+
+The owner's brief: seven steps in order of importance, plain words, one new section "Client payments", no settings screens or scores, a person always decides, never "fraud", "fake" or "genuine" on screen. Sample files go in `sample-data/fake-check` with a "SAMPLE" mark (drawn by `make.py` there); Reset must make no AI calls, so their readings are recorded in `apps/api/tests/answers` with `python -m app.record_answers`.
+
+- [x] **1. Client payments** (`/payments`). Migration 0008: `documents.kind`, `payment_proofs` (one bank row settles one payment, and only a money-in row from a statement can; both in the database). `domain/client_payments.py` with tests; `app/payments.py`; `GET /v1/payments`, `GET /v1/payments/{id}`, `POST .../choose`, `POST .../remove`. Sample: `21-paynest-souk-paid.png` arrives (bank row 5 Dec, "IBFT IN SOUK TRADERS 55120983"), `22-paynest-souk-reused-id.png` is "Already used". Clicked through on `make demo`: arrived, already used (ID), not in your bank (changed amount), already used (same file), 390 px without sideways scrolling. Separation and database tests pass.
+- [ ] 2. Receipt check
+- [ ] 3. Payment check
+- [ ] 4. Client invoice and project money
+- [ ] 5. Project budget
+- [ ] 6. Phone
+- [ ] 7. Pay back the team
+- [ ] Finish: focused tests, `make check`, `make demo` click-through, DEMO-DAY and EVALUATION-BRIEF
 
 ## Simpler design, 19 December 2026
 

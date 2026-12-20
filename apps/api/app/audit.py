@@ -20,6 +20,7 @@ from app.models import (
     Match,
     Membership,
     Organization,
+    PaymentProof,
     Project,
     Receipt,
     Rule,
@@ -88,6 +89,16 @@ _FIELDS: dict[type[object], tuple[str, ...]] = {
     Rule: ("priority", "conditions", "split", "enabled", "version"),
     SplitSet: ("charge_id", "version", "method", "rule_id", "reason", "is_current"),
     ClientStatement: ("project_id", "period", "state", "markup_bp", "total_minor", "version"),
+    PaymentProof: (
+        "document_id",
+        "project_id",
+        "amount_minor",
+        "currency",
+        "paid_on",
+        "reference",
+        "charge_id",
+        "chosen_by",
+    ),
 }
 
 

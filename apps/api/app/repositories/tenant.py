@@ -29,6 +29,7 @@ from app.models import (
     IdempotencyKey,
     Invitation,
     Match,
+    PaymentProof,
     Project,
     Receipt,
     ReceiptLine,
@@ -61,6 +62,7 @@ type TenantModel = (
     | SplitLine
     | ClientStatement
     | ClientStatementLine
+    | PaymentProof
 )
 
 

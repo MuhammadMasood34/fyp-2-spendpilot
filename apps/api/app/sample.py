@@ -78,6 +78,13 @@ SAVED_TO = {
     "11-tea-cash.jpg": "Our office",
 }
 PAID_IN_CASH = frozenset({"11-tea-cash.jpg"})
+# Clients' payment proofs, loaded with their project. The first one arrived in the bank; the
+# second sends the same transaction ID again.
+PROOFS = {
+    "21-paynest-souk-paid.png": "Souk Market",
+    "22-paynest-souk-reused-id.png": "Souk Market",
+}
+CHECKS = SAMPLES / "fake-check"
 # Made up for this data. A sample company never fetches real rates.
 RATE = "281.5"
 RATE_SOURCE = "Sample data"
@@ -179,6 +186,10 @@ def build(session: Session, storage: Storage, person: Person) -> Made:
     _rates(owner)
     _no_receipt(owner, projects[OFFICE])
     unread = [_document(owner, storage, path) for path in receipts()]
+    unread += [
+        _document(owner, storage, CHECKS / name, project_id=projects[project])
+        for name, project in PROOFS.items()
+    ]
     return Made(organization.id, person, projects, unread)
 
 
@@ -188,6 +199,8 @@ def read(sessions: sessionmaker[Session], storage: Storage, made: Made) -> None:
         for document_id, path in made.unread:
             pool.submit(read_one, sessions, storage, made.org_id, document_id, path.name, 1)
     for document_id, path in made.unread:
+        if path.name in PROOFS:
+            continue
         try:
             _save(sessions, made, document_id, path.name)
         except Exception:
@@ -244,7 +257,8 @@ def read_one(
     attempt: int,
 ) -> None:
     """Read one loaded receipt again from its recorded answers, as when it is tried again."""
-    (path,) = [path for path in receipts() if path.name == file_name]
+    files = [*receipts(), *(CHECKS / name for name in PROOFS)]
+    (path,) = [path for path in files if path.name == file_name]
     ReadDocument(_replay(sessions, storage, path), org_id, document_id, attempt).run()
 
 
@@ -310,7 +324,9 @@ def _rates(owner: OrgCaller) -> None:
         add_rate(rate, owner, Response(), None)
 
 
-def _document(owner: OrgCaller, storage: Storage, path: Path) -> tuple[UUID, Path]:
+def _document(
+    owner: OrgCaller, storage: Storage, path: Path, project_id: UUID | None = None
+) -> tuple[UUID, Path]:
     """Put the file where an upload goes, and add it as an upload would, but start no job."""
     content = path.read_bytes()
     facts = inspect(content)
@@ -328,7 +344,8 @@ def _document(owner: OrgCaller, storage: Storage, path: Path) -> tuple[UUID, Pat
             content_type=facts.content_type,
             size_bytes=len(content),
             page_count=facts.page_count,
-            project_id=None,
+            project_id=project_id,
+            kind="payment" if project_id else "receipt",
         )
     )
     audit.record(
@@ -339,6 +356,10 @@ def _document(owner: OrgCaller, storage: Storage, path: Path) -> tuple[UUID, Pat
         entity_id=document.id,
         after=audit.snapshot(document),
     )
+    if project_id is not None:
+        from app.payments import add_proof  # Here, not at the top, like Simple.
+
+        add_proof(owner, document, project_id)
     return document.id, path
 
 

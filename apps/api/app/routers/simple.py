@@ -8,14 +8,18 @@ from fastapi import APIRouter, Query, Response
 
 from app.context import OrgCallerDep, OwnerDep
 from app.domain.statements import csv_text, plain_amount
+from app.payments import Payments
 from app.simple import Simple
 from app.simple_schemas import (
     AskIn,
     AskOut,
     BankCheckOut,
     BillOut,
+    ChooseIn,
     HomeOut,
     NoReceiptIn,
+    PaymentRow,
+    PaymentsOut,
     ProjectCostOut,
     ProjectCostsOut,
     ReceiptList,
@@ -140,3 +144,30 @@ def ask_question(body: AskIn, caller: OwnerDep) -> AskOut:
     from app.ask import ask  # Here: ask loads the model settings only when it is used.
 
     return ask(Simple(caller), body.question)
+
+
+# Client payments
+
+
+@router.get("/payments")
+def list_payments(caller: OwnerDep) -> PaymentsOut:
+    """Clients' payment proofs, each compared with the bank's money-in rows."""
+    return Payments(caller).list()
+
+
+@router.get("/payments/{document_id}")
+def view_payment(document_id: UUID, caller: OwnerDep) -> PaymentRow:
+    return Payments(caller).view(document_id)
+
+
+@router.post("/payments/{document_id}/choose")
+def choose_payment(document_id: UUID, body: ChooseIn, caller: OwnerDep) -> PaymentRow:
+    """A person picks the bank row, from the ones offered."""
+    return Payments(caller).choose(document_id, body.charge_id)
+
+
+@router.post("/payments/{document_id}/remove")
+def remove_payment(document_id: UUID, caller: OwnerDep) -> PaymentsOut:
+    """Set a proof aside. Its bank row is freed; the history keeps everything."""
+    Payments(caller).remove(document_id)
+    return Payments(caller).list()

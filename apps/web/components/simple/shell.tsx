@@ -17,6 +17,7 @@ const ON: Record<string, (path: string) => boolean> = {
   home: (path) => path === "/",
   receipts: (path) => path.startsWith("/receipts"),
   projects: (path) => path.startsWith("/projects"),
+  payments: (path) => path.startsWith("/payments"),
   bank: (path) => path.startsWith("/bank"),
   subs: (path) => path.startsWith("/subscriptions"),
   ask: (path) => path.startsWith("/ask"),
@@ -26,6 +27,7 @@ const HREF: Record<string, string> = {
   home: "/",
   receipts: "/receipts",
   projects: "/projects",
+  payments: "/payments",
   bank: "/bank",
   subs: "/subscriptions",
   ask: "/ask",
@@ -75,6 +77,7 @@ export function SimpleShell({ me, children }: { me: Me; children: ReactNode }) {
           {owner ? (
             <>
               <Item name="projects" label="Projects" />
+              <Item name="payments" label="Client payments" />
               <h2>Once a month</h2>
               <Item name="bank" label="Bank check" count={missing} />
               <Item name="subs" label="Subscriptions" count={home.data?.price_rise ? 1 : 0} />

@@ -273,3 +273,64 @@ export function useAsk() {
     mutationFn: (question: string) => send(api.POST("/v1/ask", { params: { header }, body: { question } })),
   });
 }
+
+// Client payments
+
+export type Payments = S["PaymentsOut"];
+export type PaymentRow = S["PaymentRow"];
+export type BankLine = S["BankLine"];
+
+export function usePayments(enabled = true) {
+  const { id, header } = useHeader();
+  return useQuery({
+    queryKey: [...simpleKey(id), "payments"],
+    queryFn: ({ signal }) => send(api.GET("/v1/payments", { signal, params: { header } })),
+    enabled,
+    refetchInterval: (query) =>
+      query.state.data?.rows.some((row) => row.state === "reading") ? 2000 : false,
+  });
+}
+
+export function usePayment(documentId: string) {
+  const { id, header } = useHeader();
+  return useQuery({
+    queryKey: [...simpleKey(id), "payment", documentId],
+    queryFn: ({ signal }) =>
+      send(
+        api.GET("/v1/payments/{document_id}", {
+          signal,
+          params: { header, path: { document_id: documentId } },
+        }),
+      ),
+    refetchInterval: (query) => (query.state.data?.state === "reading" ? 1000 : false),
+  });
+}
+
+export function useChoosePayment() {
+  const { header } = useHeader();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: ({ documentId, chargeId }: { documentId: string; chargeId: string }) =>
+      send(
+        api.POST("/v1/payments/{document_id}/choose", {
+          params: { header, path: { document_id: documentId } },
+          body: { charge_id: chargeId },
+        }),
+      ),
+    onSuccess: () => refresh(),
+  });
+}
+
+export function useRemovePayment() {
+  const { header } = useHeader();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (documentId: string) =>
+      send(
+        api.POST("/v1/payments/{document_id}/remove", {
+          params: { header, path: { document_id: documentId } },
+        }),
+      ),
+    onSuccess: () => refresh(),
+  });
+}

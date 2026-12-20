@@ -175,6 +175,8 @@ class Document(Tenant, Base):
     duplicate_of: Mapped[UUID | None]
     duplicate_reason: Mapped[str | None]
     failure_reason: Mapped[str | None]
+    # receipt, or payment: a client's payment proof
+    kind: Mapped[str] = mapped_column(server_default=text("'receipt'"))
 
 
 def _document_link(table: str) -> ForeignKeyConstraint:
@@ -507,6 +509,48 @@ class ClientStatementLine(Tenant, Base):
 
     statement_id: Mapped[UUID]
     split_line_id: Mapped[UUID]
+
+
+class PaymentProof(Tenant, Base):
+    """A client's payment proof. charge_id is the bank's money-in row that shows it arrived:
+    only that makes it count, and one row settles one payment."""
+
+    __tablename__ = "payment_proofs"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_payment_proofs_org_id_id"),
+        UniqueConstraint("document_id", name="uq_payment_proofs_document_id"),
+        _document_link("payment_proofs"),
+        ForeignKeyConstraint(
+            ["org_id", "project_id"],
+            ["projects.org_id", "projects.id"],
+            name="fk_payment_proofs_project",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "charge_id"],
+            ["charges.org_id", "charges.id"],
+            name="fk_payment_proofs_charge",
+        ),
+        Index(
+            "uq_payment_proofs_org_id_charge_id",
+            "org_id",
+            "charge_id",
+            unique=True,
+            postgresql_where=text("charge_id is not null"),
+        ),
+        Index("ix_payment_proofs_org_id_created_at", "org_id", "created_at"),
+    )
+
+    document_id: Mapped[UUID]
+    project_id: Mapped[UUID]
+    amount_minor: Mapped[int | None] = mapped_column(BigInteger)
+    currency: Mapped[str | None] = mapped_column(CHAR(3))
+    paid_on: Mapped[date | None]
+    reference: Mapped[str | None]
+    sender: Mapped[str | None]
+    receiver: Mapped[str | None]
+    charge_id: Mapped[UUID | None]
+    chosen_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
 
 
 class AuditEvent(Tenant, Base):

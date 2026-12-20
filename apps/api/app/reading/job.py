@@ -24,7 +24,7 @@ from app.bank import Bank
 from app.db import act_as
 from app.domain.checks import Checked, Context, check
 from app.domain.dates import today_in
-from app.domain.draft import ReceiptDraft
+from app.domain.draft import PaymentDraft, ReceiptDraft
 from app.domain.matching import AmountFit
 from app.domain.money import Currency, show_money
 from app.fx import NoRates, RateFinder
@@ -131,9 +131,12 @@ class ReadDocument:
             if document is None or document.status not in UNFINISHED:
                 return  # Already finished, so this is a second run.
             document.status = "reading"
-            path, name = document.storage_path, document.file_name
+            path, name, kind = document.storage_path, document.file_name, document.kind
 
         content, prepared = self._open(path, name)
+        if kind == "payment":
+            self._payment(prepared, name)
+            return
         context = self._context(prepared)
         first = self._first(content, prepared, context, name)
         second = _Second()
@@ -160,6 +163,74 @@ class ReadDocument:
             if document is not None:
                 document.status = "matching"
         self._finish(result.checked, context.base_currency)
+
+    # Payment proofs
+
+    def _payment(self, prepared: Prepared, name: str) -> None:
+        """Read a client's payment proof into its own form. Whether the money arrived is decided
+        later, by code, from the bank statement."""
+        saved = self._saved(FIRST)
+        draft: PaymentDraft | None = None
+        if saved is not None:
+            try:
+                draft = PaymentDraft.model_validate(saved.fields)
+            except ValidationError:
+                draft = None
+        else:
+            hints = ReadHints(prepared.page_text)
+            with self._transaction() as session:
+                spent = ExtractionRepository(session, self._org_id).spent_this_month_micros()
+            reader = self._work.reader
+            if spent + reader.worst_cost_micros(prepared.pages, hints) > (
+                self._work.monthly_limit_micros
+            ):
+                raise SpendingLimitReached("this organization's monthly limit")
+            why = None
+            try:
+                reading = reader.read_payment(prepared.pages, hints)
+                draft, usage = reading.draft, reading.usage
+            except ReadFailed as problem:
+                usage, why = problem.usage, problem.why
+            with self._transaction() as session:
+                self._save_payment(session, draft, usage, why)
+                self._event(session, FIRST, f"Read {name}", usage.seconds_ms)
+        if draft is None:
+            raise Unreadable("We couldn't read this file. Try again, or add a clearer copy.")
+        if draft.kind == "not_a_payment":
+            raise Unreadable("This doesn't look like a payment proof.")
+        with self._transaction() as session:
+            from app.payments import fill_proof  # Here: payments imports the bank, as we do.
+
+            document = self._mine(session)
+            if document is None or document.status not in UNFINISHED:
+                return
+            fill_proof(session, self._org_id, document, draft, self._base(session))
+            document.status = "ready"
+            self._event(session, "found", "Found the amount, date and reference")
+
+    def _base(self, session: Session) -> Currency:
+        organization = OrganizationRepository(session).current(self._org_id)
+        if organization is None:
+            raise Unreadable("This organization no longer exists.")
+        return Currency(organization.base_currency)
+
+    def _save_payment(
+        self, session: Session, draft: PaymentDraft | None, usage: Usage, why: str | None
+    ) -> None:
+        ExtractionRepository(session, self._org_id).add(
+            Extraction(
+                document_id=self._id,
+                version=self._version(FIRST),
+                provider=usage.provider,
+                model=usage.model,
+                prompt_version=usage.prompt_version,
+                fields=draft.model_dump() if draft else {"error": why},
+                confidence={},
+                input_tokens=usage.input_tokens,
+                output_tokens=usage.output_tokens,
+                cost_micros=usage.cost_micros,
+            )
+        )
 
     # Steps
 

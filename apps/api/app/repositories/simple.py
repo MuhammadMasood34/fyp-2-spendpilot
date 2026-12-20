@@ -127,7 +127,11 @@ class SimpleRepository:
             .outerjoin(
                 Vendor, and_(Vendor.org_id == Receipt.org_id, Vendor.id == Receipt.vendor_id)
             )
-            .where(Document.org_id == self._org_id, Document.status.not_in(HIDDEN))
+            .where(
+                Document.org_id == self._org_id,
+                Document.status.not_in(HIDDEN),
+                Document.kind == "receipt",
+            )
             .order_by(Document.created_at.desc(), Document.id)
             .limit(limit)
         )

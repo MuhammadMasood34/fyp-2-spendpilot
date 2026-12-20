@@ -256,3 +256,47 @@ class AskOut(BaseModel):
     project_id: UUID | None = None
     """When the answer is about one project, the receipts show that project's part."""
     by_ai: bool = False
+
+
+# Client payments
+
+PaymentState = Literal[
+    "reading", "failed", "unread", "arrived", "waiting", "not_in_bank", "already_used", "choose"
+]
+
+
+class BankLine(BaseModel):
+    """A money-in row of the bank statement."""
+
+    charge_id: UUID
+    on: date
+    description: str
+    amount: SignedMoney
+    expected: SignedMoney | None = None
+    """For a proof in another currency: what it comes to at that day's rate."""
+
+
+class PaymentRow(BaseModel):
+    document_id: UUID
+    project_id: UUID
+    project: str
+    file_name: str
+    state: PaymentState
+    used: Literal["file", "reference", "bank_row"] | None = None
+    amount: SignedMoney | None
+    paid_on: date | None
+    reference: str | None
+    sender: str | None
+    receiver: str | None
+    bank: BankLine | None = None
+    choices: list[BankLine] = []
+    failure: str | None = None
+
+
+class PaymentsOut(BaseModel):
+    has_statement: bool
+    rows: list[PaymentRow]
+
+
+class ChooseIn(Input):
+    charge_id: UUID
