@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Protocol
 
-from app.domain.draft import PaymentDraft, ReceiptDraft
+from app.domain.draft import LookDraft, PaymentDraft, ReceiptDraft
 
 
 @dataclass(frozen=True)
@@ -63,3 +63,5 @@ class DocumentReader(Protocol):
     def read(self, pages: list[bytes], hints: ReadHints) -> Reading: ...
 
     def read_payment(self, pages: list[bytes], hints: ReadHints) -> PaymentReading: ...
+
+    def look(self, pages: list[bytes]) -> tuple[LookDraft | None, Usage]: ...

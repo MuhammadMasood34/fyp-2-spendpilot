@@ -31,6 +31,7 @@ from app.context import OrgCaller
 from app.db import act_as
 from app.domain.money import Currency, Money
 from app.models import Charge, Document
+from app.reading import prompt
 from app.reading.job import ReadDocument, Work
 from app.reading.openai_reader import make_readers
 from app.reading.prepare import inspect
@@ -85,6 +86,9 @@ PROOFS = {
     "22-paynest-souk-reused-id.png": "Souk Market",
 }
 CHECKS = SAMPLES / "fake-check"
+# Receipts left in "To check" for the receipt check: one whose total doesn't add up, and one whose
+# total was drawn in later (its AI look is recorded too).
+TO_CHECK = ("23-gulshan-total-wrong.png", "24-printhub-changed-total.png")
 # Made up for this data. A sample company never fetches real rates.
 RATE = "281.5"
 RATE_SOURCE = "Sample data"
@@ -186,6 +190,7 @@ def build(session: Session, storage: Storage, person: Person) -> Made:
     _rates(owner)
     _no_receipt(owner, projects[OFFICE])
     unread = [_document(owner, storage, path) for path in receipts()]
+    unread += [_document(owner, storage, CHECKS / name) for name in TO_CHECK]
     unread += [
         _document(owner, storage, CHECKS / name, project_id=projects[project])
         for name, project in PROOFS.items()
@@ -199,7 +204,7 @@ def read(sessions: sessionmaker[Session], storage: Storage, made: Made) -> None:
         for document_id, path in made.unread:
             pool.submit(read_one, sessions, storage, made.org_id, document_id, path.name, 1)
     for document_id, path in made.unread:
-        if path.name in PROOFS:
+        if path.name in PROOFS or path.name in TO_CHECK:
             continue
         try:
             _save(sessions, made, document_id, path.name)
@@ -257,7 +262,7 @@ def read_one(
     attempt: int,
 ) -> None:
     """Read one loaded receipt again from its recorded answers, as when it is tried again."""
-    files = [*receipts(), *(CHECKS / name for name in PROOFS)]
+    files = [*receipts(), *(CHECKS / name for name in (*TO_CHECK, *PROOFS))]
     (path,) = [path for path in files if path.name == file_name]
     ReadDocument(_replay(sessions, storage, path), org_id, document_id, attempt).run()
 
@@ -367,8 +372,10 @@ def _replay(sessions: sessionmaker[Session], storage: Storage, path: Path) -> Wo
     """Readers for one file that answer what each model said about it, recorded once."""
 
     def answer(request: httpx2.Request) -> httpx2.Response:
-        model = json.loads(request.content)["model"]
-        recorded = ANSWERS / f"{path.stem}.{model}.json"
+        body = json.loads(request.content)
+        model = body["model"]
+        looking = body.get("instructions") == prompt.LOOK_INSTRUCTIONS
+        recorded = ANSWERS / f"{path.stem}.{model}{'.look' if looking else ''}.json"
         return httpx2.Response(200, json=json.loads(recorded.read_text()))
 
     client = openai.OpenAI(
@@ -383,4 +390,6 @@ def _replay(sessions: sessionmaker[Session], storage: Storage, path: Path) -> Wo
         reader=reader,
         strong_reader=strong_reader,
         monthly_limit_micros=5_000_000,
+        # Only where a look was recorded, so nothing is ever asked for that wasn't.
+        look=(ANSWERS / f"{path.stem}.{MODELS[0]}.look.json").is_file(),
     )

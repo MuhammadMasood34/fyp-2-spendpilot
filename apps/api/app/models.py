@@ -553,6 +553,24 @@ class PaymentProof(Tenant, Base):
     version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
 
 
+class FileCheck(Tenant, Base):
+    """The receipt check's facts about one file, its AI look, and who said "I checked it"."""
+
+    __tablename__ = "file_checks"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_file_checks_org_id_id"),
+        UniqueConstraint("document_id", name="uq_file_checks_document_id"),
+        _document_link("file_checks"),
+    )
+
+    document_id: Mapped[UUID]
+    facts: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'"))
+    look: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    checked_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    checked_at: Mapped[datetime | None]
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+
+
 class AuditEvent(Tenant, Base):
     __tablename__ = "audit_events"
     __table_args__ = (

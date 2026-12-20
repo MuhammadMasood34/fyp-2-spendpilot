@@ -26,7 +26,7 @@ def main(kind: str, paths: list[str]) -> None:
     for name in paths:
         path = Path(name)
         kept: list[dict[str, Any]] = []
-        reader, _ = make_readers(
+        reader, strong = make_readers(
             settings.openai_api_key.get_secret_value(),
             (settings.reader_model, settings.strong_model),
             ledger=ledger,
@@ -36,6 +36,17 @@ def main(kind: str, paths: list[str]) -> None:
         hints = ReadHints(prepared.page_text)
         if kind == "payment":
             print(path.name, reader.read_payment(prepared.pages, hints).draft)
+        elif kind == "receipt":
+            for model, one in ((settings.reader_model, reader), (settings.strong_model, strong)):
+                print(path.name, model, one.read(prepared.pages, hints).draft)
+                target = ANSWERS / f"{path.stem}.{model}.json"
+                target.write_text(json.dumps(kept[-1], indent=2) + "\n")
+            continue
+        elif kind == "look":
+            print(path.name, reader.look(prepared.pages)[0])
+            target = ANSWERS / f"{path.stem}.{settings.reader_model}.look.json"
+            target.write_text(json.dumps(kept[-1], indent=2) + "\n")
+            continue
         else:
             raise SystemExit(f"Unknown kind {kind}")
         target = ANSWERS / f"{path.stem}.{settings.reader_model}.json"

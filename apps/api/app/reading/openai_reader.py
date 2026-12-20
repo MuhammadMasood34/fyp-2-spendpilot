@@ -15,7 +15,7 @@ from openai import OpenAI
 from openai.types.responses import ResponseInputParam
 from pydantic import ValidationError
 
-from app.domain.draft import PaymentDraft, ReceiptDraft
+from app.domain.draft import LookDraft, PaymentDraft, ReceiptDraft
 from app.reading import prompt
 from app.reading.ledger import Ledger
 from app.reading.prices import PRICES
@@ -152,6 +152,36 @@ class OpenAIReader:
         if response.status != "completed" or response.output_parsed is None:
             raise ReadFailed("no usable answer", usage)
         return PaymentReading(response.output_parsed.without_card_numbers(), usage)
+
+    def look(self, pages: list[bytes]) -> tuple[LookDraft | None, Usage]:
+        """One cheap look at how the pages are drawn. A hint only; None when it gave nothing."""
+        hints = ReadHints()
+        if self._ledger:
+            self._ledger.allow(self.worst_cost_micros(pages[:1], hints))
+        started = time.monotonic()
+        try:
+            raw = self._client.responses.with_raw_response.parse(
+                model=self.model,
+                instructions=prompt.LOOK_INSTRUCTIONS,
+                input=_input(pages[:1], hints),
+                text_format=LookDraft,
+                reasoning={"effort": self._effort},
+                max_output_tokens=300,
+                store=False,
+            )
+        except openai.APIError as error:
+            self._record(0, type(error).__name__)
+            raise ReaderUnavailable(type(error).__name__) from None
+        body = raw.http_response.json()
+        if self._keep:
+            self._keep(body)
+        usage = self._usage(body, round((time.monotonic() - started) * 1000), prompt.LOOK_VERSION)
+        self._record(usage.cost_micros, "look")
+        try:
+            response = raw.parse()
+        except ValidationError:
+            return None, usage
+        return (response.output_parsed if response.status == "completed" else None), usage
 
     def _usage(self, body: dict[str, Any], seconds_ms: int, version: str = prompt.VERSION) -> Usage:
         used = body.get("usage") or {}

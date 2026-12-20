@@ -28,6 +28,7 @@ from app.domain.currencies import settle_currency
 from app.domain.draft import PaymentDraft
 from app.domain.money import Currency, SignedMoney
 from app.errors import ApiError, not_found
+from app.file_checks import FileChecks
 from app.models import Charge, Document, PaymentProof
 from app.repositories.payments import PaymentRepository, ProofFacts
 from app.repositories.receipts import BEING_READ, DocumentRepository
@@ -201,6 +202,7 @@ class Payments:
             return row
         row.state = result.state
         row.used = result.used
+        row.check = FileChecks(self.caller).for_proof(document.id, proof.paid_on)
         if proof.charge_id is not None:
             charge = self.repo.charge(proof.charge_id)
             row.bank = self._line(charge) if charge else None

@@ -7,6 +7,7 @@ Each file carries a small "SAMPLE" mark. PayNest is a made-up payment app.
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
+from PIL.PngImagePlugin import PngInfo
 
 HERE = Path(__file__).parent
 INK, SOFT, GREEN, LINE = (24, 28, 36), (110, 116, 128), (18, 135, 84), (228, 231, 236)
@@ -57,6 +58,56 @@ def proof(
     image.save(HERE / name, optimize=True)
 
 
+def receipt(
+    name: str,
+    *,
+    shop: str,
+    when: str,
+    number: str,
+    lines: list[tuple[str, str]],
+    tax: str,
+    total: str,
+    changed_total: bool = False,
+) -> None:
+    """A shop's printed receipt. changed_total draws the total's digits as if pasted in later:
+    another font size, slightly off the line, and the file saved by an editing program."""
+    width, height = 620, 860
+    image = Image.new("RGB", (width, height), (252, 251, 247))
+    draw = ImageDraw.Draw(image)
+    sample_mark(draw, width)
+    draw.text((width // 2, 70), shop, fill=INK, font=font(34), anchor="mm")
+    draw.text((width // 2, 112), "Shahrah-e-Faisal, Karachi", fill=SOFT, font=font(20), anchor="mm")
+    draw.text((40, 170), f"Receipt {number}", fill=INK, font=font(22))
+    draw.text((width - 40, 170), when, fill=INK, font=font(22), anchor="ra")
+    y = 240
+    for text, amount in lines:
+        draw.text((40, y), text, fill=INK, font=font(24))
+        draw.text((width - 40, y), amount, fill=INK, font=font(24), anchor="ra")
+        y += 50
+    draw.line((40, y, width - 40, y), fill=LINE, width=2)
+    y += 24
+    draw.text((40, y), "Sales tax", fill=INK, font=font(24))
+    draw.text((width - 40, y), tax, fill=INK, font=font(24), anchor="ra")
+    y += 60
+    draw.text((40, y), "TOTAL PKR", fill=INK, font=font(30))
+    if changed_total:
+        draw.rectangle((width - 260, y - 6, width - 30, y + 40), fill=(246, 246, 240))
+        # Pasted in by hand: a bigger size, off the line, and uneven gaps between the digits.
+        x = width - 250
+        for index, char in enumerate(total):
+            size = 30 if index < 3 else 38
+            draw.text((x, y + (0 if index < 3 else 9)), char, fill=(52, 52, 60), font=font(size))
+            x += int(font(size).getlength(char)) + (1 if index < 3 else 4 + index % 3 * 3)
+    else:
+        draw.text((width - 40, y), total, fill=INK, font=font(30), anchor="ra")
+    draw.text((width // 2, height - 80), "Paid by card. Thank you!", fill=SOFT, font=font(20), anchor="mm")
+    draw.text((width // 2, height - 50), "Made-up data for testing", fill=SOFT, font=font(16), anchor="mm")
+    details = PngInfo()
+    if changed_total:
+        details.add_text("Software", "Adobe Photoshop 27.1 (Macintosh)")
+    image.save(HERE / name, pnginfo=details, optimize=True)
+
+
 def main() -> None:
     # Souk Traders pays the November bill. The bank shows it on 5 December.
     proof(
@@ -77,6 +128,27 @@ def main() -> None:
         receiver="Northstar Labs",
         reference="55120983",
         note="Advance",
+    )
+    # Items and tax come to Rs 12,818, but the total says Rs 14,818.
+    receipt(
+        "23-gulshan-total-wrong.png",
+        shop="Gulshan Stationers",
+        when="11 Dec 2026",
+        number="GS-40417",
+        lines=[("Printer paper x5", "Rs 4,250"), ("Toner cartridge", "Rs 6,800")],
+        tax="Rs 1,768",
+        total="Rs 14,818",
+    )
+    # The total's digits drawn in later, and the file saved by an editing program.
+    receipt(
+        "24-printhub-changed-total.png",
+        shop="PrintHub Karachi",
+        when="13 Dec 2026",
+        number="PH-2291",
+        lines=[("Business cards x500", "Rs 7,500"), ("Flyers x200", "Rs 4,000")],
+        tax="Rs 2,070",
+        total="Rs 18,570",
+        changed_total=True,
     )
 
 

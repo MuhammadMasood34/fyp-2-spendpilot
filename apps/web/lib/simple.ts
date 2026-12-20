@@ -334,3 +334,21 @@ export function useRemovePayment() {
     onSuccess: () => refresh(),
   });
 }
+
+// The receipt check
+
+export type FileCheck = S["FileCheckOut"];
+
+export function useMarkChecked() {
+  const { header } = useHeader();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (documentId: string) =>
+      send(
+        api.POST("/v1/documents/{document_id}/checked", {
+          params: { header, path: { document_id: documentId } },
+        }),
+      ),
+    onSuccess: () => refresh(),
+  });
+}

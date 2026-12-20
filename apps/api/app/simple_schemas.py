@@ -127,6 +127,7 @@ class ReceiptView(BaseModel):
     failure: str | None
     can_save: bool
     is_owner: bool
+    check: "FileCheckOut | None" = None
 
 
 class ShareIn(Input):
@@ -291,6 +292,7 @@ class PaymentRow(BaseModel):
     bank: BankLine | None = None
     choices: list[BankLine] = []
     failure: str | None = None
+    check: "FileCheckOut | None" = None
 
 
 class PaymentsOut(BaseModel):
@@ -300,3 +302,24 @@ class PaymentsOut(BaseModel):
 
 class ChooseIn(Input):
     charge_id: UUID
+
+
+# The receipt check
+
+
+class CheckReason(BaseModel):
+    strong: bool
+    words: str
+
+
+class FileCheckOut(BaseModel):
+    """ "No problems found" (fine) or "Check this" (check), with reasons. Never blocks saving."""
+
+    state: Literal["fine", "check"]
+    reasons: list[CheckReason]
+    checked_by: str | None = None
+    checked_at: datetime | None = None
+
+
+ReceiptView.model_rebuild()
+PaymentRow.model_rebuild()

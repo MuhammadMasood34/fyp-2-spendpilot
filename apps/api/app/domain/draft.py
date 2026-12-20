@@ -86,3 +86,12 @@ class PaymentDraft(_Strict):
                 for key, value in self.model_dump().items()
             }
         )
+
+
+class LookDraft(_Strict):
+    """One cheap look at how a document is drawn. Only a hint: a person decides."""
+
+    fonts_differ: bool = Field(description="Some digits or words use a different font or size")
+    spacing_uneven: bool = Field(description="Some characters or numbers are spaced unevenly")
+    misaligned: bool = Field(description="Some text or numbers sit off the line or column")
+    where: str | None = Field(description="In a few words, where on the document, or null")

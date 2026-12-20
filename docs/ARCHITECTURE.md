@@ -76,6 +76,7 @@ Editable tables also have `version integer not null default 1`. Every edit adds 
 | `audit_events` | `actor_id`, `action`, `entity`, `entity_id`, `before jsonb`, `after jsonb` |
 | `finding_dismissals` | `key`, `dismissed_by`. From Phase 4C: a Money Finder finding a person put aside. `unique (org_id, key)`; deleted when brought back |
 | `payment_proofs` | From 20 Dec 2026. `document_id` (unique), `project_id`, `amount_minor`, `currency`, `paid_on`, `reference`, `sender`, `receiver`, `charge_id`, `chosen_by`, `version`. `charge_id` is the bank's money-in row that shows the money arrived: a trigger accepts only a negative charge from a statement import, and `unique (org_id, charge_id)` lets one bank row settle one payment. The app role may update only the read values and the link |
+| `file_checks` | From 20 Dec 2026, for the receipt check. `document_id` (unique), `facts jsonb` (instructions, hidden text, PDF changed after it was made, editing software, Content Credentials from a model; found once when the file is read), `look jsonb` (the cheap model's hint about fonts, spacing and alignment, uploads only), `checked_by`, `checked_at`, `version`. See `docs/FAKE-CHECK.md` |
 | `idempotency_keys` | `user_id`, `key`, `endpoint`, `request_hash`, `status_code`, `response jsonb`, `expires_at` |
 
 A person's correction is saved as an extraction too, with `provider` and `model` set to `person`. So the newest extraction's `confidence` always describes the receipt as it stands, and the history shows who read what.

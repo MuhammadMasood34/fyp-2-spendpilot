@@ -8,6 +8,7 @@ from fastapi import APIRouter, Query, Response
 
 from app.context import OrgCallerDep, OwnerDep
 from app.domain.statements import csv_text, plain_amount
+from app.file_checks import FileChecks
 from app.payments import Payments
 from app.simple import Simple
 from app.simple_schemas import (
@@ -16,6 +17,7 @@ from app.simple_schemas import (
     BankCheckOut,
     BillOut,
     ChooseIn,
+    FileCheckOut,
     HomeOut,
     NoReceiptIn,
     PaymentRow,
@@ -171,3 +173,14 @@ def remove_payment(document_id: UUID, caller: OwnerDep) -> PaymentsOut:
     """Set a proof aside. Its bank row is freed; the history keeps everything."""
     Payments(caller).remove(document_id)
     return Payments(caller).list()
+
+
+# The receipt check
+
+
+@router.post("/documents/{document_id}/checked")
+def mark_checked(document_id: UUID, caller: OwnerDep) -> FileCheckOut:
+    """ "I checked it": a person looked at the reasons. Saved in the history, nothing else."""
+    checks = FileChecks(caller)
+    checks.mark_checked(document_id)
+    return checks.out(document_id, [])

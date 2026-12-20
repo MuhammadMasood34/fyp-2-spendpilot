@@ -25,6 +25,7 @@ from app.models import (
     Document,
     DocumentEvent,
     Extraction,
+    FileCheck,
     FxRate,
     IdempotencyKey,
     Invitation,
@@ -63,6 +64,7 @@ type TenantModel = (
     | ClientStatement
     | ClientStatementLine
     | PaymentProof
+    | FileCheck
 )
 
 

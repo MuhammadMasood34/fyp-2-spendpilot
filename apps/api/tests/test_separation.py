@@ -352,6 +352,7 @@ RECEIPT_ENDPOINTS = [
     ("GET", "/v1/receipt-list", None),
     ("GET", "/v1/documents/{document}/plain", None),
 ]
+ORG_ENDPOINTS.append(("POST", "/v1/documents/{document}/checked", None))
 ONE_RECEIPT = [item for item in RECEIPT_ENDPOINTS if "{" in item[1]]
 
 

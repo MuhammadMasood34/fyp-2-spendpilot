@@ -25,6 +25,7 @@ from app.domain.overview import month_to_open
 from app.domain.statements import markup_of
 from app.domain.subscriptions import find as find_subscriptions
 from app.errors import ApiError, not_found
+from app.file_checks import FileChecks
 from app.models import Charge, Document, Project, Receipt
 from app.receipts import ReceiptBook
 from app.repositories.bank import CONFIRMED, PROPOSED
@@ -46,13 +47,14 @@ from app.repositories.simple import (
 from app.repositories.tenant import database_now
 from app.repositories.work import ClientRepository, ProjectRepository
 from app.review import receipt_out
-from app.schemas import ApproveIn, SplitIn, SplitMethod, SplitPartIn, SuggestionSource
+from app.schemas import ApproveIn, LineOut, SplitIn, SplitMethod, SplitPartIn, SuggestionSource
 from app.simple_schemas import (
     BankCheckOut,
     BankRow,
     BillOut,
     CostLine,
     DuplicateOf,
+    FileCheckOut,
     HistoryItem,
     HomeOut,
     Member,
@@ -99,6 +101,10 @@ PLAIN = {
     "invitation.accepted": "joined the company",
     "finding.dismissed": "marked a price rise as seen",
     "match.undone": "undid a bank match",
+    "document.checked": "checked a receipt the app asked about",
+    "payment.added": "added a client's payment proof",
+    "payment.arrived": "saw a client's payment arrive in the bank",
+    "payment.removed": "set aside a client's payment proof",
     "sample.reset": "reset the sample company",
 }
 LATEST = 4
@@ -404,7 +410,9 @@ class Simple:
         mine = self.bank.matches.of_receipt(receipt.id, CONFIRMED)
         booked_charge = mine[0][1] if mine else None
         if state == "done":
-            return self._done_view(base, receipt, booked_charge, currency)
+            done = self._done_view(base, receipt, booked_charge, currency)
+            done.check = self._check(document, receipt, out.lines, booked_charge)
+            return done
 
         unsure = [name for name in MUST_BE_CLEAR if not getattr(out.fields, name).clear]
         bank_amount: SignedMoney | None = None
@@ -436,7 +444,35 @@ class Simple:
             base.booked = None if estimate is None else self.money(estimate)
         self._suggest(base, receipt, document)
         base.can_save = state == "check" and not unsure
+        proposed = self.bank.charges.get(base.charge_id) if base.charge_id else None
+        base.check = self._check(document, receipt, out.lines, booked_charge or proposed)
         return base
+
+    def _check(
+        self,
+        document: Document,
+        receipt: Receipt,
+        lines: Sequence[LineOut],
+        charge: Charge | None,
+    ) -> FileCheckOut:
+        """The receipt check, with the bank payment it is matched to, if any."""
+        bank: tuple[int, int, bool] | None = None
+        if (
+            charge is not None
+            and not is_cash(charge)
+            and receipt.total_minor is not None
+            and charge.amount_minor > 0
+        ):
+            if receipt.currency == charge.currency:
+                bank = (receipt.total_minor, charge.amount_minor, False)
+            elif charge.currency == self.base.value:
+                expected = self.bank.estimate(
+                    receipt.total_minor, Currency(receipt.currency), charge.posted_on
+                )
+                if expected is not None:
+                    bank = (expected, charge.amount_minor, True)
+        amounts = [line.amount.amount_minor for line in lines if line.amount is not None]
+        return FileChecks(self.caller).for_receipt(document, receipt, amounts, bank)
 
     def _done_view(
         self, base: ReceiptView, receipt: Receipt, charge: Charge | None, currency: Currency

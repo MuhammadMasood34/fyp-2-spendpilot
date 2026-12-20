@@ -17,6 +17,7 @@ import {
 } from "@/lib/simple";
 import { useUploads } from "@/lib/uploads";
 import { Dialog, Failed, Head, Loading, day, longDay, projectColor, rs, useSay } from "./kit";
+import { CheckBox } from "./check";
 import { byProject } from "./order";
 import { ACCEPT_FILES } from "./shell";
 
@@ -264,6 +265,7 @@ function Payment({ row, again }: { row: PaymentRow; again: boolean }) {
             </span>
           </h1>
           <p className="lead">{explain({ ...row, state }, again)}</p>
+          {!again ? <CheckBox check={row.check} documentId={row.document_id} /> : null}
           {row.state === "reading" ? (
             <p style={{ display: "flex", gap: 12, alignItems: "center", marginTop: 18 }}>
               <span className="spin" /> Finding the amount, date and transaction ID.

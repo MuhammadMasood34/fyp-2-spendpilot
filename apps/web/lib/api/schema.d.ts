@@ -323,6 +323,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/documents/{document_id}/checked": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Checked
+         * @description "I checked it": a person looked at the reasons. Saved in the history, nothing else.
+         */
+        post: operations["mark_checked"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/documents/{document_id}/events": {
         parameters: {
             query?: never;
@@ -1867,6 +1887,13 @@ export interface components {
          * @enum {string}
          */
         ChargeStatus: "matched" | "to_confirm" | "no_receipt";
+        /** CheckReason */
+        CheckReason: {
+            /** Strong */
+            strong: boolean;
+            /** Words */
+            words: string;
+        };
         /** ChooseIn */
         ChooseIn: {
             /**
@@ -2122,6 +2149,23 @@ export interface components {
             tax: components["schemas"]["FieldOut"];
             total: components["schemas"]["FieldOut"];
             vendor: components["schemas"]["FieldOut"];
+        };
+        /**
+         * FileCheckOut
+         * @description "No problems found" (fine) or "Check this" (check), with reasons. Never blocks saving.
+         */
+        FileCheckOut: {
+            /** Checked At */
+            checked_at?: string | null;
+            /** Checked By */
+            checked_by?: string | null;
+            /** Reasons */
+            reasons: components["schemas"]["CheckReason"][];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "fine" | "check";
         };
         /**
          * FileOut
@@ -2629,6 +2673,7 @@ export interface components {
         PaymentRow: {
             amount: components["schemas"]["SignedMoney"] | null;
             bank?: components["schemas"]["BankLine"] | null;
+            check?: components["schemas"]["FileCheckOut"] | null;
             /**
              * Choices
              * @default []
@@ -3118,6 +3163,7 @@ export interface components {
             can_save: boolean;
             /** Charge Id */
             charge_id: string | null;
+            check?: components["schemas"]["FileCheckOut"] | null;
             /** Choices */
             choices: components["schemas"]["PaymentChoice"][];
             /**
@@ -6126,6 +6172,121 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocumentOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    mark_checked: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The organization to act in */
+                "X-Org-Id": string;
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileCheckOut"];
                 };
             };
             /** @description Unauthorized */

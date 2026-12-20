@@ -83,7 +83,7 @@ def tenant_tables(urls: Urls) -> list[str]:
 
 def test_every_tenant_table_has_org_id_and_row_level_security(urls: Urls) -> None:
     names = tenant_tables(urls)
-    assert len(names) == 24
+    assert len(names) == 25
     with psycopg.connect(urls.admin) as connection:
         for name in [*names, "users", "organizations"]:
             secured = connection.execute(
@@ -324,6 +324,7 @@ def test_the_app_role_has_only_the_access_it_needs(urls: Urls) -> None:
         "idempotency_keys": "DELETE INSERT SELECT",
         "finding_dismissals": "DELETE INSERT SELECT",
         "payment_proofs": "INSERT SELECT",
+        "file_checks": "INSERT SELECT",
         "vendors": "INSERT SELECT UPDATE",
         "documents": "INSERT SELECT UPDATE",
         "document_events": "INSERT SELECT",

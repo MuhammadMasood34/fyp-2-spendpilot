@@ -29,6 +29,7 @@ from app.domain.matching import AmountFit
 from app.domain.money import Currency, show_money
 from app.fx import NoRates, RateFinder
 from app.models import Document, Extraction, Receipt
+from app.reading.file_facts import gather
 from app.reading.prepare import JPEG, PDF, Prepared, UnusableFile, locate, prepare, sniff
 from app.reading.reader import (
     DocumentReader,
@@ -41,6 +42,7 @@ from app.reading.reader import (
 from app.reading.twice import read_twice_if_needed
 from app.receipts import ReceiptBook, found_copy
 from app.repositories.bank import PROPOSED
+from app.repositories.checks import FileCheckRepository
 from app.repositories.people import OrganizationRepository
 from app.repositories.receipts import (
     DocumentRepository,
@@ -68,6 +70,9 @@ class Work:
     monthly_limit_micros: int
     # Exchange rates for matching. Without a source nothing is fetched, as in tests.
     rates: RateFinder = field(default_factory=lambda: RateFinder(NoRates()))
+    # One cheap AI look at how each upload is drawn, for the receipt check. Off in tests and for
+    # the sample company, which make no model calls of their own.
+    look: bool = False
 
 
 @dataclass
@@ -136,7 +141,11 @@ class ReadDocument:
         content, prepared = self._open(path, name)
         if kind == "payment":
             self._payment(prepared, name)
-            return
+        else:
+            self._receipt(content, prepared, name)
+        self._look(prepared)
+
+    def _receipt(self, content: bytes, prepared: Prepared, name: str) -> None:
         context = self._context(prepared)
         first = self._first(content, prepared, context, name)
         second = _Second()
@@ -244,12 +253,38 @@ class ReadDocument:
                 self._work.storage.save(page_path(path, number), page, JPEG)
         detail = f", {pages} pages" if pages > 1 else ""
         turned = " and turned it upright" if prepared.turned else ""
+        facts = gather(content, prepared.page_text)
         with self._transaction() as session:
             document = self._mine(session)
             if document is not None:
                 document.image_hash = prepared.image_hash
+            FileCheckRepository(session, self._org_id).save_facts(self._id, facts)
             self._event(session, "opened", f"Opened {name}{detail}{turned}", _since(started))
         return content, prepared
+
+    def _look(self, prepared: Prepared) -> None:
+        """The AI look for the receipt check. Only a hint, so any failure just leaves it out."""
+        if not self._work.look:
+            return
+        with self._transaction() as session:
+            checks = FileCheckRepository(session, self._org_id)
+            if checks.has_look(self._id):
+                return
+            spent = ExtractionRepository(session, self._org_id).spent_this_month_micros()
+        reader = self._work.reader
+        if spent + reader.worst_cost_micros(prepared.pages[:1], ReadHints()) > (
+            self._work.monthly_limit_micros
+        ):
+            return
+        try:
+            found, _ = reader.look(prepared.pages)
+        except (ReaderUnavailable, SpendingLimitReached) as problem:
+            log.warning("No AI look: %s", problem)
+            return
+        if found is None:
+            return
+        with self._transaction() as session:
+            FileCheckRepository(session, self._org_id).save_look(self._id, found.model_dump())
 
     def _context(self, prepared: Prepared) -> Context:
         with self._transaction() as session:
