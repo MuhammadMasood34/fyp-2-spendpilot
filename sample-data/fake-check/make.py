@@ -137,11 +137,12 @@ def main() -> None:
         reference="55120983",
         note="Advance",
     )
-    # Harbor Health pays the December invoice for Harbor Clinics: Modelyard Rs 86,520 and
-    # Cloudharbor Rs 185,107 with a 10% fee. The bank shows it on 16 December. For the demo.
+    # Harbor Health pays the December invoice for Harbor Clinics, as made in the demo: Modelyard
+    # Rs 86,520 and 40% of Cloudharbor (Rs 74,042.80), with a 10% fee. The bank shows it on
+    # 16 December.
     proof(
         "25-paynest-harbor-paid.png",
-        amount="Rs 298,789.70",
+        amount="Rs 176,619.08",
         when="16 Dec 2026, 10:05 AM",
         sender="Harbor Health",
         receiver="Northstar Labs",
@@ -151,8 +152,8 @@ def main() -> None:
     # The same screen with the amount typed over and another ID: no bank row shows it.
     proof(
         "26-paynest-harbor-edited.png",
-        amount="Rs 298,789.70",
-        edited_amount="Rs 398,789.70",
+        amount="Rs 176,619.08",
+        edited_amount="Rs 276,619.08",
         when="16 Dec 2026, 10:05 AM",
         sender="Harbor Health",
         receiver="Northstar Labs",

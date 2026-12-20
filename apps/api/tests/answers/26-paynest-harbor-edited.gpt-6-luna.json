@@ -4,11 +4,11 @@
   "billing": {
     "payer": "openai"
   },
-  "completed_at": 1797729809,
-  "created_at": 1797729808,
+  "completed_at": 1797731952,
+  "created_at": 1797731951,
   "error": null,
   "frequency_penalty": 0.0,
-  "id": "resp_006feac4c4332486016b272e109d1887d083c1634cf0a72319",
+  "id": "resp_03a6ddbff365b7d0016b27366f27cc87d0a36e443490d640e9",
   "image": {
     "context_compression": "disabled"
   },
@@ -26,11 +26,11 @@
         {
           "annotations": [],
           "logprobs": [],
-          "text": "{\"kind\":\"payment\",\"amount\":\"Rs 398,789.70\",\"currency\":\"Rs\",\"paid_on\":\"2026-12-16\",\"reference\":\"77310482\",\"sender\":\"Harbor Health\",\"receiver\":\"Northstar Labs\"}",
+          "text": "{\"kind\":\"payment\",\"amount\":\"Rs 276,619.08\",\"currency\":\"Rs\",\"paid_on\":\"2026-12-16\",\"reference\":\"77310482\",\"sender\":\"Harbor Health\",\"receiver\":\"Northstar Labs\"}",
           "type": "output_text"
         }
       ],
-      "id": "msg_006feac4c4332486016b272e118fcc87d09ead25748f8e7780",
+      "id": "msg_03a6ddbff365b7d0016b27366f91c487d0b462cc2743917058",
       "phase": "final_answer",
       "role": "assistant",
       "status": "completed",

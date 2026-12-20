@@ -3,7 +3,7 @@ in the bank pays one. A payment screenshot alone never does."""
 
 from typing import Any
 
-import pypdfium2 as pdfium  # type: ignore[import-untyped]
+import pypdfium2 as pdfium
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
