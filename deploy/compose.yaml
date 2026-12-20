@@ -1,0 +1,113 @@
+name: spendpilot
+
+x-runtime: &runtime
+  restart: unless-stopped
+  logging:
+    driver: local
+  security_opt:
+    - no-new-privileges:true
+
+x-backend-env: &backend-env
+  NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?Set the Supabase project URL}
+  CORS_ORIGINS: ${SPENDPILOT_ORIGIN:?Set the website origin}
+  LLM_LEDGER_FILE: /var/lib/spendpilot/openai-spending.jsonl
+  LLM_LEDGER_LIMIT_USD: ${LLM_LEDGER_LIMIT_USD:-2}
+
+x-app-env: &app-env
+  path: ${SPENDPILOT_CONFIG_DIR:?Set the absolute configuration directory}/app.env
+  format: raw
+
+x-web-env: &web-env
+  NEXT_PUBLIC_API_URL: ${SPENDPILOT_ORIGIN:?Set the website origin}
+  NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?Set the Supabase project URL}
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:?Set the Supabase publishable key}
+
+services:
+  web:
+    <<: *runtime
+    image: spendpilot-web:local
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+      args: *web-env
+    environment: *web-env
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/sign-in').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 25s
+
+  api:
+    <<: *runtime
+    image: spendpilot-api:local
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    env_file: [*app-env]
+    environment:
+      <<: *backend-env
+      DEPLOYMENT_USER_IDS_FILE: /run/spendpilot/approved-user-ids.txt
+    volumes:
+      - type: bind
+        source: ${SPENDPILOT_CONFIG_DIR:?Set the absolute configuration directory}/approved-user-ids.txt
+        target: /run/spendpilot/approved-user-ids.txt
+        read_only: true
+        bind:
+          create_host_path: false
+      - llm-ledger:/var/lib/spendpilot
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=4).close()"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  worker:
+    <<: *runtime
+    image: spendpilot-api:local
+    pull_policy: never
+    command: [python, -m, app.worker]
+    env_file: [*app-env]
+    environment: *backend-env
+    volumes:
+      - llm-ledger:/var/lib/spendpilot
+    depends_on:
+      api:
+        condition: service_healthy
+
+  caddy:
+    <<: *runtime
+    image: caddy:2.11-alpine
+    environment:
+      PUBLIC_IPV4: ${PUBLIC_IPV4:?Set the EC2 public IPv4 address}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+
+  release:
+    profiles: [release]
+    image: spendpilot-api:local
+    pull_policy: never
+    command: [python, -m, app.check_setup]
+    env_file:
+      - *app-env
+      - path: ${SPENDPILOT_CONFIG_DIR:?Set the absolute configuration directory}/release.env
+        format: raw
+    environment:
+      <<: *backend-env
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:?Set the Supabase publishable key}
+
+volumes:
+  llm-ledger:
+  caddy-data:
+  caddy-config:

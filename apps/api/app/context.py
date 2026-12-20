@@ -65,6 +65,13 @@ def _identify(
     if credentials is None:
         raise ApiError(401, "not_signed_in", "Sign in to continue.")
     identity = request.app.state.verifier.verify(credentials.credentials)
+    allowed_user_ids = request.app.state.deployment_user_ids
+    if allowed_user_ids is not None and identity.auth_id not in allowed_user_ids:
+        raise ApiError(
+            403,
+            "not_on_the_list",
+            "This deployment is shared with approved accounts. Ask the owner for access.",
+        )
     found = identify(session, identity.auth_id, org_id)
     if found is None or found[0].email != identity.email:
         # Their first visit, or they changed their address. Both are rare.

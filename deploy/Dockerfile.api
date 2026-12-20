@@ -1,0 +1,23 @@
+FROM python:3.13-slim-bookworm
+
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    UV_PYTHON_DOWNLOADS=never \
+    PATH="/srv/spendpilot/apps/api/.venv/bin:${PATH}"
+
+WORKDIR /srv/spendpilot/apps/api
+COPY apps/api/pyproject.toml apps/api/uv.lock ./
+RUN uv sync --frozen --no-dev
+COPY apps/api/alembic.ini ./
+COPY apps/api/app ./app
+COPY apps/api/migrations ./migrations
+COPY apps/api/tests/answers ./tests/answers
+COPY sample-data /srv/spendpilot/sample-data
+
+RUN groupadd --gid 10001 spendpilot \
+    && useradd --uid 10001 --gid 10001 --no-create-home spendpilot \
+    && install -d -o spendpilot -g spendpilot /var/lib/spendpilot
+USER 10001:10001
+
+CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]

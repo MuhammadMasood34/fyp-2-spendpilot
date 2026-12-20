@@ -7,6 +7,7 @@ import os
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
+from uuid import UUID
 
 from pydantic import Field, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -51,6 +52,7 @@ class Settings(_FromEnv):
     sign_up_emails_file: Path | None = Field(default=None, alias="SIGN_UP_EMAILS_FILE")
     # The Gmail inbox for receipts by email. Empty hides the address from the Receipts screen.
     mail_address: str | None = Field(default=None, alias="MAIL_ADDRESS")
+    deployment_user_ids_file: Path | None = Field(default=None, alias="DEPLOYMENT_USER_IDS_FILE")
 
     @property
     def allowed_origins(self) -> list[str]:
@@ -138,3 +140,16 @@ def allowed_emails(path: Path | None) -> frozenset[str] | None:
     return frozenset(
         line.strip().lower() for line in lines if line.strip() and not line.startswith("#")
     )
+
+
+def deployment_user_ids(path: Path | None) -> frozenset[UUID] | None:
+    """Load the deployment's Supabase user IDs once, before the API starts."""
+    if path is None:
+        return None
+    try:
+        lines = (line.strip() for line in path.read_text(encoding="utf-8-sig").splitlines())
+        return frozenset(UUID(line) for line in lines if line and not line.startswith("#"))
+    except (OSError, ValueError):
+        raise SetupError(
+            "DEPLOYMENT_USER_IDS_FILE must be a readable file with one Supabase user ID per line."
+        ) from None
