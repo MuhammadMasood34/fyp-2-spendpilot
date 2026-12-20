@@ -16,6 +16,7 @@ from app.approvals import Approvals
 from app.bank import APPROVED, MUST_BE_CLEAR, Bank, is_cash, is_waiting
 from app.context import OrgCaller
 from app.domain.bank_text import cleaned
+from app.domain.budget import budget_state
 from app.domain.dates import today_in
 from app.domain.forecast import month_after
 from app.domain.kinds import kind_of
@@ -359,6 +360,11 @@ class Simple:
             ),
             latest=[row for row in saved if row.on and first <= row.on < after][:LATEST],
             flags=[flag for flag in bank.flags if flag.state == "open"][:HOME_FLAGS],
+            budgets=[
+                project
+                for project in self.project_costs(first).projects
+                if project.budget_state in ("close", "over")
+            ],
         )
 
     def _kinds_of_charges(self, lines: Iterable[BookedLine]) -> dict[UUID, str]:
@@ -895,6 +901,8 @@ class Simple:
             client_name=clients.get(project.client_id) if project.client_id else None,
             spent=self.money(spent),
             budget=self.money(project.budget_minor) if project.budget_minor else None,
+            budget_state=budget_state(spent, project.budget_minor),
+            version=project.version,
         )
 
     def project_cost(self, project_id: UUID, chosen: date | None) -> ProjectCostOut:

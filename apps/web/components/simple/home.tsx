@@ -26,6 +26,20 @@ export function HomeScreen() {
   const data = home.data;
   const bars = by === "project" ? data.by_project : data.by_type;
   const most = Math.max(1, ...bars.map((bar) => bar.amount.amount_minor));
+  // One short list: over budget first, then close to budget, then payments to check. At most 3.
+  const budgetWords = (project: (typeof data.budgets)[number]) =>
+    project.budget_state === "over"
+      ? `${project.name}: Over budget. ${rs(project.spent)} spent of ${rs(project.budget)}.`
+      : `${project.name}: Close to budget. ${rs(project.spent)} spent of ${rs(project.budget)}.`;
+  const needs = [
+    ...data.budgets
+      .filter((project) => project.budget_state === "over")
+      .map((project) => ({ key: project.project_id, href: `/projects/${project.project_id}`, words: budgetWords(project) })),
+    ...data.budgets
+      .filter((project) => project.budget_state === "close")
+      .map((project) => ({ key: project.project_id, href: `/projects/${project.project_id}`, words: budgetWords(project) })),
+    ...data.flags.map((flag) => ({ key: flag.id, href: "/bank?tab=check", words: `${flag.name}: ${flag.words}` })),
+  ].slice(0, 3);
   const nothingToDo = !data.to_check && !data.missing && !data.now_on_statement && !data.price_rise;
   return (
     <>
@@ -67,14 +81,12 @@ export function HomeScreen() {
         ) : null}
         {nothingToDo ? <p className="fine">All done for {monthName(data.month)}.</p> : null}
       </section>
-      {data.flags.length ? (
+      {needs.length ? (
         <section>
           <h2>Needs checking</h2>
-          {data.flags.map((flag) => (
-            <Link className="todo" href="/bank?tab=check" key={flag.id}>
-              <span>
-                {flag.name}: {flag.words}
-              </span>
+          {needs.map((item) => (
+            <Link className="todo" href={item.href} key={item.key}>
+              <span>{item.words}</span>
               <span>Look</span>
             </Link>
           ))}

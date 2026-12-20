@@ -2454,6 +2454,11 @@ export interface components {
         };
         /** HomeOut */
         HomeOut: {
+            /**
+             * Budgets
+             * @default []
+             */
+            budgets: components["schemas"]["ProjectCost"][];
             /** By Project */
             by_project: components["schemas"]["Slice"][];
             /** By Type */
@@ -3054,6 +3059,8 @@ export interface components {
         /** ProjectCost */
         ProjectCost: {
             budget: components["schemas"]["SignedMoney"] | null;
+            /** Budget State */
+            budget_state?: ("fine" | "close" | "over") | null;
             /** Client Name */
             client_name: string | null;
             /** Color Slot */
@@ -3066,6 +3073,11 @@ export interface components {
              */
             project_id: string;
             spent: components["schemas"]["SignedMoney"];
+            /**
+             * Version
+             * @default 1
+             */
+            version: number;
         };
         /** ProjectCostOut */
         ProjectCostOut: {

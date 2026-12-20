@@ -165,3 +165,8 @@ def test_the_demo_proofs_one_arrives_and_the_edited_one_is_not_in_the_bank(
         "25-paynest-harbor-paid.png": "arrived",
         "26-paynest-harbor-edited.png": "not_in_bank",
     }
+
+
+def test_the_office_is_close_to_its_budget_on_home(visitor: Person) -> None:
+    budgets = visitor.get("/v1/home").json()["budgets"]
+    assert [(item["name"], item["budget_state"]) for item in budgets] == [("Our office", "close")]

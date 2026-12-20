@@ -2251,6 +2251,14 @@
       },
       "HomeOut": {
         "properties": {
+          "budgets": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ProjectCost"
+            },
+            "title": "Budgets",
+            "type": "array"
+          },
           "by_project": {
             "items": {
               "$ref": "#/components/schemas/Slice"
@@ -3883,6 +3891,22 @@
               }
             ]
           },
+          "budget_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fine",
+                  "close",
+                  "over"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget State"
+          },
           "client_name": {
             "anyOf": [
               {
@@ -3916,6 +3940,11 @@
           },
           "spent": {
             "$ref": "#/components/schemas/SignedMoney"
+          },
+          "version": {
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [

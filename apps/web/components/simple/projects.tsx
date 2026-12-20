@@ -6,7 +6,7 @@ import type { components } from "@/lib/api/schema";
 import { messageOf } from "@/lib/api/errors";
 import { parseMoney } from "@/lib/money";
 import { useOrganization } from "@/lib/organization";
-import { useCreateClient, useCreateProject } from "@/lib/queries";
+import { useCreateClient, useCreateProject, useEditProject } from "@/lib/queries";
 import {
   type Invoice,
   useBill,
@@ -79,7 +79,8 @@ export function ProjectsScreen() {
                 </span>
                 <div className="big n">{rs(project.spent)}</div>
                 <small className="g" style={budget?.over ? { color: "var(--bad)" } : undefined}>
-                  {budget ? (budget.over ? `${rs(budget.gap)} over budget` : `${rs(budget.gap)} left`) : "No budget"}
+                  {budget ? (budget.over ? `Over budget by ${rs(budget.gap)}` : `${rs(budget.gap)} left`) : "No budget"}
+                  {project.budget_state === "close" ? ". Close to budget" : ""}
                 </small>
                 {budget ? (
                   <div className="bar" style={{ ...projectColor(project.color_slot), marginTop: 14 }}>
@@ -155,6 +156,7 @@ function NewProject({ onClose }: { onClose: () => void }) {
 export function ProjectScreen({ projectId }: { projectId: string }) {
   const cost = useProjectCost(projectId);
   const [billing, setBilling] = useState(false);
+  const [budgeting, setBudgeting] = useState(false);
   const back = (
     <Link className="lk" href="/projects">
       All projects
@@ -196,16 +198,30 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
             <i style={{ width: budget.width }} />
           </div>
           <p className="g" style={{ marginTop: 8 }}>
-            {budget.over ? (
+            {project.budget_state === "over" ? (
               <>
-                <span style={{ color: "var(--bad)" }}>{rs(budget.gap)} over</span> the {rs(project.budget)} budget
+                <span className="tag b">Over budget.</span> {rs(project.spent)} spent of the {rs(project.budget)} budget,{" "}
+                {rs(budget.gap)} over.
               </>
             ) : (
-              `${rs(budget.gap)} left of the ${rs(project.budget)} budget`
-            )}
+              <>
+                {project.budget_state === "close" ? <span className="tag w">Close to budget. </span> : null}
+                {rs(project.spent)} spent of the {rs(project.budget)} budget, {rs(budget.gap)} left.
+              </>
+            )}{" "}
+            <button className="lk" onClick={() => setBudgeting(true)}>
+              Change budget
+            </button>
           </p>
         </>
-      ) : null}
+      ) : (
+        <p className="g">
+          No purchase budget.{" "}
+          <button className="lk" onClick={() => setBudgeting(true)}>
+            Set a budget
+          </button>
+        </p>
+      )}
       {project.client_name ? <ProjectMoney projectId={projectId} /> : null}
       <section>
         <h2>Receipts</h2>
@@ -238,7 +254,58 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
         )}
       </section>
       {billing ? <Bill projectId={projectId} onClose={() => setBilling(false)} /> : null}
+      {budgeting ? <ChangeBudget project={project} onClose={() => setBudgeting(false)} /> : null}
     </>
+  );
+}
+
+function ChangeBudget({ project, onClose }: { project: ProjectCost; onClose: () => void }) {
+  const edit = useEditProject();
+  const refresh = useRefresh();
+  const { base_currency: currency } = useOrganization();
+  const say = useSay();
+  const [problem, setProblem] = useState("");
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const typed = String(new FormData(event.currentTarget).get("budget") ?? "").trim();
+    const budget = typed ? parseMoney(typed, currency) : null;
+    if (budget === undefined) return setProblem("Write the budget as a number, such as 150000.");
+    try {
+      await edit.mutateAsync({ projectId: project.project_id, body: { version: project.version, budget } });
+      await refresh();
+      say(budget ? "Budget saved" : "Budget removed");
+      onClose();
+    } catch (error) {
+      setProblem(messageOf(error));
+    }
+  }
+  return (
+    <Dialog title={`Budget for ${project.name}`} onClose={onClose}>
+      <form onSubmit={(event) => void submit(event)}>
+        <p className="g">
+          What you plan to spend on purchases each month. We say “Close to budget” from 80%. Nothing is ever blocked.
+        </p>
+        <label style={{ display: "grid", gap: 6, marginTop: 12 }}>
+          Monthly budget <span className="g">({currency}, leave empty for none)</span>
+          <input
+            type="text"
+            name="budget"
+            inputMode="decimal"
+            defaultValue={project.budget ? String(project.budget.amount_minor / 100) : ""}
+            placeholder="150000"
+          />
+        </label>
+        {problem ? <p className="err">{problem}</p> : null}
+        <div className="ft">
+          <button className="btn p" disabled={edit.isPending}>
+            {edit.isPending ? "Saving…" : "Save"}
+          </button>
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 

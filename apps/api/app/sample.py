@@ -134,12 +134,13 @@ class SampleProject:
     headcount: int | None
 
 
-# Budgets in paisa: Rs 220,000, Rs 150,000, Rs 120,000 and Rs 80,000.
+# Monthly purchase budgets in paisa: Rs 220,000, Rs 150,000, Rs 120,000 and Rs 25,000. The
+# office spends Rs 21,140 in December, 85% of its budget: "Close to budget".
 PROJECTS = (
     SampleProject("Harbor Clinics", "Harbor Health", 22_000_000, 4),
     SampleProject("Fleetline", "Fleetline Logistics", 15_000_000, 3),
     SampleProject("Souk Market", "Souk Traders", 12_000_000, 2),
-    SampleProject(OFFICE, None, 8_000_000, 3),
+    SampleProject(OFFICE, None, 2_500_000, 3),
 )
 
 

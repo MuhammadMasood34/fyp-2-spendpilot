@@ -88,6 +88,8 @@ class HomeOut(BaseModel):
     latest: list[ReceiptRow]
     flags: list[FlagOut] = []
     """At most three open payment flags."""
+    budgets: "list[ProjectCost]" = []
+    """Projects close to or over their purchase budget this month."""
 
 
 class PaymentChoice(BaseModel):
@@ -201,6 +203,9 @@ class ProjectCost(BaseModel):
     client_name: str | None
     spent: SignedMoney
     budget: SignedMoney | None
+    budget_state: Literal["fine", "close", "over"] | None = None
+    """Close to budget from 80%, over budget above 100%. Never blocks saving."""
+    version: int = 1
 
 
 class ProjectCostsOut(BaseModel):
@@ -414,3 +419,4 @@ class FileCheckOut(BaseModel):
 
 ReceiptView.model_rebuild()
 PaymentRow.model_rebuild()
+HomeOut.model_rebuild()
