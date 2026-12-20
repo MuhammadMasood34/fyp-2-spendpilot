@@ -1,0 +1,20 @@
+{
+	default_sni {$PUBLIC_IPV4}
+}
+
+https://{$PUBLIC_IPV4} {
+	tls {
+		issuer acme {
+			dir https://acme-v02.api.letsencrypt.org/directory
+			profile shortlived
+		}
+	}
+
+	handle /v1/* {
+		reverse_proxy api:8000
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}

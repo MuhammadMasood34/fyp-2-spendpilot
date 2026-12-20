@@ -18,6 +18,8 @@ make dev                # http://localhost:3000
 
 `make check` runs every lint, type check and test. It needs Docker but no `.env`.
 
+For an AWS demo deployment, see [Deploy SpendPilot on EC2](deploy/README.md).
+
 ## What is here
 
 | Path | What it is |

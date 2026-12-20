@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.routing import APIRoute
 
 from app.auth import TokenVerifier
-from app.config import Settings, load_settings
+from app.config import Settings, deployment_user_ids, load_settings
 from app.db import check_database, make_engine, make_sessions
 from app.domain.statement import MAX_BYTES
 from app.errors import ErrorBody, install_error_handlers, respond
@@ -45,6 +45,7 @@ def _operation_id(route: APIRoute) -> str:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
+    allowed_user_ids = deployment_user_ids(settings.deployment_user_ids_file)
     engine = make_engine(settings.database_url.get_secret_value(), variable=VARIABLE)
 
     @asynccontextmanager
@@ -70,6 +71,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.rates = rate_finder(settings.fx_rates_url)
     app.state.verifier = TokenVerifier(settings.token_issuer)
     app.state.sign_up_file = settings.sign_up_emails_file
+    app.state.deployment_user_ids = allowed_user_ids
 
     install_error_handlers(app)
 
