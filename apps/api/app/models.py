@@ -480,10 +480,19 @@ class ClientStatement(Tenant, Base):
             name="fk_client_statements_project",
         ),
         Index("ix_client_statements_org_id_project_id", "org_id", "project_id", "period"),
+        Index(
+            "uq_client_statements_org_id_number",
+            "org_id",
+            "number",
+            unique=True,
+            postgresql_where=text("number is not null"),
+        ),
     )
 
     project_id: Mapped[UUID]
     period: Mapped[date]
+    # An invoice's number, unique in the company. Set when it is made from the client bill.
+    number: Mapped[int | None]
     state: Mapped[str] = mapped_column(server_default=text("'draft'"))
     markup_bp: Mapped[int]
     total_minor: Mapped[int | None] = mapped_column(BigInteger)
@@ -539,6 +548,12 @@ class PaymentProof(Tenant, Base):
             postgresql_where=text("charge_id is not null"),
         ),
         Index("ix_payment_proofs_org_id_created_at", "org_id", "created_at"),
+        ForeignKeyConstraint(
+            ["org_id", "statement_id"],
+            ["client_statements.org_id", "client_statements.id"],
+            name="fk_payment_proofs_statement",
+        ),
+        Index("ix_payment_proofs_org_id_statement_id", "org_id", "statement_id"),
     )
 
     document_id: Mapped[UUID]
@@ -552,6 +567,8 @@ class PaymentProof(Tenant, Base):
     charge_id: Mapped[UUID | None]
     chosen_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
     version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+    # The invoice this payment is for, if a person linked one.
+    statement_id: Mapped[UUID | None]
 
 
 class FileCheck(Tenant, Base):

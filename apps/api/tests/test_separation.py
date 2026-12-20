@@ -354,6 +354,13 @@ RECEIPT_ENDPOINTS = [
 ]
 ORG_ENDPOINTS.append(("POST", "/v1/documents/{document}/checked", None))
 ORG_ENDPOINTS.append(("POST", "/v1/payment-flags/{charge}/decide", {"decision": "fine"}))
+ORG_ENDPOINTS += [
+    ("GET", "/v1/projects/{project}/invoices", None),
+    ("POST", "/v1/projects/{project}/invoices", {"fee_percent": 0}),
+    ("POST", "/v1/invoices/{statement}/cancel", {"version": 1}),
+    ("GET", "/v1/invoices/{statement}/pdf", None),
+    ("POST", "/v1/payments/{document}/invoice", {"statement_id": None}),
+]
 ONE_RECEIPT = [item for item in RECEIPT_ENDPOINTS if "{" in item[1]]
 
 

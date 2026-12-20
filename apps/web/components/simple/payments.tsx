@@ -7,6 +7,7 @@ import { messageOf } from "@/lib/api/errors";
 import { useProjects } from "@/lib/queries";
 import {
   useChoosePayment,
+  useLinkInvoice,
   usePayment,
   usePayments,
   useReceiptFile,
@@ -328,6 +329,7 @@ function Payment({ row, again }: { row: PaymentRow; again: boolean }) {
               {choose.isError ? <p className="err">{messageOf(choose.error)}</p> : null}
             </div>
           ) : null}
+          {!again && state !== "reading" && state !== "failed" ? <ForInvoice row={row} /> : null}
           {!again && state !== "arrived" && state !== "reading" ? (
             <div className="ft">
               <button
@@ -350,5 +352,49 @@ function Payment({ row, again }: { row: PaymentRow; again: boolean }) {
         </div>
       </div>
     </>
+  );
+}
+
+function ForInvoice({ row }: { row: PaymentRow }) {
+  const link = useLinkInvoice();
+  const say = useSay();
+  const suggested = row.invoices.find((item) => item.suggested && item.id !== row.invoice_id);
+  if (!row.invoice_id && row.invoices.length === 0) return null;
+  const save = (invoiceId: string | null) =>
+    link.mutate(
+      { documentId: row.document_id, invoiceId },
+      { onSuccess: (saved) => say(saved.invoice_label ? `Linked to ${saved.invoice_label}` : "No invoice linked") },
+    );
+  return (
+    <div style={{ marginTop: 18 }}>
+      <div className="f">
+        <span className="g">Invoice</span>
+        <select
+          aria-label="Invoice this payment is for"
+          value={row.invoice_id ?? ""}
+          disabled={link.isPending}
+          onChange={(event) => save(event.target.value || null)}
+        >
+          <option value="">None</option>
+          {row.invoices.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.label}, {rs(item.left)} left
+            </option>
+          ))}
+        </select>
+      </div>
+      {suggested ? (
+        <p className="nt" style={{ marginTop: 10 }}>
+          This payment is exactly what is left on {suggested.label}.{" "}
+          <button className="lk" disabled={link.isPending} onClick={() => save(suggested.id)}>
+            Link it
+          </button>
+        </p>
+      ) : null}
+      <p className="g" style={{ marginTop: 8 }}>
+        An invoice counts as paid only when the money is in your bank statement.
+      </p>
+      {link.isError ? <p className="err">{messageOf(link.error)}</p> : null}
+    </div>
   );
 }

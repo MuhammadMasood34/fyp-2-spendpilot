@@ -7,6 +7,7 @@ import pytest
 
 from app import sample
 from tests.conftest import MakePerson, Person, Urls
+from tests.desk import SAMPLES, Desk
 from tests.test_reading import rows
 
 
@@ -132,3 +133,35 @@ def test_the_payment_check_flags_one_example_of_each_rule_and_no_normal_payment(
         "Greenleaf Wholesale",
         "Skyline Imports",
     ]
+
+
+def test_it_has_a_paid_and_an_unpaid_invoice(visitor: Person) -> None:
+    projects = {item["name"]: item["id"] for item in visitor.get("/v1/projects").json()["items"]}
+    souk = visitor.get(f"/v1/projects/{projects['Souk Market']}/invoices").json()
+    fleetline = visitor.get(f"/v1/projects/{projects['Fleetline']}/invoices").json()
+    assert [(item["label"], item["state"]) for item in souk["invoices"]] == [("INV-0001", "paid")]
+    assert souk["invoices"][0]["total"]["amount_minor"] == 2_296_360
+    assert souk["client_paid"]["amount_minor"] == 2_296_360
+    assert [(item["label"], item["state"]) for item in fleetline["invoices"]] == [
+        ("INV-0002", "unpaid")
+    ]
+
+
+def test_the_demo_proofs_one_arrives_and_the_edited_one_is_not_in_the_bank(
+    visitor: Person, desk: Desk
+) -> None:
+    projects = {item["name"]: item["id"] for item in visitor.get("/v1/projects").json()["items"]}
+    states = {}
+    for name in ("25-paynest-harbor-paid.png", "26-paynest-harbor-edited.png"):
+        content = (SAMPLES / "fake-check" / name).read_bytes()
+        added = desk.add(
+            visitor, name, content, kind="payment", project_id=projects["Harbor Clinics"]
+        )
+        assert added.status_code == 201, added.text
+        document_id = added.json()["document"]["id"]
+        desk.read(visitor, document_id, name)
+        states[name] = visitor.get(f"/v1/payments/{document_id}").json()["state"]
+    assert states == {
+        "25-paynest-harbor-paid.png": "arrived",
+        "26-paynest-harbor-edited.png": "not_in_bank",
+    }

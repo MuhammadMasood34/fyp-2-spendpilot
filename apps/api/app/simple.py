@@ -45,6 +45,7 @@ from app.repositories.simple import (
     DocumentFacts,
     SimpleRepository,
 )
+from app.repositories.splits import StatementRepository
 from app.repositories.tenant import database_now
 from app.repositories.work import ClientRepository, ProjectRepository
 from app.review import receipt_out
@@ -106,6 +107,9 @@ PLAIN = {
     "payment.added": "added a client's payment proof",
     "payment.arrived": "saw a client's payment arrive in the bank",
     "payment.removed": "set aside a client's payment proof",
+    "invoice.created": "created an invoice",
+    "invoice.cancelled": "cancelled an invoice",
+    "payment.invoice": "linked a client's payment to an invoice",
     "payment_flag.fine": "said a bank payment the app asked about is fine",
     "payment_flag.not_ours": "said a bank payment was not the company's",
     "sample.reset": "reset the sample company",
@@ -893,19 +897,12 @@ class Simple:
             budget=self.money(project.budget_minor) if project.budget_minor else None,
         )
 
-    def project_cost(
-        self, project_id: UUID, chosen: date | None, leave_out: set[UUID] | None = None
-    ) -> ProjectCostOut:
-        """leave_out: charges kept off the client's bill, because a person said "Not ours"."""
+    def project_cost(self, project_id: UUID, chosen: date | None) -> ProjectCostOut:
         project = self.projects_cache.get(project_id)
         if project is None:
             raise not_found("project")
         first, after = self.month(chosen)
-        lines = [
-            line
-            for line in self.counted(first, after)
-            if line.project_id == project_id and line.charge.id not in (leave_out or set())
-        ]
+        lines = [line for line in self.counted(first, after) if line.project_id == project_id]
         return ProjectCostOut(
             month=first,
             project=self._cost(project, sum(line.amount_minor for line in lines), self._clients()),
@@ -927,19 +924,39 @@ class Simple:
             for line in lines
         ]
 
+    def bill_lines(self, project_id: UUID, first: date, after: date) -> list[BookedLine]:
+        """What the client is billed for: the project's counted costs of those days, less
+        payments a person said were not ours and costs an invoice already holds."""
+        not_ours = PaymentFlags(self.caller).not_ours()
+        taken = StatementRepository(self.session, self.org_id).taken_line_ids(uuid4())
+        return [
+            line
+            for line in self.counted(first, after)
+            if line.project_id == project_id
+            and line.charge.id not in not_ours
+            and line.line_id not in taken
+        ]
+
     def bill(self, project_id: UUID, chosen: date | None, fee_percent: int) -> BillOut:
-        cost = self.project_cost(project_id, chosen, leave_out=PaymentFlags(self.caller).not_ours())
-        subtotal = sum(line.amount.amount_minor for line in cost.lines)
+        project = self.projects_cache.get(project_id)
+        if project is None:
+            raise not_found("project")
+        first, after = self.month(chosen)
+        lines = self.bill_lines(project_id, first, after)
+        everything = [line for line in self.counted(first, after) if line.project_id == project_id]
+        held = StatementRepository(self.session, self.org_id).taken_line_ids(uuid4())
+        subtotal = sum(line.amount_minor for line in lines)
         fee = markup_of(subtotal, fee_percent * 100)
         return BillOut(
-            month=cost.month,
-            project=cost.project.name,
-            client_name=cost.project.client_name,
-            lines=cost.lines,
+            month=first,
+            project=project.name,
+            client_name=self._clients().get(project.client_id) if project.client_id else None,
+            lines=self._cost_lines(lines),
             subtotal=self.money(subtotal),
             fee_percent=fee_percent,
             fee=self.money(fee),
             total=self.money(subtotal + fee),
+            on_invoice=sum(line.line_id in held for line in everything),
         )
 
     # Subscriptions

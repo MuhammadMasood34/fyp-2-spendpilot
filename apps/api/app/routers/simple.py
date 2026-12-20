@@ -9,6 +9,7 @@ from fastapi import APIRouter, Query, Response
 from app.context import OrgCallerDep, OwnerDep
 from app.domain.statements import csv_text, plain_amount
 from app.file_checks import FileChecks
+from app.invoices import Invoices
 from app.payment_flags import PaymentFlags
 from app.payments import Payments
 from app.simple import Simple
@@ -17,15 +18,20 @@ from app.simple_schemas import (
     AskOut,
     BankCheckOut,
     BillOut,
+    CancelIn,
     ChooseIn,
     DecideIn,
     FileCheckOut,
     HomeOut,
+    InvoiceIn,
+    InvoiceOut,
+    LinkInvoiceIn,
     NoReceiptIn,
     PaymentRow,
     PaymentsOut,
     ProjectCostOut,
     ProjectCostsOut,
+    ProjectMoneyOut,
     ReceiptList,
     ReceiptView,
     SaveIn,
@@ -91,6 +97,46 @@ def decide_flag(flag_id: UUID, body: DecideIn, caller: OwnerDep) -> BankCheckOut
     marked and off client bills. Who decided is saved."""
     PaymentFlags(caller).decide(flag_id, body.decision)
     return Simple(caller).bank_check()
+
+
+@router.get("/projects/{project_id}/invoices")
+def project_invoices(project_id: UUID, caller: OwnerDep) -> ProjectMoneyOut:
+    """A project's invoices, newest first, and its money so far: client paid, spent, left."""
+    return Invoices(caller).of_project(project_id)
+
+
+@router.post("/projects/{project_id}/invoices", status_code=201)
+def create_invoice(project_id: UUID, body: InvoiceIn, caller: OwnerDep) -> InvoiceOut:
+    """The month's client bill as a numbered invoice. Its lines and total never change."""
+    simple = Simple(caller)
+    first, _ = simple.month(body.month)
+    return Invoices(caller).create(project_id, first, body.fee_percent)
+
+
+@router.post("/invoices/{invoice_id}/cancel")
+def cancel_invoice(invoice_id: UUID, body: CancelIn, caller: OwnerDep) -> InvoiceOut:
+    """Cancel an invoice. Its costs are free for another one; it stays in the history."""
+    return Invoices(caller).cancel(invoice_id, body.version)
+
+
+@router.get(
+    "/invoices/{invoice_id}/pdf",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}}},
+)
+def invoice_pdf(invoice_id: UUID, caller: OwnerDep) -> Response:
+    name, content = Invoices(caller).pdf(invoice_id)
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
+@router.post("/payments/{document_id}/invoice")
+def link_payment_invoice(document_id: UUID, body: LinkInvoiceIn, caller: OwnerDep) -> PaymentRow:
+    """Say which invoice a client's payment is for, or none."""
+    return Payments(caller).link_invoice(document_id, body.statement_id)
 
 
 @router.get("/project-costs")

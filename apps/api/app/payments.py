@@ -9,7 +9,7 @@ as spending: spending comes only from saved receipts and "I don't have it".
 from datetime import date
 from uuid import UUID
 
-from sqlalchemy import func
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import audit
@@ -29,7 +29,7 @@ from app.domain.draft import PaymentDraft
 from app.domain.money import Currency, SignedMoney
 from app.errors import ApiError, not_found
 from app.file_checks import FileChecks
-from app.models import Charge, Document, PaymentProof
+from app.models import Charge, ClientStatement, Document, PaymentProof
 from app.repositories.payments import PaymentRepository, ProofFacts
 from app.repositories.receipts import BEING_READ, DocumentRepository
 from app.repositories.tenant import take_turns
@@ -87,6 +87,7 @@ class Payments:
         self.org_id = caller.org_id
         self.repo = PaymentRepository(caller.session, caller.org_id)
         self.base = caller.currency
+        self._invoice_labels: dict[UUID, str] | None = None
 
     def _bank(self) -> Bank:
         return Bank(self.session, self.org_id, self.caller.user.id, self.base, self.caller.rates)
@@ -184,6 +185,8 @@ class Payments:
             else None
         )
         row = PaymentRow(
+            invoice_id=proof.statement_id,
+            invoice_label=self._labels().get(proof.statement_id) if proof.statement_id else None,
             document_id=document.id,
             project_id=proof.project_id,
             project=fact.project_name,
@@ -224,10 +227,58 @@ class Payments:
         )
 
     def view(self, document_id: UUID) -> PaymentRow:
+        from app.invoices import Invoices  # Here: invoices imports simple, which imports this.
+
         for fact, result in self.results(settle=True):
             if fact.document.id == document_id:
-                return self._row(fact, result)
+                row = self._row(fact, result)
+                row.invoices = Invoices(self.caller).choices(fact.proof)
+                return row
         raise not_found("payment")
+
+    def _labels(self) -> dict[UUID, str]:
+        """Invoice numbers by id, read once per request."""
+        if self._invoice_labels is None:
+            from app.invoices import label
+
+            self._invoice_labels = {
+                statement.id: label(statement.number)
+                for statement in self.session.scalars(
+                    select(ClientStatement).where(
+                        ClientStatement.org_id == self.org_id, ClientStatement.number.is_not(None)
+                    )
+                )
+                if statement.number is not None
+            }
+        return self._invoice_labels
+
+    def link_invoice(self, document_id: UUID, statement_id: UUID | None) -> PaymentRow:
+        """Say which invoice a client's payment is for. It counts towards it only once the money
+        is in the bank."""
+        from app.invoices import Invoices
+
+        take_turns(self.session, self.org_id)
+        proof = self.repo.of_document_for_update(document_id)
+        if proof is None:
+            raise not_found("payment")
+        if statement_id is not None:
+            Invoices(self.caller).check_link(proof, statement_id)
+        if proof.statement_id == statement_id:
+            return self.view(document_id)
+        before = audit.snapshot(proof)
+        proof.statement_id = statement_id
+        proof.version += 1
+        self.session.flush()
+        audit.record(
+            self.session,
+            org_id=self.org_id,
+            actor_id=self.caller.user.id,
+            action="payment.invoice",
+            entity_id=proof.id,
+            before=before,
+            after=audit.snapshot(proof),
+        )
+        return self.view(document_id)
 
     def choose(self, document_id: UUID, charge_id: UUID) -> PaymentRow:
         """A person picks the bank row, from the rows code offered."""

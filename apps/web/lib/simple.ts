@@ -14,6 +14,8 @@ export type Share = S["Share"];
 export type BankCheck = S["BankCheckOut"];
 export type BankRow = S["BankRow"];
 export type PaymentFlag = S["FlagOut"];
+export type Invoice = S["InvoiceOut"];
+export type ProjectMoney = S["ProjectMoneyOut"];
 export type ProjectCost = S["ProjectCost"];
 export type CostLine = S["CostLine"];
 export type Bill = S["BillOut"];
@@ -248,6 +250,86 @@ export function useDownloadBill() {
       /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? "bill.csv";
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  };
+}
+
+export function useProjectMoney(projectId: string) {
+  const { id, header } = useHeader();
+  return useQuery({
+    queryKey: [...simpleKey(id), "invoices", projectId],
+    queryFn: ({ signal }) =>
+      send(
+        api.GET("/v1/projects/{project_id}/invoices", {
+          signal,
+          params: { header, path: { project_id: projectId } },
+        }),
+      ),
+  });
+}
+
+export function useCreateInvoice() {
+  const { header } = useHeader();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: ({ projectId, month, feePercent }: { projectId: string; month: string; feePercent: number }) =>
+      send(
+        api.POST("/v1/projects/{project_id}/invoices", {
+          params: { header, path: { project_id: projectId } },
+          body: { month, fee_percent: feePercent },
+        }),
+      ),
+    onSuccess: () => refresh(),
+  });
+}
+
+export function useCancelInvoice() {
+  const { header } = useHeader();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (invoice: Invoice) =>
+      send(
+        api.POST("/v1/invoices/{invoice_id}/cancel", {
+          params: { header, path: { invoice_id: invoice.id } },
+          body: { version: invoice.version },
+        }),
+      ),
+    onSuccess: () => refresh(),
+  });
+}
+
+export function useLinkInvoice() {
+  const { header } = useHeader();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: ({ documentId, invoiceId }: { documentId: string; invoiceId: string | null }) =>
+      send(
+        api.POST("/v1/payments/{document_id}/invoice", {
+          params: { header, path: { document_id: documentId } },
+          body: { statement_id: invoiceId },
+        }),
+      ),
+    onSuccess: () => refresh(),
+  });
+}
+
+/** The invoice PDF. The link needs the sign-in, so it is fetched and saved from memory. */
+export function useDownloadInvoice() {
+  const { header } = useHeader();
+  return async (invoiceId: string) => {
+    const { data, response } = await api.GET("/v1/invoices/{invoice_id}/pdf", {
+      params: { header, path: { invoice_id: invoiceId } },
+      parseAs: "blob",
+    });
+    if (!response.ok || !(data instanceof Blob)) throw new Error("The PDF couldn't be made. Try again.");
+    const name =
+      /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? "invoice.pdf";
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(data);
     link.download = name;
     document.body.append(link);
     link.click();

@@ -89,7 +89,15 @@ _FIELDS: dict[type[object], tuple[str, ...]] = {
     ),
     Rule: ("priority", "conditions", "split", "enabled", "version"),
     SplitSet: ("charge_id", "version", "method", "rule_id", "reason", "is_current"),
-    ClientStatement: ("project_id", "period", "state", "markup_bp", "total_minor", "version"),
+    ClientStatement: (
+        "project_id",
+        "period",
+        "state",
+        "markup_bp",
+        "total_minor",
+        "number",
+        "version",
+    ),
     PaymentProof: (
         "document_id",
         "project_id",
@@ -99,6 +107,7 @@ _FIELDS: dict[type[object], tuple[str, ...]] = {
         "reference",
         "charge_id",
         "chosen_by",
+        "statement_id",
     ),
     PaymentFlag: ("key", "rule", "charge_id", "words", "state", "decided_by"),
 }

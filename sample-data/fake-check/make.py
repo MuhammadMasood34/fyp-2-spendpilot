@@ -31,7 +31,10 @@ def proof(
     receiver: str,
     reference: str,
     note: str = "",
+    edited_amount: str = "",
 ) -> None:
+    """A payment app's "transfer successful" screen. edited_amount covers the amount with a white
+    box and types another one over it, a little off, then saves it from an editing program."""
     width, height = 640, 1040
     image = Image.new("RGB", (width, height), "white")
     draw = ImageDraw.Draw(image)
@@ -55,7 +58,12 @@ def proof(
         draw.text((width - 28, y), value, fill=INK, font=font(22), anchor="ra")
         y += 74
     draw.text((width // 2, height - 60), "Made-up data for testing", fill=SOFT, font=font(18), anchor="mm")
-    image.save(HERE / name, optimize=True)
+    details = PngInfo()
+    if edited_amount:
+        draw.rectangle((90, 284, width - 90, 356), fill="white")
+        draw.text((width // 2 + 9, 326), edited_amount, fill=(40, 40, 46), font=font(47), anchor="mm")
+        details.add_text("Software", "Adobe Photoshop 27.1 (Macintosh)")
+    image.save(HERE / name, optimize=True, pnginfo=details)
 
 
 def receipt(
@@ -128,6 +136,28 @@ def main() -> None:
         receiver="Northstar Labs",
         reference="55120983",
         note="Advance",
+    )
+    # Harbor Health pays the December invoice for Harbor Clinics: Modelyard Rs 86,520 and
+    # Cloudharbor Rs 185,107 with a 10% fee. The bank shows it on 16 December. For the demo.
+    proof(
+        "25-paynest-harbor-paid.png",
+        amount="Rs 298,789.70",
+        when="16 Dec 2026, 10:05 AM",
+        sender="Harbor Health",
+        receiver="Northstar Labs",
+        reference="77310452",
+        note="December invoice",
+    )
+    # The same screen with the amount typed over and another ID: no bank row shows it.
+    proof(
+        "26-paynest-harbor-edited.png",
+        amount="Rs 298,789.70",
+        edited_amount="Rs 398,789.70",
+        when="16 Dec 2026, 10:05 AM",
+        sender="Harbor Health",
+        receiver="Northstar Labs",
+        reference="77310482",
+        note="December invoice",
     )
     # Items and tax come to Rs 12,818, but the total says Rs 14,818.
     receipt(

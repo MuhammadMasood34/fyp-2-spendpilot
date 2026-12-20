@@ -220,6 +220,32 @@ def read(sessions: sessionmaker[Session], storage: Storage, made: Made) -> None:
         except Exception:
             # Left to check by hand, as any receipt would be. The company is still usable.
             logger.warning("A sample receipt was left to check", exc_info=True)
+    try:
+        _invoices(sessions, made)
+    except Exception:
+        logger.warning("The sample invoices were not made", exc_info=True)
+
+
+# Invoices made from client bills, at a 10% fee: Souk Market's November one, which Souk Traders
+# paid (proof 21, on the bank statement on 5 December), and Fleetline's December one, unpaid.
+INVOICES = (
+    ("Souk Market", date(2026, 11, 1), "21-paynest-souk-paid.png"),
+    ("Fleetline", date(2026, 12, 1), None),
+)
+INVOICE_FEE_PERCENT = 10
+
+
+def _invoices(sessions: sessionmaker[Session], made: Made) -> None:
+    from app.invoices import Invoices  # Here, not at the top: it imports what imports this.
+    from app.payments import Payments
+
+    documents = {path.name: document_id for document_id, path in made.unread}
+    with sessions() as session, session.begin():
+        owner = _owner(session, made)
+        for project, month, proof in INVOICES:
+            invoice = Invoices(owner).create(made.projects[project], month, INVOICE_FEE_PERCENT)
+            if proof is not None:
+                Payments(owner).link_invoice(documents[proof], invoice.id)
 
 
 def _owner(session: Session, made: Made) -> OrgCaller:

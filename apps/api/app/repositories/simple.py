@@ -41,6 +41,8 @@ class BookedLine:
     vendor_name: str | None
     document_id: UUID | None
     document_status: str | None
+    line_id: UUID | None = None
+    """The split line, which an invoice holds."""
 
 
 @dataclass(frozen=True)
@@ -86,6 +88,7 @@ class SimpleRepository:
                 Vendor.name,
                 Receipt.document_id,
                 Document.status,
+                SplitLine.id,
             )
             .join(
                 SplitSet,
@@ -116,7 +119,9 @@ class SimpleRepository:
             )
             .order_by(Charge.posted_on.desc(), Charge.id)
         )
-        return [BookedLine(row[0], int(row[1]), row[2], row[3], row[4], row[5]) for row in rows]
+        return [
+            BookedLine(row[0], int(row[1]), row[2], row[3], row[4], row[5], row[6]) for row in rows
+        ]
 
     def documents(self, limit: int = 300) -> list[DocumentFacts]:
         rows = self._session.execute(

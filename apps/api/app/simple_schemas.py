@@ -232,6 +232,72 @@ class BillOut(BaseModel):
     fee_percent: int
     fee: SignedMoney
     total: SignedMoney
+    on_invoice: int = 0
+    """Costs of the month left out because an invoice already holds them."""
+
+
+InvoiceState = Literal["unpaid", "part_paid", "paid", "cancelled"]
+
+
+class InvoiceProof(BaseModel):
+    """A client's payment proof linked to an invoice. Only arrived ones count."""
+
+    document_id: UUID
+    amount: SignedMoney | None
+    arrived: bool
+
+
+class InvoiceOut(BaseModel):
+    id: UUID
+    number: int
+    label: str
+    project_id: UUID
+    project: str
+    client_name: str | None
+    month: date
+    issued_on: date
+    state: InvoiceState
+    lines: list[CostLine]
+    costs: SignedMoney
+    fee_percent: int
+    fee: SignedMoney
+    total: SignedMoney
+    paid: SignedMoney
+    """Only money that arrived in the bank."""
+    left: SignedMoney
+    proofs: list[InvoiceProof]
+    version: Version
+
+
+class ProjectMoneyOut(BaseModel):
+    """A project's invoices, and its money so far. Never called profit."""
+
+    invoices: list[InvoiceOut]
+    client_paid: SignedMoney
+    """Client payments that arrived in the bank, for this project."""
+    spent: SignedMoney
+    left_after_purchases: SignedMoney
+
+
+class InvoiceIn(Input):
+    month: date | None = None
+    fee_percent: int = Field(default=10, ge=0, le=100)
+
+
+class CancelIn(Input):
+    version: Version
+
+
+class InvoiceChoice(BaseModel):
+    id: UUID
+    label: str
+    left: SignedMoney
+    suggested: bool
+    """The proof's amount is exactly what is left on it."""
+
+
+class LinkInvoiceIn(Input):
+    statement_id: UUID | None
 
 
 class SubscriptionOut(BaseModel):
@@ -314,6 +380,10 @@ class PaymentRow(BaseModel):
     choices: list[BankLine] = []
     failure: str | None = None
     check: "FileCheckOut | None" = None
+    invoice_id: UUID | None = None
+    invoice_label: str | None = None
+    invoices: list[InvoiceChoice] = []
+    """On one payment's page: the project's open invoices it could be for."""
 
 
 class PaymentsOut(BaseModel):
