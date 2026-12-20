@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from "react";
 import type { Me } from "@/lib/api/client";
 import { messageOf } from "@/lib/api/errors";
 import { useOrganization } from "@/lib/organization";
@@ -239,12 +239,66 @@ export function useSendFiles() {
 
 export const ACCEPT_FILES = ACCEPT;
 
+/** Phones and tablets: a touch screen is the main pointer. */
+const TOUCH = "(pointer: coarse)";
+function useTouch() {
+  return useSyncExternalStore(
+    (changed) => {
+      const query = window.matchMedia(TOUCH);
+      query.addEventListener("change", changed);
+      return () => query.removeEventListener("change", changed);
+    },
+    () => window.matchMedia(TOUCH).matches,
+    () => false,
+  );
+}
+
+// On a phone any photo is offered, so the photo library opens; the server checks the type.
+const PHONE_ACCEPT = `image/*,${ACCEPT}`;
+
 export function AddReceipt() {
   const { uploads, waiting, start, failed } = useSendFiles();
   const input = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
+  const touch = useTouch();
 
   const mine = waiting ? uploads.filter((item) => item.id > waiting.from) : [];
+  const picked = (event: ChangeEvent<HTMLInputElement>) => {
+    start(event.target.files);
+    event.target.value = "";
+  };
+  if (touch)
+    return (
+      <>
+        <div className="drop" style={{ cursor: "default" }}>
+          {waiting ? <span className="spin" style={{ width: 34, height: 34 }} /> : <Icon name="receipts" size={34} />}
+          <span>
+            <b>{waiting ? "Sending your receipt…" : "Add a receipt"}</b>
+            <span className="g">
+              {waiting
+                ? `${mine.filter((item) => item.state === "added" || item.state === "already").length} of ${waiting.count} sent`
+                : "Take a photo of it, or choose a photo or PDF. We read it for you."}
+            </span>
+          </span>
+          <span style={{ display: "grid", gap: 8, width: "100%" }}>
+            <button className="btn p" style={{ minHeight: 48 }} disabled={!!waiting} onClick={() => camera.current?.click()}>
+              Take a photo
+            </button>
+            <button className="btn" style={{ minHeight: 48 }} disabled={!!waiting} onClick={() => input.current?.click()}>
+              Photo or file
+            </button>
+          </span>
+        </div>
+        <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={picked} />
+        <input ref={input} type="file" multiple accept={PHONE_ACCEPT} hidden onChange={picked} />
+        {failed && !waiting ? (
+          <p className="err" style={{ marginTop: 10 }}>
+            {failed.name}: {failed.message}
+          </p>
+        ) : null}
+      </>
+    );
   return (
     <>
       <button
