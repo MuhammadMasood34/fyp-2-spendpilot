@@ -219,8 +219,8 @@ class Simple:
 
     # Receipts
 
-    def receipt_rows(self) -> tuple[list[ReceiptRow], list[ReceiptRow]]:
-        facts = self.repo.documents()
+    def receipt_rows(self, limit: int = 300) -> tuple[list[ReceiptRow], list[ReceiptRow]]:
+        facts = self.repo.documents(limit)
         if self.caller.sees_only is not None:
             facts = [fact for fact in facts if fact.document.uploaded_by == self.caller.user.id]
         receipts = [fact.receipt.id for fact in facts if fact.receipt is not None]

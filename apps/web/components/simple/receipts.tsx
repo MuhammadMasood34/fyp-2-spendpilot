@@ -1,6 +1,8 @@
 "use client";
 
 import { useReceiptList } from "@/lib/simple";
+import { EmailReceipts } from "./email-in";
+import { ExportData } from "./export";
 import { Failed, Head, Loading, ReceiptLine } from "./kit";
 import { PaybackSection } from "./payback";
 import { AddReceipt } from "./shell";
@@ -9,8 +11,13 @@ export function ReceiptsScreen() {
   const list = useReceiptList();
   return (
     <>
-      <Head title="Receipts" lead="Add a receipt, check it, choose a project. That’s all." />
+      <Head
+        title="Receipts"
+        lead="Add a receipt, check it, choose a project. That’s all."
+        action={<ExportData />}
+      />
       <AddReceipt />
+      <EmailReceipts />
       {list.isPending ? (
         <section>
           <Loading />

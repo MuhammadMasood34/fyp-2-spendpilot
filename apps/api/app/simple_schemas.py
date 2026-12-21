@@ -342,6 +342,10 @@ class TeamOut(BaseModel):
     history: list[HistoryItem]
 
 
+class EmailAddressOut(BaseModel):
+    address: str | None
+
+
 class AskIn(Input):
     question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 

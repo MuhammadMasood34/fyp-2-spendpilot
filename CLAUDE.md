@@ -52,6 +52,7 @@ Keep this list current.
 - `make share EMAILS="a@x.com,b@y.com"`: a public link to `make demo` with Tailscale Funnel, port 8080 only. Only the listed emails may sign up. Needs Tailscale installed and signed in
 - `make share-stop`: take the public link down
 - `make dev`: web, API and worker together
+- `make dev-mail`: receive receipts by email. Needs `MAIL_ADDRESS` and `MAIL_APP_PASSWORD`; `make demo` starts it by itself when both are in `.env`
 - `make test`: all tests. Docker must be running; tests use a throwaway Postgres, never Supabase
 - `make check`: lint, types and tests, the same as CI
 - `make e2e`: Playwright. The old specs were removed with the old screens on 19 December; there are none for the new screens yet

@@ -49,6 +49,17 @@ How Phase 0 was checked:
 - On 17 December the whole path was run in Chrome against the real Supabase project: 36 checks, from sign-up to a second person joining by invitation, at 1440, 800 and 390 pixels, in light and dark, beside the prototype. The audit trail matched every action.
 - The same path passed on a production build, against a local stand-in for Supabase sign-in.
 
+## Receipts by email and export, 20 December 2026
+
+Two additions after the feature freeze: receipts by email, and "Export my data" on Receipts. How they work is in `docs/ARCHITECTURE.md`. No package, migration or deployment file changed.
+
+**Not run yet.** The code was written without running anything: no lint, types, tests or click-through. `openapi.json` and `schema.d.ts` were edited by hand to match; `make client` writes them again. Before merging, the GitHub check must pass, then click through both.
+
+To turn on receipts by email, run `python -m app.mail` in `apps/api` beside the API and worker, with the same settings as they have and these two. The API needs `MAIL_ADDRESS` too, to show the address. `make demo` does this by itself when both are in `.env`.
+
+- `MAIL_ADDRESS`: the Gmail inbox
+- `MAIL_APP_PASSWORD`: a Gmail app password, not the account's password. Never commit it
+
 ## Feature freeze, 20 December 2026
 
 The owner's brief: seven steps in order of importance, plain words, one new section "Client payments", no settings screens or scores, a person always decides, never "fraud", "fake" or "genuine" on screen. Sample files go in `sample-data/fake-check` with a "SAMPLE" mark (drawn by `make.py` there); Reset must make no AI calls, so their readings are recorded in `apps/api/tests/answers` with `python -m app.record_answers`.
