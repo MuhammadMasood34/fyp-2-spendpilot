@@ -161,6 +161,9 @@ def shows_nothing(response: Any, b: Target) -> None:
         "/v1/subscriptions",
         "/v1/team",
         "/v1/payments",
+        "/v1/export/receipts.csv",
+        "/v1/export/bank.csv",
+        "/v1/email-address",
     ],
 )
 def test_lists_hold_only_your_own(a: Person, b: Target, path: str) -> None:
@@ -325,6 +328,7 @@ ORG_ENDPOINTS = [
     ("GET", "/v1/subscriptions", None),
     ("GET", "/v1/team", None),
     ("POST", "/v1/ask", {"question": "Where did most money go?"}),
+    ("GET", "/v1/export/bank.csv", None),
     ("GET", "/v1/payments", None),
     ("GET", "/v1/payments/{document}", None),
     ("POST", "/v1/payments/{document}/choose", {"charge_id": NOBODY}),
@@ -351,6 +355,8 @@ RECEIPT_ENDPOINTS = [
     ("POST", "/v1/receipts/{receipt}/vendor", {**NAME, "version": 1, "apply_to": "this"}),
     ("GET", "/v1/receipt-list", None),
     ("GET", "/v1/documents/{document}/plain", None),
+    ("GET", "/v1/export/receipts.csv", None),
+    ("GET", "/v1/email-address", None),
     ("GET", "/v1/paybacks", None),
     ("POST", "/v1/documents/{document}/payback", None),
 ]

@@ -51,6 +51,8 @@ class Settings(_FromEnv):
     # join, one a line. No file lets anyone sign up, as on this Mac alone; an empty one, nobody new.
     sign_up_emails_file: Path | None = Field(default=None, alias="SIGN_UP_EMAILS_FILE")
     deployment_user_ids_file: Path | None = Field(default=None, alias="DEPLOYMENT_USER_IDS_FILE")
+    # The Gmail inbox for receipts by email. Empty hides the address from the Receipts screen.
+    mail_address: str | None = Field(default=None, alias="MAIL_ADDRESS")
 
     @property
     def allowed_origins(self) -> list[str]:
@@ -90,6 +92,15 @@ class ReaderSettings(_FromEnv):
         return int(self.ledger_limit_usd * 1_000_000)
 
 
+class MailSettings(_FromEnv):
+    """What receiving receipts by email needs. Only app/mail.py loads these."""
+
+    mail_address: str = Field(alias="MAIL_ADDRESS")
+    # A Gmail app password, never the account's own password.
+    mail_app_password: SecretStr = Field(alias="MAIL_APP_PASSWORD")
+    mail_host: str = Field(default="imap.gmail.com", alias="MAIL_HOST")
+
+
 class MigrationSettings(_FromEnv):
     migration_database_url: SecretStr = Field(alias="MIGRATION_DATABASE_URL")
 
@@ -111,6 +122,10 @@ def load_settings() -> Settings:
 
 def load_reader_settings() -> ReaderSettings:
     return load(ReaderSettings)
+
+
+def load_mail_settings() -> MailSettings:
+    return load(MailSettings)
 
 
 def load_migration_settings() -> MigrationSettings:

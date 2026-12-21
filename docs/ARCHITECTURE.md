@@ -146,7 +146,9 @@ REST under `/v1`. The organization comes from an `X-Org-Id` header, checked agai
 | Overview | `GET /overview?month=`: the month's total, running totals for it and the month before, what needs a person, and spending by project |
 | Money Finder | `GET /money-finder`, `POST /money-finder/dismiss`, `POST /money-finder/restore` (owners) |
 | Simple screens (Phase 4C, the design in `design/prototype-v2.html`) | `GET /home?month=`, `GET /receipt-list`, `GET /documents/{id}/plain`, `POST /receipts/{id}/save` (projects, bank match and approval in one press), `POST /receipts/{id}/use-bank`, `POST /charges/{id}/no-receipt`, `GET /bank-check`, `GET /project-costs`, `GET /projects/{id}/costs`, `GET /projects/{id}/bill?fee_percent=`, `GET /projects/{id}/bill.csv`, `GET /subscriptions`, `GET /team`, `POST /ask`. Owners only, except the receipt list and a receipt's own view. Each is in `tests/test_separation.py`. |
-| Later phases | `/periods`, `/exports` |
+| Export | `GET /export/receipts.csv` (a member gets only their own), `GET /export/bank.csv` (owners) |
+| Receipts by email | `GET /email-address`: the company's own address, or null when it is off |
+| Later phases | `/periods` |
 
 - Generate the TypeScript client from the OpenAPI schema. Do not write response types by hand.
 - Money in JSON is always `{"amount_minor": 120000, "currency": "USD"}`. A float is refused.
@@ -170,6 +172,14 @@ A cost counts in any total only when a person saved its receipt, or pressed "I d
 A receipt saved before its bank payment is on a statement is booked on the organization's Cash account, like a cash receipt, with the fingerprint `waiting:{receipt_id}` and the description "Not on the bank statement yet". It is valued at that day's rate. When a statement brings its payment, matching proposes it, and "Use the bank amount" (`Approvals.move_to_bank`) moves the confirmed match and the same project shares to the bank charge and removes the waiting one, in one transaction with its audit events, so it is never counted twice. No table or column was added for this.
 
 The organization's Cash account is never offered for a statement upload.
+
+### Receipts by email, and export (20 December 2026)
+
+No table or column was added for these.
+
+**Receipts by email** (`app/mail.py`, rules in `domain/mail.py`). A program of its own, so reading and uploads don't depend on it. Every 30 seconds it looks in one Gmail inbox over IMAP for unread emails of the last 14 days. Each company has its own address, `name+code@gmail.com`, where the code is its id; Gmail delivers them all to the one inbox. An email counts only when Gmail itself confirmed the sender (DMARC, or DKIM for the sender's own domain) and that address belongs to a member of that company. Its PDFs and photos then take the same steps as an upload, with `documents.source = 'email'`: same file checks, same copy check by SHA-256, same 60 files an hour, same audit event, then the same reading and receipt check. Nothing is approved. A finished email is marked as read; marking it unread tries it again. It needs `MAIL_ADDRESS` and `MAIL_APP_PASSWORD`, and is off without them. **Run it in one place only:** two copies share one inbox but not one database, so each would take some of the emails. Not covered: receipts written in the email's own text, HEIC photos, client payment proofs, and a reply to say what happened.
+
+**Export** (`app/export.py`). Read-only. Receipts have one line per project share, so the Cost column adds up; it is empty until a receipt is saved. Bank payments say what each one is, including transfers that paid someone back, money from clients, and payments marked "Not ours". Text cells can't run as formulas.
 
 ### Client payments (20 December 2026)
 

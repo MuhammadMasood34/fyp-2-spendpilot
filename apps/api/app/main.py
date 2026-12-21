@@ -18,9 +18,11 @@ from app.routers import (
     bank,
     clients,
     documents,
+    export,
     finder,
     health,
     invitations,
+    mail,
     matches,
     overview,
     people,
@@ -72,6 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.verifier = TokenVerifier(settings.token_issuer)
     app.state.sign_up_file = settings.sign_up_emails_file
     app.state.deployment_user_ids = allowed_user_ids
+    app.state.mail_address = settings.mail_address
 
     install_error_handlers(app)
 
@@ -130,6 +133,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finder,
         sample,
         simple,
+        export,
+        mail,
     ):
         v1.include_router(part.router)
     app.include_router(v1)

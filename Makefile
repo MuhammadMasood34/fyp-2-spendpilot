@@ -7,7 +7,7 @@ WEB := cd apps/web && pnpm
 # total could pass the limit. Ask the owner before raising it.
 SPENDING := LLM_LEDGER_FILE=$(CURDIR)/.openai-spending.jsonl LLM_LEDGER_LIMIT_USD=2
 
-.PHONY: help install dev dev-web dev-api dev-worker test test-api test-web check e2e build client \
+.PHONY: help install dev dev-web dev-api dev-worker dev-mail test test-api test-web check e2e build client \
 	client-check migrate doctor seed eval spending bucket demo demo-stop demo-lock share share-stop
 
 help: ## Show these commands
@@ -43,6 +43,9 @@ dev-api:
 
 dev-worker:
 	@cd apps/api && $(SPENDING) uv run --frozen python -m app.worker
+
+dev-mail: ## Receive receipts by email. Needs MAIL_ADDRESS and MAIL_APP_PASSWORD in .env
+	@$(API) python -m app.mail
 
 test: test-api test-web ## All tests. Docker must be running
 
