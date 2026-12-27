@@ -68,12 +68,16 @@ def system_jobs() -> Blueprint:
 def reading_jobs(work: Work, pulse: Pulse | None = None) -> Blueprint:
     jobs = Blueprint()
 
-    def document(org_id: object, document_id: object, attempt: object) -> ReadDocument:
-        return ReadDocument(work, UUID(str(org_id)), UUID(str(document_id)), int(str(attempt)))
+    def document(
+        org_id: object, document_id: object, attempt: object, strong: bool
+    ) -> ReadDocument:
+        return ReadDocument(
+            work, UUID(str(org_id)), UUID(str(document_id)), int(str(attempt)), strong=strong
+        )
 
     @jobs.task(name="read_document", queue=READING)
-    def read_document(org_id: str, document_id: str, attempt: int) -> None:
-        document(org_id, document_id, attempt).run()
+    def read_document(org_id: str, document_id: str, attempt: int, strong: bool = False) -> None:
+        document(org_id, document_id, attempt, strong).run()
 
     @jobs.periodic(cron="* * * * *")
     @jobs.task(name="rescue", queue="default", queueing_lock="rescue", pass_context=True)
@@ -94,7 +98,12 @@ def reading_jobs(work: Work, pulse: Pulse | None = None) -> Blueprint:
                 log.error("Giving up on job %s after %s runs", job.id, MAX_RUNS)
                 given = job.task_kwargs
                 await asyncio.to_thread(
-                    document(given["org_id"], given["document_id"], given["attempt"]).fail,
+                    document(
+                        given["org_id"],
+                        given["document_id"],
+                        given["attempt"],
+                        bool(given.get("strong", False)),
+                    ).fail,
                     "We couldn't finish reading this. Try again.",
                 )
                 await manager.finish_job(job, Status.FAILED, delete_job=False)
@@ -126,14 +135,22 @@ class ReadingQueue:
         # Never opened: every job goes in through the request's connection.
         self._app = App(connector=SyncPsycopgConnector())
 
-    def add(self, session: Session, *, org_id: UUID, document_id: UUID, attempt: int) -> None:
+    def add(
+        self,
+        session: Session,
+        *,
+        org_id: UUID,
+        document_id: UUID,
+        attempt: int,
+        strong: bool = False,
+    ) -> None:
         session.flush()
         self._app.configure_task(
             "reading:read_document",
             queue=READING,
             lock=str(document_id),
             connection=session.connection().connection.driver_connection,
-        ).defer(org_id=str(org_id), document_id=str(document_id), attempt=attempt)
+        ).defer(org_id=str(org_id), document_id=str(document_id), attempt=attempt, strong=strong)
 
 
 def waiting(session: Session, document_id: UUID, status: str) -> Waiting:

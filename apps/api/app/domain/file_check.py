@@ -121,3 +121,14 @@ def bank_gap(expected_minor: int, bank_minor: int, *, converted: bool) -> int | 
 
 def future(on: date | None, today: date) -> bool:
     return on is not None and on > today
+
+
+def long_before(on: date | None, added: date) -> bool:
+    """More than a year before the file was added: often a misread year, like a 6 read as a 1.
+
+    A year before 29 February is 28 February.
+    """
+    if on is None:
+        return False
+    day = 28 if (added.month, added.day) == (2, 29) else added.day
+    return on < added.replace(year=added.year - 1, day=day)

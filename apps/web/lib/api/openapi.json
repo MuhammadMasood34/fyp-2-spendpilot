@@ -5397,6 +5397,11 @@
               }
             ]
           },
+          "can_read_again": {
+            "default": false,
+            "title": "Can Read Again",
+            "type": "boolean"
+          },
           "can_save": {
             "title": "Can Save",
             "type": "boolean"
@@ -5489,6 +5494,17 @@
             "title": "Lines",
             "type": "array"
           },
+          "locked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked"
+          },
           "on": {
             "anyOf": [
               {
@@ -5575,6 +5591,16 @@
             "title": "State",
             "type": "string"
           },
+          "tax": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignedMoney"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "total": {
             "anyOf": [
               {
@@ -5584,6 +5610,14 @@
                 "type": "null"
               }
             ]
+          },
+          "unsure": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Unsure",
+            "type": "array"
           },
           "vendor": {
             "anyOf": [
@@ -11434,9 +11468,160 @@
         ]
       }
     },
+    "/v1/documents/{document_id}/read-again": {
+      "post": {
+        "description": "Read an unsaved receipt once more, with the stronger model only. Once per receipt, never\nafter a person changed it, and within the company's monthly AI limit like any reading.",
+        "operationId": "read_again",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The organization to act in",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": true,
+            "schema": {
+              "description": "The organization to act in",
+              "format": "uuid",
+              "title": "X-Org-Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Gone"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Again",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
     "/v1/documents/{document_id}/reject": {
       "post": {
-        "description": "Put away a file that could not be read. Nothing is deleted.",
+        "description": "Put away a file that could not be read, or one that isn't a receipt (\"Not a receipt\").\nOnly before it is saved. Nothing is deleted, and its bank payment is free again.",
         "operationId": "reject_document",
         "parameters": [
           {
