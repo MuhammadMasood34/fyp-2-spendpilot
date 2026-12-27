@@ -65,6 +65,7 @@ const PATHS: Record<string, ReactNode> = {
   payments: <path d="M2.5 5.5h15v10h-15zM2.5 9h15M5.5 12.5h3" />,
   subs: <path d="M4 8a6.5 6.5 0 0112-1M16 3v4h-4M16 12a6.5 6.5 0 01-12 1M4 17v-4h4" />,
   ask: <path d="M3 4h14v10H9l-4 3v-3H3z" />,
+  approvals: <path d="M4 2.5h8l4 4v11H4zM12 2.5v4h4M7 12l2 2 4-4.5" />,
   team: (
     <>
       <circle cx="7.5" cy="7" r="3" />

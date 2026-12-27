@@ -573,7 +573,7 @@ def test_every_organization_endpoint_is_in_the_list_above(api: TestClient) -> No
     }
     covered = {
         (method, re.sub(r"{\w+}", "{id}", path))
-        for method, path, _ in ORG_ENDPOINTS + RECEIPT_ENDPOINTS
+        for method, path, _ in ORG_ENDPOINTS + RECEIPT_ENDPOINTS + APPROVAL_ENDPOINTS
     }
     schema = api.get("/openapi.json").json()["paths"]
     real = set()
@@ -722,3 +722,81 @@ def test_the_first_lock_holds_without_the_second(urls: Urls, a: Person, b: Targe
         assert last_event(session, a.org_id, statement_id, "statement.issued") is None
         assert last_event(session, b.boss.org_id, statement_id, "statement.issued")  # type: ignore[arg-type]
     engine.dispose()
+
+
+# Approvals: anyone in the company may use these, except where an owner is needed.
+APPROVAL_ENDPOINTS = [
+    ("GET", "/v1/departments", None),
+    ("POST", "/v1/departments", {"name": "Planted"}),
+    ("PUT", "/v1/members/{user}/department", {"department_id": None}),
+    ("GET", "/v1/approvals", None),
+    ("GET", "/v1/approval-links", None),
+    ("POST", "/v1/approvals", {"title": "x", "kind": "other", "to_department_id": "{department}"}),
+    ("GET", "/v1/approvals/{request}", None),
+    ("GET", "/v1/approvals/{request}/file", None),
+    ("POST", "/v1/approvals/{request}/approve", {"version": 1}),
+    (
+        "POST",
+        "/v1/approvals/{request}/forward",
+        {"version": 1, "note": "x", "to_user_id": "{user}"},
+    ),
+    ("POST", "/v1/approvals/{request}/reject", {"version": 1, "reason": "x"}),
+]
+
+
+@dataclass
+class Approvals:
+    """Organization B's department, the person in it and a request sent there."""
+
+    boss: Person
+    user: str
+    department: str
+    request: str
+
+    def fill(self, value: Any) -> Any:
+        if isinstance(value, str):
+            return value.format(user=self.user, department=self.department, request=self.request)
+        if isinstance(value, dict):
+            return {key: self.fill(item) for key, item in value.items()}
+        return value
+
+
+@pytest.fixture(scope="module")
+def b_approvals(owner: MakePerson, member_of: Any) -> Approvals:
+    boss = owner("Secret Org B")
+    helper = member_of(boss)
+    made = boss.post("/v1/departments", {"name": "Secret department"}).json()["departments"][0]
+    user = helper.get("/v1/me").json()["id"]
+    boss.request("PUT", f"/v1/members/{user}/department", json={"department_id": made["id"]})
+    sent = boss.post(
+        "/v1/approvals",
+        {
+            "title": "Secret request",
+            "kind": "payment",
+            "amount": {"amount_minor": 777_00, "currency": "USD"},
+            "to_department_id": made["id"],
+        },
+    )
+    assert sent.status_code == 201, sent.text
+    return Approvals(boss, user, made["id"], sent.json()["id"])
+
+
+@pytest.mark.parametrize(("method", "path", "body"), APPROVAL_ENDPOINTS)
+def test_their_departments_and_approvals_look_like_they_do_not_exist(
+    a: Person, member_of: Any, b_approvals: Approvals, method: str, path: str, body: Any
+) -> None:
+    secrets = [b_approvals.user, b_approvals.department, b_approvals.request, "Secret"]
+    for person in (a, member_of(a)):
+        response = ask(person, method, b_approvals.fill(path), b_approvals.fill(body))
+        assert response.status_code in (200, 201, 403, 404, 409, 422), (method, path)
+        if response.status_code in (200, 201):
+            assert method == "GET" or path in ("/v1/departments", "/v1/approvals"), (
+                method,
+                path,
+            )
+        for secret in secrets:
+            assert secret not in response.text, (method, path)
+    # B's request is untouched.
+    still = b_approvals.boss.get(f"/v1/approvals/{b_approvals.request}").json()
+    assert still["state"] == "waiting"
+    assert still["version"] == 1

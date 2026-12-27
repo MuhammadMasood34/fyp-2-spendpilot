@@ -40,6 +40,7 @@ from app.repositories.receipts import DocumentRepository
 from app.routers.bank import add_rate, create_account, import_statement, preview_statement
 from app.routers.clients import create_client
 from app.routers.projects import create_project
+from app.sample_people import add_team
 from app.schemas import (
     AccountIn,
     ClientIn,
@@ -165,8 +166,12 @@ class Made:
     unread: list[tuple[UUID, Path]]
 
 
-def build(session: Session, storage: Storage, person: Person) -> Made:
+def build(
+    session: Session, storage: Storage, person: Person, logins: dict[str, UUID] | None = None
+) -> Made:
     """Make a sample company owned by this person, in the caller's own transaction.
+
+    logins are the sample people's sign-in ids, by email, when they can sign in.
 
     It acts inside the new company until the transaction ends. Read the receipts after it commits.
     """
@@ -198,6 +203,7 @@ def build(session: Session, storage: Storage, person: Person) -> Made:
         is_sample=True,
     )
     projects = _projects(owner)
+    add_team(owner, logins or {})
     _statement(owner)
     _rates(owner)
     _no_receipt(owner, projects[OFFICE])

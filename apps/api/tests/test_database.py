@@ -36,7 +36,9 @@ NOT_TENANT = {
 
 
 @pytest.fixture(scope="module")
-def two(owner: MakePerson, signer: Signer, app_sessions: Sessions) -> tuple[Person, Person]:
+def two(
+    owner: MakePerson, signer: Signer, app_sessions: Sessions, member_of: Any
+) -> tuple[Person, Person]:
     """Organizations A and B, each with one row in every tenant table."""
     both = (owner("Org A"), owner("Org B"))
     for boss in both:
@@ -75,6 +77,19 @@ def two(owner: MakePerson, signer: Signer, app_sessions: Sessions) -> tuple[Pers
         # A receipt someone paid with their own money
         tea = Desk(signer, app_sessions).add_and_read(boss, "11-tea-cash.jpg")
         assert boss.post(f"/v1/documents/{tea['id']}/payback").status_code == 201
+        # A department with someone in it, and a request sent there
+        helper = member_of(boss)
+        made = boss.post("/v1/departments", {"name": "Finance"}).json()["departments"][0]
+        helper_id = helper.get("/v1/me").json()["id"]
+        placed = boss.request(
+            "PUT", f"/v1/members/{helper_id}/department", json={"department_id": made["id"]}
+        )
+        assert placed.status_code == 200, placed.text
+        sent = boss.post(
+            "/v1/approvals",
+            {"title": "Signed contract", "kind": "document", "to_department_id": made["id"]},
+        )
+        assert sent.status_code == 201, sent.text
     return both
 
 
@@ -92,7 +107,7 @@ def tenant_tables(urls: Urls) -> list[str]:
 
 def test_every_tenant_table_has_org_id_and_row_level_security(urls: Urls) -> None:
     names = tenant_tables(urls)
-    assert len(names) == 27
+    assert len(names) == 30
     with psycopg.connect(urls.admin) as connection:
         for name in [*names, "users", "organizations"]:
             secured = connection.execute(
@@ -210,6 +225,11 @@ def test_organization_a_cannot_change_organization_b(
         "values (:b, :b, :b)",
         "update rules set org_id = :b",
         "update client_statements set org_id = :b",
+        "insert into departments (org_id, name) values (:b, 'planted')",
+        "insert into approval_requests (org_id, title, kind, sent_by, to_user_id) "
+        "values (:b, 'planted', 'other', :user, :user)",
+        "insert into approval_steps (org_id, request_id, actor_id, action) "
+        "values (:b, :b, :user, 'sent')",
     ],
 )
 def test_organization_a_cannot_plant_rows_in_organization_b(
@@ -352,6 +372,9 @@ def test_the_app_role_has_only_the_access_it_needs(urls: Urls) -> None:
         "split_lines": "DELETE INSERT SELECT",
         "client_statements": "INSERT SELECT UPDATE",
         "client_statement_lines": "DELETE INSERT SELECT",
+        "departments": "INSERT SELECT",  # and UPDATE of some columns, below
+        "approval_requests": "INSERT SELECT",  # and UPDATE of some columns, below
+        "approval_steps": "INSERT SELECT",
     }
     with psycopg.connect(urls.admin) as connection:
         rows = connection.execute(
@@ -369,11 +392,17 @@ def test_some_columns_can_never_change(urls: Urls) -> None:
             "select table_name::text, string_agg(column_name::text, ' ' order by column_name) "
             "from information_schema.column_privileges "
             "where grantee = 'spendpilot_app' and privilege_type = 'UPDATE' "
-            "and table_name in ('accounts', 'split_sets', 'split_lines') group by 1"
+            "and table_name in ('accounts', 'split_sets', 'split_lines', 'memberships', "
+            "'departments', 'approval_requests', 'approval_steps') group by 1"
         )
         assert dict(rows.fetchall()) == {
             "accounts": "holder_user_id last4 name version",
             "split_sets": "is_current",
+            "memberships": "department_id",
+            "departments": "name version",
+            # Who made it, what it asks and its steps never change.
+            "approval_requests": "decided_at decided_by reason state to_department_id "
+            "to_user_id version",
         }
 
 

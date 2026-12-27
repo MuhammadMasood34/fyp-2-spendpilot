@@ -26,6 +26,7 @@ from app.repositories.people import OrganizationRepository
 from app.repositories.tenant import database_now, lock
 from app.repositories.work import InvitationRepository
 from app.routers.people import organization_out
+from app.sample_people import refuse_sample_login
 from app.schemas import (
     InvitationCreated,
     InvitationIn,
@@ -197,6 +198,7 @@ def preview_invitation(body: InvitationToken, caller: CallerDep) -> InvitationPr
 
 @router.post("/accept")
 def accept_invitation(body: InvitationToken, caller: CallerDep) -> OrganizationOut:
+    refuse_sample_login(caller.user.email)
     invitation, organization, state = _open(body.token, caller)
     organizations = OrganizationRepository(caller.session)
     existing = organizations.membership(organization.id, caller.user.id)

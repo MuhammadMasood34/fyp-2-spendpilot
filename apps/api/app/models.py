@@ -67,10 +67,17 @@ class Membership(Tenant, Base):
     __table_args__ = (
         UniqueConstraint("org_id", "user_id", name="uq_memberships_org_id_user_id"),
         Index("ix_memberships_user_id", "user_id"),
+        Index("ix_memberships_org_id_department_id", "org_id", "department_id"),
+        ForeignKeyConstraint(
+            ["org_id", "department_id"],
+            ["departments.org_id", "departments.id"],
+            name="fk_memberships_department",
+        ),
     )
 
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     role: Mapped[str]
+    department_id: Mapped[UUID | None]
 
 
 class Invitation(Tenant, Base):
@@ -690,3 +697,89 @@ class IdempotencyKey(Tenant, Base):
     status_code: Mapped[int]
     response: Mapped[dict[str, Any]]
     expires_at: Mapped[datetime]
+
+
+class Department(Tenant, Base):
+    """A group of people in a company, such as HR or Finance. Each person is in at most one."""
+
+    __tablename__ = "departments"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_departments_org_id_id"),
+        Index("uq_departments_org_id_name", "org_id", text("lower(name)"), unique=True),
+    )
+
+    name: Mapped[str]
+    version: Mapped[int] = mapped_column(server_default=text("1"))
+
+
+def _department_link(table: str, column: str, name: str) -> ForeignKeyConstraint:
+    return ForeignKeyConstraint(
+        ["org_id", column], ["departments.org_id", "departments.id"], name=f"fk_{table}_{name}"
+    )
+
+
+class ApprovalRequest(Tenant, Base):
+    """A decision that moves between people and departments. state: waiting, approved or
+    rejected. While waiting it is held by one person or one department. It never touches a cost:
+    a linked receipt or invoice is only a reference."""
+
+    __tablename__ = "approval_requests"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_approval_requests_org_id_id"),
+        _document_link("approval_requests"),
+        ForeignKeyConstraint(
+            ["org_id", "statement_id"],
+            ["client_statements.org_id", "client_statements.id"],
+            name="fk_approval_requests_statement",
+        ),
+        _department_link("approval_requests", "to_department_id", "department"),
+        Index("ix_approval_requests_org_id_created_at", "org_id", "created_at"),
+        Index("ix_approval_requests_org_id_sent_by", "org_id", "sent_by"),
+        Index("ix_approval_requests_org_id_to_user_id", "org_id", "to_user_id"),
+        Index("ix_approval_requests_org_id_to_department_id", "org_id", "to_department_id"),
+    )
+
+    title: Mapped[str]
+    kind: Mapped[str]
+    amount_minor: Mapped[int | None] = mapped_column(BigInteger)
+    currency: Mapped[str | None]
+    note: Mapped[str | None]
+    file_path: Mapped[str | None]
+    file_name: Mapped[str | None]
+    content_type: Mapped[str | None]
+    document_id: Mapped[UUID | None]
+    statement_id: Mapped[UUID | None]
+    sent_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    state: Mapped[str] = mapped_column(server_default=text("'waiting'"))
+    to_user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    to_department_id: Mapped[UUID | None]
+    decided_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[datetime | None]
+    reason: Mapped[str | None]
+    version: Mapped[int] = mapped_column(server_default=text("1"))
+
+
+class ApprovalStep(Tenant, Base):
+    """One step of a request's timeline: who did what, to whom, with what note. Never changed."""
+
+    __tablename__ = "approval_steps"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["org_id", "request_id"],
+            ["approval_requests.org_id", "approval_requests.id"],
+            name="fk_approval_steps_request",
+        ),
+        _department_link("approval_steps", "actor_department_id", "actor_department"),
+        _department_link("approval_steps", "to_department_id", "department"),
+        Index("ix_approval_steps_org_id_request_id", "org_id", "request_id", "created_at"),
+        Index("ix_approval_steps_org_id_to_department_id", "org_id", "to_department_id"),
+        Index("ix_approval_steps_org_id_to_user_id", "org_id", "to_user_id"),
+    )
+
+    request_id: Mapped[UUID]
+    actor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    actor_department_id: Mapped[UUID | None]
+    action: Mapped[str]
+    to_user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    to_department_id: Mapped[UUID | None]
+    note: Mapped[str | None]

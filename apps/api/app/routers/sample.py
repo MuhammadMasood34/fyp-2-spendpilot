@@ -14,6 +14,7 @@ from app.models import Organization
 from app.repositories.people import OrganizationRepository, Person
 from app.repositories.tenant import database_now, lock
 from app.routers.people import organization_out
+from app.sample_people import SignIns, refuse_sample_login
 from app.schemas import OrganizationOut, Role
 from app.storage import Storage, StorageError
 
@@ -31,6 +32,7 @@ def open_sample(
 
     It is kept apart from your own companies and clearly named. Asking twice gives the same one.
     """
+    refuse_sample_login(caller.user.email)
     # Two clicks at once make one company: the second waits here, then finds the first.
     lock(caller.session, "sample", caller.user.id)
     existing = OrganizationRepository(caller.session).newest_sample(caller.user.id)
@@ -73,8 +75,10 @@ def _build(session: Session, person: Person, request: Request, later: Background
     if OrganizationRepository(session).samples_made_since(person.id, since) >= SAMPLES_PER_HOUR:
         raise ApiError(429, "too_many_samples", "That's a lot of resets. Try again in an hour.")
     storage: Storage = request.app.state.storage
+    sign_ins: SignIns | None = getattr(request.app.state, "sign_ins", None)
+    logins = sign_ins.ensure() if sign_ins is not None else {}
     try:
-        made = sample.build(session, storage, person)
+        made = sample.build(session, storage, person, logins)
     except StorageError:
         message = "File storage didn't answer. Try again."
         raise ApiError(503, "storage_unavailable", message) from None

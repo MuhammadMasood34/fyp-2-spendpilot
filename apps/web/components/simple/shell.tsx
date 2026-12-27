@@ -15,6 +15,7 @@ import {
 import type { Me } from "@/lib/api/client";
 import { messageOf } from "@/lib/api/errors";
 import { useOrganization } from "@/lib/organization";
+import { useApprovals } from "@/lib/approvals";
 import { useOpenSample, useResetSample } from "@/lib/sample";
 import { signOut } from "@/lib/sign-out";
 import { useHome, useReceiptList, useRefresh } from "@/lib/simple";
@@ -31,6 +32,7 @@ const ON: Record<string, (path: string) => boolean> = {
   subs: (path) => path.startsWith("/subscriptions"),
   ask: (path) => path.startsWith("/ask"),
   team: (path) => path.startsWith("/team"),
+  approvals: (path) => path.startsWith("/approvals"),
 };
 const HREF: Record<string, string> = {
   home: "/",
@@ -41,6 +43,7 @@ const HREF: Record<string, string> = {
   subs: "/subscriptions",
   ask: "/ask",
   team: "/team",
+  approvals: "/approvals",
 };
 
 function Item({ name, label, count }: { name: string; label: string; count?: number }) {
@@ -73,6 +76,7 @@ export function SimpleShell({ me, children }: { me: Me; children: ReactNode }) {
     ? home.data?.to_check
     : list.data?.to_check.filter((row) => row.state !== "reading").length;
   const missing = home.data ? home.data.missing + home.data.now_on_statement : 0;
+  const approvals = useApprovals();
   const rising = home.data?.price_rise ? 1 : 0;
   const path = usePathname();
   const nav = useRef<HTMLElement>(null);
@@ -127,6 +131,7 @@ export function SimpleShell({ me, children }: { me: Me; children: ReactNode }) {
           </div>
           {owner ? <Item name="home" label="Home" /> : null}
           <Item name="receipts" label="Receipts" count={toCheck} />
+          <Item name="approvals" label="Approvals" count={approvals.data?.waiting.length} />
           {owner ? (
             <>
               <Item name="projects" label="Projects" />
@@ -251,14 +256,21 @@ function CompanyMenu({ me }: { me: Me }) {
                 </button>
               ))
             : null}
-          {!me.organizations.some((item) => item.is_sample) ? (
+          {me.sample_login ? (
+            <p className="g" style={{ padding: "6px 12px", fontSize: 13 }}>
+              A sample login. It can only use the sample company.
+            </p>
+          ) : null}
+          {!me.sample_login && !me.organizations.some((item) => item.is_sample) ? (
             <button role="menuitem" tabIndex={-1} disabled={openSample.isPending} onClick={() => openSample.mutate()}>
               {openSample.isPending ? "Opening the sample company…" : "Open the sample company"}
             </button>
           ) : null}
-          <Link role="menuitem" tabIndex={-1} href="/new-organization">
-            New company
-          </Link>
+          {!me.sample_login ? (
+            <Link role="menuitem" tabIndex={-1} href="/new-organization">
+              New company
+            </Link>
+          ) : null}
           <hr />
           <button role="menuitem" tabIndex={-1} onClick={() => void signOut()}>
             Sign out

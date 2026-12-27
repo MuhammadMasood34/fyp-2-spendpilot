@@ -17,11 +17,14 @@ from sqlalchemy.orm import Session
 from app.errors import ApiError
 from app.models import (
     Account,
+    ApprovalRequest,
+    ApprovalStep,
     AuditEvent,
     Charge,
     Client,
     ClientStatement,
     ClientStatementLine,
+    Department,
     Document,
     DocumentEvent,
     Extraction,
@@ -69,6 +72,9 @@ type TenantModel = (
     | FileCheck
     | PaymentFlag
     | Payback
+    | Department
+    | ApprovalRequest
+    | ApprovalStep
 )
 
 

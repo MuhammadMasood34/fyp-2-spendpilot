@@ -13,9 +13,17 @@ from app.config import allowed_emails
 from app.domain.money import Currency
 from app.errors import ApiError
 from app.fx import RateFinder
-from app.repositories.people import Person, Seat, UserRepository, identify
+from app.repositories.people import (
+    OrganizationRepository,
+    Person,
+    Seat,
+    UserRepository,
+    identify,
+)
 from app.schemas import Role
 
+# The sample company's made-up people (app.sample_people.DOMAIN). Here too, as that imports this.
+SAMPLE_LOGIN = "@northstar.example"
 _bearer = HTTPBearer(auto_error=False, description="A Supabase access token")
 
 
@@ -105,8 +113,12 @@ def _org_caller(
     x_org_id: Annotated[UUID, Header(alias="X-Org-Id", description="The organization to act in")],
 ) -> OrgCaller:
     person, seat = _identify(request, session, credentials, x_org_id)
-    if seat is None:
-        # The same answer whether or not the organization exists.
+    if seat is None or (
+        person.email.lower().endswith(SAMPLE_LOGIN)
+        and OrganizationRepository(session).newest_sample_joined(person.id) != seat.org_id
+    ):
+        # The same answer whether or not the organization exists. A sample login may act only in
+        # the newest sample company it was added to.
         raise ApiError(403, "not_a_member", "You don't belong to that organization.")
     return OrgCaller(
         session=session,
