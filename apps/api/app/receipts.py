@@ -27,9 +27,30 @@ from app.repositories.receipts import (
     ReceiptRepository,
     VendorRepository,
 )
+from app.repositories.splits import last_event
 from app.repositories.tenant import take_turns
 
 PERSON = "person"
+READ_AGAIN = "document.read_again"
+# A field people can change: its name on screen and in the history, its value, its draft name.
+CHANGEABLE = (
+    ("vendor", "vendor", "vendor"),
+    ("issued_on", "issued_on", "issued_on"),
+    ("currency", "currency", "currency"),
+    ("total", "total_minor", "total"),
+    ("tax", "tax_minor", "tax"),
+    ("invoice_number", "invoice_number", "invoice_number"),
+    ("lines", "lines", None),
+)
+
+
+def _plain(value: object) -> object:
+    """A value as the history keeps it: text, a whole number, or a count of lines."""
+    if value is None or isinstance(value, (str, int)):
+        return value
+    if isinstance(value, tuple | list):
+        return f"{len(value)} line{'' if len(value) == 1 else 's'}"
+    return str(value)
 
 
 @dataclass(frozen=True)
@@ -214,7 +235,11 @@ class ReceiptBook:
         self._remember_person(receipt, after, newest)
         self.settle(document, receipt, after)
         self._settle_copies(document)
-        self.record("receipt.updated", receipt.id, old, self._snapshot(receipt, values.vendor))
+        after_snapshot = {
+            **self._snapshot(receipt, values.vendor),
+            **self._what_changed(receipt.document_id, before.values, values, touched),
+        }
+        self.record("receipt.updated", receipt.id, old, after_snapshot)
 
     def plan_vendor(
         self, receipt: Receipt, *, vendor_id: UUID | None, name: str | None
@@ -313,7 +338,18 @@ class ReceiptBook:
         self.settle(document, receipt, after)
         self._settle_copies(document)
         action = "confirmed" if old["vendor"] == name else "changed"
-        self.record(f"receipt.vendor_{action}", receipt.id, old, self._snapshot(receipt, name))
+        details = self._what_changed(
+            receipt.document_id,
+            replace(before.values, vendor=old["vendor"]),
+            after.values,
+            {"vendor"},
+        )
+        self.record(
+            f"receipt.vendor_{action}",
+            receipt.id,
+            old,
+            {**self._snapshot(receipt, name), **details},
+        )
 
     def _move_past(
         self, other: Receipt, vendor_id: UUID, name: str, *, was: str, taught_by: UUID
@@ -367,6 +403,60 @@ class ReceiptBook:
         vendor.version += 1
         self._session.flush()
         self.record("vendor.updated", vendor.id, before, audit.snapshot(vendor))
+
+    def _what_changed(
+        self, document_id: UUID, before: Values, after: Values, touched: Collection[str]
+    ) -> dict[str, Any]:
+        """For the history: each field a person changed, with what the model read, what it was
+        before and what it is now, and the fields they confirmed as read. The model's reading
+        itself is never changed: it stays in its own row."""
+        model = self.extractions.newest_by_model(document_id)
+        read: dict[str, Any] = (model.fields or {}) if model is not None else {}
+        changes: list[dict[str, Any]] = []
+        confirmed: list[str] = []
+        for name, field, as_read in CHANGEABLE:
+            was, now = getattr(before, field), getattr(after, field)
+            if was != now:
+                changes.append(
+                    {
+                        "field": name,
+                        "ai": _plain(read.get(as_read)) if as_read else None,
+                        "before": _plain(was),
+                        "after": _plain(now),
+                    }
+                )
+            elif name in touched:
+                confirmed.append(name)
+        return {"changes": changes, "confirmed": confirmed}
+
+    def why_not_read_again(self, document: Document) -> str | None:
+        """Read again is for an unsaved receipt, once, before a person has changed anything,
+        so a model's answer never replaces what a person entered."""
+        if document.kind != "receipt" or document.status not in OPEN:
+            return "Only a receipt that isn't saved yet can be read again."
+        if document.source == "sample":
+            return "The sample company's receipts are read from recorded answers."
+        if self.extractions.changed_by_person(document.id):
+            return "You've already changed this receipt, so reading it again would undo that."
+        if last_event(self._session, self._org_id, document.id, READ_AGAIN) is not None:
+            return "This receipt was already read again once."
+        return None
+
+    def reread(self, document: Document, receipt: Receipt, checked: Checked) -> None:
+        """A second reading of an unsaved receipt replaces the first. Both stay in the history."""
+        values = checked.values
+        old = self._snapshot(receipt, self.current(receipt)[0].values.vendor)
+        receipt.vendor_id = self._vendor_called(values.vendor)[0] if values.vendor else None
+        receipt.issued_on = values.issued_on
+        receipt.currency = values.currency
+        receipt.total_minor = values.total_minor
+        receipt.tax_minor = values.tax_minor
+        receipt.invoice_number = values.invoice_number
+        receipt.kind = values.kind
+        receipt.version += 1
+        self.receipts.replace_lines(receipt.id, values.lines)
+        self._session.flush()
+        self.record("receipt.read", receipt.id, old, self._snapshot(receipt, values.vendor))
 
     def _remember_person(self, receipt: Receipt, checked: Checked, newest: Extraction) -> None:
         """Keep the correction as a reading of its own, so the history shows who read what."""

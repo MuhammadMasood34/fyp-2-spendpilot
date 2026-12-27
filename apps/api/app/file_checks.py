@@ -12,7 +12,8 @@ from uuid import UUID
 
 from app import audit
 from app.context import OrgCaller
-from app.domain.file_check import Reason, bank_gap, future, verdict
+from app.domain.dates import today_in
+from app.domain.file_check import Reason, bank_gap, future, long_before, verdict
 from app.domain.money import Currency, show_money
 from app.errors import not_found
 from app.models import Document, FileCheck, Receipt
@@ -91,8 +92,6 @@ class FileChecks:
         self.repo = FileCheckRepository(caller.session, caller.org_id)
 
     def today(self) -> date:
-        from app.domain.dates import today_in
-
         return today_in(self.caller.timezone, database_now(self.session))
 
     def out(self, document_id: UUID, reasons: Sequence[Reason]) -> FileCheckOut:
@@ -167,6 +166,18 @@ class FileChecks:
                     "future",
                     strong=True,
                     words=f"The date, {receipt.issued_on:%-d %B %Y}, is in the future.",
+                )
+            )
+        added_on = today_in(self.caller.timezone, document.created_at)
+        if long_before(receipt.issued_on, added_on):
+            reasons.append(
+                Reason(
+                    "long_ago",
+                    strong=False,
+                    words=(
+                        f"The date, {receipt.issued_on:%-d %B %Y}, is more than a year before "
+                        "this was added. Check the year."
+                    ),
                 )
             )
         return self.out(document.id, reasons)

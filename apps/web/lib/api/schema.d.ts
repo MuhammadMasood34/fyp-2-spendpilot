@@ -417,6 +417,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/documents/{document_id}/read-again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Again
+         * @description Read an unsaved receipt once more, with the stronger model only. Once per receipt, never
+         *     after a person changed it, and within the company's monthly AI limit like any reading.
+         */
+        post: operations["read_again"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/documents/{document_id}/reject": {
         parameters: {
             query?: never;
@@ -428,7 +449,8 @@ export interface paths {
         put?: never;
         /**
          * Reject Document
-         * @description Put away a file that could not be read. Nothing is deleted.
+         * @description Put away a file that could not be read, or one that isn't a receipt ("Not a receipt").
+         *     Only before it is saved. Nothing is deleted, and its bank payment is free again.
          */
         post: operations["reject_document"];
         delete?: never;
@@ -3670,6 +3692,11 @@ export interface components {
             /** Added By */
             added_by: string | null;
             booked: components["schemas"]["SignedMoney"] | null;
+            /**
+             * Can Read Again
+             * @default false
+             */
+            can_read_again: boolean;
             /** Can Save */
             can_save: boolean;
             /** Charge Id */
@@ -3696,6 +3723,8 @@ export interface components {
             kind: string;
             /** Lines */
             lines: components["schemas"]["LineOut"][];
+            /** Locked */
+            locked?: string | null;
             /** On */
             on: string | null;
             /** Payback */
@@ -3718,7 +3747,13 @@ export interface components {
              * @enum {string}
              */
             state: "reading" | "check" | "duplicate" | "failed" | "done";
+            tax?: components["schemas"]["SignedMoney"] | null;
             total: components["schemas"]["SignedMoney"] | null;
+            /**
+             * Unsure
+             * @default []
+             */
+            unsure: string[];
             /** Vendor */
             vendor: string | null;
             /** Version */
@@ -7260,6 +7295,121 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReceiptView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    read_again: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The organization to act in */
+                "X-Org-Id": string;
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentOut"];
                 };
             };
             /** @description Unauthorized */

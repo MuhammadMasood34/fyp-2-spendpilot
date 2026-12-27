@@ -246,7 +246,16 @@ def test_the_queue_reads_a_document_and_saves_the_job_with_it(
         "and lock = %s",
         document_id,
     )
-    assert waiting == [({"org_id": str(boss.org_id), "document_id": document_id, "attempt": 1},)]
+    assert waiting == [
+        (
+            {
+                "org_id": str(boss.org_id),
+                "document_id": document_id,
+                "attempt": 1,
+                "strong": False,
+            },
+        )
+    ]
     work = desk.work(lambda body: httpx2.Response(200, json=answer(name, body["model"])))
     asyncio.run(_run_reading_jobs(urls, work))
     assert boss.get(f"/v1/documents/{document_id}").json()["status"] == "ready"

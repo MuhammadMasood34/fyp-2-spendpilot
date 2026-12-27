@@ -336,6 +336,25 @@ class ExtractionRepository(TenantRepository[Extraction]):
             self._rows().where(Extraction.document_id == document_id, Extraction.version == version)
         )
 
+    def newest_by_model(self, document_id: UUID) -> Extraction | None:
+        """The model's latest reading, kept as it was, whatever a person changed after it."""
+        return self._session.scalar(
+            self._rows()
+            .where(Extraction.document_id == document_id, Extraction.provider != "person")
+            .order_by(Extraction.version.desc())
+            .limit(1)
+        )
+
+    def changed_by_person(self, document_id: UUID) -> bool:
+        return (
+            self._session.scalar(
+                self._rows()
+                .where(Extraction.document_id == document_id, Extraction.provider == "person")
+                .limit(1)
+            )
+            is not None
+        )
+
     def newest(self, document_id: UUID) -> Extraction | None:
         """Its confidence describes the receipt as it stands."""
         return self._session.scalar(

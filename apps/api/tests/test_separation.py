@@ -349,6 +349,7 @@ RECEIPT_ENDPOINTS = [
     ("GET", "/v1/documents/{document}/file", None),
     ("POST", "/v1/documents/{document}/retry", None),
     ("POST", "/v1/documents/{document}/reject", None),
+    ("POST", "/v1/documents/{document}/read-again", None),
     ("POST", "/v1/documents/{document}/resolve-duplicate", {"action": "remove"}),
     ("PATCH", "/v1/receipts/{receipt}", {"version": 1, "invoice_number": "x"}),
     ("POST", "/v1/receipts/{receipt}/vendor/preview", NAME),

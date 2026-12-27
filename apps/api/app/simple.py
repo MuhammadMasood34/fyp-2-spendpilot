@@ -10,11 +10,13 @@ import re
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from datetime import date, timedelta
+from typing import Any
 from uuid import UUID, uuid4
 
 from app.approvals import Approvals
 from app.bank import APPROVED, MUST_BE_CLEAR, Bank, is_cash, is_waiting
 from app.context import OrgCaller
+from app.domain.amounts import parse_amount
 from app.domain.bank_text import cleaned
 from app.domain.budget import budget_state
 from app.domain.dates import today_in
@@ -82,6 +84,8 @@ from app.simple_schemas import (
 )
 
 WHOLE = 10_000
+# Fields a person confirms or changes on the review screen when the reading isn't sure of them.
+ASKED = ("vendor", "issued_on", "currency", "total", "tax")
 ROLE_WORDS = {"owner": "Owner", "finance": "Finance", "member": "Employee"}
 CAN_DO = {
     "owner": "Everything",
@@ -95,6 +99,9 @@ PLAIN = {
     "document.approved": "saved the {name} receipt",
     "document.rejected": "set aside a receipt from {name}",
     "receipt.updated": "corrected what was read on a receipt",
+    "receipt.vendor_changed": "corrected the seller on a receipt",
+    "receipt.vendor_confirmed": "confirmed the seller on a receipt",
+    "document.read_again": "read a receipt again with the stronger model",
     "statement.imported": "uploaded a bank statement",
     "charge.paid_in_cash": "marked a receipt as paid in cash",
     "rule.created": "asked to use the same project next time",
@@ -126,6 +133,61 @@ HOME_FLAGS = 3
 # Subscriptions and price rises look this far back.
 SUBSCRIPTION_DAYS = 100
 NO_RECEIPT_REASON = "No receipt. Counted by a person."
+
+
+FIELD_WORDS = {
+    "vendor": "seller",
+    "issued_on": "date",
+    "currency": "currency",
+    "total": "total",
+    "tax": "tax",
+    "invoice_number": "receipt number",
+    "lines": "items",
+}
+
+
+def corrected(after: dict[str, Any] | None) -> str | None:
+    """A person's correction in plain words: each field, from what to what, and what the AI read
+    when that was different. None when the event holds no field changes."""
+    if not after or not (after.get("changes") or after.get("confirmed")):
+        return None
+    code = after.get("currency")
+    currency = Currency(code) if isinstance(code, str) and code in Currency else None
+
+    def shown(field: str, value: object) -> str:
+        if value is None:
+            return "nothing"
+        if field in ("total", "tax") and isinstance(value, int) and currency is not None:
+            return show_money(value, currency)
+        if field == "issued_on" and isinstance(value, str):
+            try:
+                return f"{date.fromisoformat(value):%-d %b %Y}"
+            except ValueError:
+                return value
+        return str(value)
+
+    parts: list[str] = []
+    for change in after.get("changes") or []:
+        field = str(change.get("field"))
+        words = FIELD_WORDS.get(field, field)
+        if field == "lines":
+            parts.append("changed the items")
+            continue
+        before, now = shown(field, change.get("before")), shown(field, change.get("after"))
+        text = f"changed the {words} from {before} to {now}"
+        ai = change.get("ai")
+        if field in ("total", "tax") and isinstance(ai, str):
+            ai = parse_amount(ai)
+        if ai is not None and shown(field, ai) == before:
+            text = f"changed the {words} from {before} (as the AI read it) to {now}"
+        elif ai is not None:
+            text += f" (the AI read {shown(field, ai)})"
+        parts.append(text)
+    confirmed = [FIELD_WORDS.get(str(name), str(name)) for name in after.get("confirmed") or []]
+    if confirmed:
+        parts.append(f"confirmed the {' and '.join(confirmed)} as read")
+    vendor = after.get("vendor")
+    return "; ".join(parts) + (f" on the {vendor} receipt" if vendor else " on a receipt")
 
 
 def pretty(description: str) -> str:
@@ -412,7 +474,8 @@ class Simple:
             shares_reason=None,
             equal=False,
             duplicate_of=None,
-            failure=document.failure_reason if state == "failed" else None,
+            # After a failed "Read again" the first reading stands, with the reason beside it.
+            failure=document.failure_reason if state in ("failed", "check") else None,
             can_save=False,
             is_owner=is_owner,
         )
@@ -421,6 +484,7 @@ class Simple:
             return base
         currency = Currency(receipt.currency)
         base.total = out.total
+        base.tax = out.tax
         base.lines = out.lines
         base.kind = kind_of(found.vendor_name, out.lines[0].text if out.lines else None)
         if state == "duplicate" and document.duplicate_of:
@@ -433,6 +497,7 @@ class Simple:
         if state == "done":
             done = self._done_view(base, receipt, booked_charge, currency)
             done.check = self._check(document, receipt, out.lines, booked_charge)
+            done.locked = self._locked(booked_charge)
             return done
 
         unsure = [name for name in MUST_BE_CLEAR if not getattr(out.fields, name).clear]
@@ -465,9 +530,35 @@ class Simple:
             base.booked = None if estimate is None else self.money(estimate)
         self._suggest(base, receipt, document)
         base.can_save = state == "check" and not unsure
+        base.unsure = [name for name in ASKED if not getattr(out.fields, name).clear]
+        book = ReceiptBook(self.session, self.org_id, self.caller.user.id)
+        base.can_read_again = book.why_not_read_again(document) is None
         proposed = self.bank.charges.get(base.charge_id) if base.charge_id else None
         base.check = self._check(document, receipt, out.lines, booked_charge or proposed)
         return base
+
+    def _locked(self, charge: Charge | None) -> str | None:
+        """A saved cost on an issued invoice can't change until that invoice is cancelled."""
+        if charge is None:
+            return None
+        current = self.bank.splits.splits.current(charge.id)
+        if current is None:
+            return None
+        held = StatementRepository(self.session, self.org_id).held(
+            line.id for line in current.lines
+        )
+        if not held:
+            return None
+        statement = held[0].statement
+        name = (
+            f"invoice INV-{statement.number:04d}"
+            if statement.number
+            else f"the client bill for {statement.period:%B %Y}"
+        )
+        return (
+            f"This receipt is on {name} for {held[0].project_name}, so it can't be changed. "
+            "Cancel that invoice first to change it."
+        )
 
     def _check(
         self,
@@ -1003,7 +1094,7 @@ class Simple:
         )
         history: list[HistoryItem] = []
         for event in events[:60]:
-            what = PLAIN[event.action]
+            what = corrected(event.after) or PLAIN[event.action]
             named = vendors.get(event.entity_id) or (event.after or {}).get("name")
             if "{name}" in what:
                 what = what.replace("{name}", str(named)) if named else what.replace(" {name}", "")

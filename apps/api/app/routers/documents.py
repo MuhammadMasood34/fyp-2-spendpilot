@@ -22,7 +22,7 @@ from app.models import Document, DocumentEvent
 from app.payments import add_proof
 from app.reading.job import page_path
 from app.reading.prepare import MAX_BYTES, PDF, UnusableFile, inspect
-from app.receipts import ReceiptBook
+from app.receipts import READ_AGAIN, ReceiptBook
 from app.repositories.receipts import (
     OPEN,
     DocumentRepository,
@@ -375,14 +375,51 @@ def _again(
 
 @router.post("/{document_id}/reject")
 def reject_document(document_id: UUID, caller: OrgCallerDep) -> DocumentOut:
-    """Put away a file that could not be read. Nothing is deleted."""
+    """Put away a file that could not be read, or one that isn't a receipt ("Not a receipt").
+    Only before it is saved. Nothing is deleted, and its bank payment is free again."""
+    book = ReceiptBook(caller.session, caller.org_id, caller.user.id)
+    book.take_turns()
     document = _for_update(caller, document_id)
-    if document.status != "failed":
-        raise ApiError(409, "not_failed", "Only a file that couldn't be read can be put away.")
+    if document.status != "failed" and document.status not in OPEN:
+        raise ApiError(409, "not_failed", "Only a file that isn't saved yet can be put away.")
     before = audit.snapshot(document)
+    receipt = book.receipts.of_document(document.id)
+    bank = bank_of(caller) if receipt is not None else None
     document.status = "rejected"
     caller.session.flush()
+    if bank is not None and receipt is not None:
+        bank.release(receipt.id)
     _record(caller, "document.rejected", document, before)
+    if bank is not None:
+        bank.run_matching()
+    return document_out(caller, document.id)
+
+
+@router.post("/{document_id}/read-again")
+def read_again(document_id: UUID, caller: OrgCallerDep, request: Request) -> DocumentOut:
+    """Read an unsaved receipt once more, with the stronger model only. Once per receipt, never
+    after a person changed it, and within the company's monthly AI limit like any reading."""
+    book = ReceiptBook(caller.session, caller.org_id, caller.user.id)
+    book.take_turns()
+    document = _for_update(caller, document_id)
+    why = book.why_not_read_again(document)
+    if why is not None:
+        raise ApiError(409, "cannot_read_again", why)
+    receipt = book.receipts.of_document(document.id)
+    before = audit.snapshot(document)
+    if receipt is not None:
+        bank_of(caller).release(receipt.id)
+    document.status, document.failure_reason = "uploaded", None
+    caller.session.flush()
+    _record(caller, READ_AGAIN, document, before)
+    attempt = EventRepository(caller.session, caller.org_id).latest_attempt(document.id) + 1
+    request.app.state.reading.add(
+        caller.session,
+        org_id=caller.org_id,
+        document_id=document.id,
+        attempt=attempt,
+        strong=True,
+    )
     return document_out(caller, document.id)
 
 

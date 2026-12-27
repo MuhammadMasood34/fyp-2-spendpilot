@@ -7,6 +7,7 @@ from app.domain.file_check import (
     editor_named,
     future,
     has_instructions,
+    long_before,
     pdf_changed,
     verdict,
 )
@@ -60,3 +61,16 @@ def test_future_dates() -> None:
     assert future(date(2026, 12, 21), date(2026, 12, 20))
     assert not future(date(2026, 12, 20), date(2026, 12, 20))
     assert not future(None, date(2026, 12, 20))
+
+
+def test_a_date_more_than_a_year_before_it_was_added() -> None:
+    added = date(2026, 12, 27)
+    assert long_before(date(2021, 11, 12), added)  # a handwritten 6 read as a 1
+    assert long_before(date(2025, 12, 26), added)
+    assert not long_before(date(2025, 12, 27), added)  # exactly a year is fine
+    assert not long_before(date(2026, 11, 12), added)
+    assert not long_before(None, added)
+    # 29 February: a year before 28 February 2025 is 28 February 2024, so 28 Feb 2024 is fine.
+    assert not long_before(date(2024, 2, 28), date(2025, 2, 28))
+    assert long_before(date(2024, 2, 28), date(2025, 3, 1))
+    assert not long_before(date(2023, 3, 1), date(2024, 2, 29))
