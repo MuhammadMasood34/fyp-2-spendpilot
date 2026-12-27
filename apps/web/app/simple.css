@@ -108,6 +108,7 @@
 .s .sh { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
 .s .sh input { width: 84px; margin-left: auto; }
 .s input[type="text"], .s input[type="number"], .s input[type="email"], .s select { border: 1px solid var(--line2); background: var(--sheet); border-radius: 8px; min-height: 44px; padding: 0 12px; width: 100%; }
+.s textarea { font: inherit; color: inherit; border: 1px solid var(--line2); background: var(--sheet); border-radius: 8px; padding: 10px 12px; width: 100%; resize: vertical; }
 .s .ck { display: flex; gap: 10px; align-items: center; margin: 16px 0 20px; }
 .s .ck input { width: 20px; height: 20px; accent-color: var(--ink); flex: none; }
 .s .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }

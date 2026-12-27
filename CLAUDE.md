@@ -46,7 +46,7 @@ Read before working:
 Keep this list current.
 
 - `make install`: install what the API and web app need
-- `make demo`: everything on this Mac against a local Supabase, at http://localhost:8080. Fast; data survives restarts. Settings in the git-ignored `demo/.env.demo`
+- `make demo`: everything on this Mac against a local Supabase, at http://localhost:8080. Fast; data survives restarts. Settings in the git-ignored `demo/.env.demo`. Asks for the sample logins' password (Enter skips) unless `SAMPLE_LOGIN_PASSWORD` is set in the shell; it is never saved
 - `make demo-stop`: stop `make demo`; its data stays
 - `make demo-lock`: once per Mac restart, keep the demo's database and Supabase ports to this Mac. Asks for the Mac password
 - `make share EMAILS="a@x.com,b@y.com"`: a public link to `make demo` with Tailscale Funnel, port 8080 only. Only the listed emails may sign up. Needs Tailscale installed and signed in

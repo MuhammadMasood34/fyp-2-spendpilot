@@ -26,6 +26,7 @@ from app.models import (
     Vendor,
 )
 from app.repositories.bank import CONFIRMED, PROPOSED
+from app.repositories.people import shown_email, shown_name
 
 APPROVED = "approved"
 HIDDEN = ("duplicate", "rejected")
@@ -284,7 +285,7 @@ class SimpleRepository:
     def members(self) -> list[tuple[UUID, str, str, str]]:
         """Everyone in the organization: id, name, email and role."""
         rows = self._session.execute(
-            select(User.id, User.name, User.email, Membership.role)
+            select(User.id, shown_name(self._session), shown_email(self._session), Membership.role)
             .join(Membership, Membership.user_id == User.id)
             .where(Membership.org_id == self._org_id)
             .order_by(Membership.created_at, User.name)

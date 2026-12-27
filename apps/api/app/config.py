@@ -53,6 +53,9 @@ class Settings(_FromEnv):
     deployment_user_ids_file: Path | None = Field(default=None, alias="DEPLOYMENT_USER_IDS_FILE")
     # The Gmail inbox for receipts by email. Empty hides the address from the Receipts screen.
     mail_address: str | None = Field(default=None, alias="MAIL_ADDRESS")
+    # The sample company's three made-up people sign in with this. Unset: they have no login.
+    # Never written to a file or a log: make demo passes it on from the shell.
+    sample_login_password: SecretStr | None = Field(default=None, alias="SAMPLE_LOGIN_PASSWORD")
 
     @property
     def allowed_origins(self) -> list[str]:

@@ -8,12 +8,45 @@ from uuid import UUID, uuid4
 
 import psycopg
 from psycopg.rows import dict_row
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, case, func, literal, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.db import act_as
 from app.models import Membership, Organization, User
+
+# The sample company's made-up people. When one of them is asking, nobody else is named.
+SAMPLE_DOMAIN = "northstar.example"
+SAMPLE_LOGIN_KEY = "sample_login"
+HIDDEN_NAME = "Company owner"
+
+
+def is_sample_email(email: str) -> bool:
+    return email.strip().lower().endswith(f"@{SAMPLE_DOMAIN}")
+
+
+def hide_real_people(session: Session) -> None:
+    """For the rest of this request, a real person's name shows as "Company owner"."""
+    session.info[SAMPLE_LOGIN_KEY] = True
+
+
+def shown_name(session: Session) -> ColumnElement[str]:
+    """User.name, unless a sample login is asking: then only sample people keep their names."""
+    if not session.info.get(SAMPLE_LOGIN_KEY):
+        return User.name  # type: ignore[return-value]
+    return case(
+        (func.lower(User.email).like(f"%@{SAMPLE_DOMAIN}"), User.name),
+        else_=literal(HIDDEN_NAME),
+    )
+
+
+def shown_email(session: Session) -> ColumnElement[str]:
+    if not session.info.get(SAMPLE_LOGIN_KEY):
+        return User.email  # type: ignore[return-value]
+    return case(
+        (func.lower(User.email).like(f"%@{SAMPLE_DOMAIN}"), User.email),
+        else_=literal(""),
+    )
 
 
 @dataclass(frozen=True)
@@ -117,7 +150,7 @@ class OrganizationRepository:
     def people(self, org_id: UUID) -> list[tuple[UUID, str]]:
         """Everyone in the organization, by name."""
         rows = self._session.execute(
-            select(User.id, User.name)
+            select(User.id, shown_name(self._session))
             .join(Membership, Membership.user_id == User.id)
             .where(Membership.org_id == org_id)
             .order_by(User.name, User.id)
@@ -127,8 +160,17 @@ class OrganizationRepository:
     def current(self, org_id: UUID) -> Organization | None:
         return self._session.scalar(select(Organization).where(Organization.id == org_id))
 
-    def belonging_to(self, user_id: UUID) -> Sequence[tuple[Organization, str]]:
-        """Each sample company that was reset stays, untouched, but only the newest is listed."""
+    def belonging_to(
+        self, user_id: UUID, *, sample_login: bool = False
+    ) -> Sequence[tuple[Organization, str]]:
+        """Each sample company that was reset stays, untouched, but only the newest is listed.
+
+        A sample login sees only the newest sample company it was added to.
+        """
+        if sample_login:
+            joined = self.newest_sample_joined(user_id)
+            seat = self.membership(joined, user_id) if joined else None
+            return [seat] if seat else []
         rows = self._session.execute(
             select(Organization, Membership.role)
             .join(Membership, Membership.org_id == Organization.id)
@@ -153,6 +195,16 @@ class OrganizationRepository:
                 Membership.role == "owner",
                 Organization.is_sample.is_(True),
             )
+            .order_by(Organization.created_at.desc(), Organization.id)
+            .limit(1)
+        )
+
+    def newest_sample_joined(self, user_id: UUID) -> UUID | None:
+        """The newest sample company this person is in, in any role."""
+        return self._session.scalar(
+            select(Organization.id)
+            .join(Membership, Membership.org_id == Organization.id)
+            .where(Membership.user_id == user_id, Organization.is_sample.is_(True))
             .order_by(Organization.created_at.desc(), Organization.id)
             .limit(1)
         )
