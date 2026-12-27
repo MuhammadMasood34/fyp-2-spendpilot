@@ -1,6 +1,7 @@
 """The audit trail. Call record() in the same transaction as the change it describes."""
 
 from collections.abc import Sequence
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -10,10 +11,12 @@ from sqlalchemy.orm import Session
 
 from app.models import (
     Account,
+    ApprovalRequest,
     AuditEvent,
     Charge,
     Client,
     ClientStatement,
+    Department,
     Document,
     FxRate,
     Invitation,
@@ -36,7 +39,7 @@ from app.repositories.tenant import TenantRepository
 # token hash is deliberately absent.
 _FIELDS: dict[type[object], tuple[str, ...]] = {
     Organization: ("name", "base_currency", "timezone", "plan"),
-    Membership: ("user_id", "role"),
+    Membership: ("user_id", "role", "department_id"),
     Client: ("name", "default_markup_bp", "version"),
     Project: (
         "name",
@@ -120,6 +123,22 @@ _FIELDS: dict[type[object], tuple[str, ...]] = {
         "charge_id",
         "paid_by",
     ),
+    Department: ("name", "version"),
+    ApprovalRequest: (
+        "title",
+        "kind",
+        "amount_minor",
+        "currency",
+        "sent_by",
+        "state",
+        "to_user_id",
+        "to_department_id",
+        "decided_by",
+        "reason",
+        "document_id",
+        "statement_id",
+        "file_name",
+    ),
 }
 
 
@@ -176,10 +195,13 @@ def record(
     entity_id: UUID,
     before: dict[str, Any] | None = None,
     after: dict[str, Any] | None = None,
+    at: datetime | None = None,
 ) -> None:
-    """action is "entity.verb", for example "project.updated"."""
+    """action is "entity.verb", for example "project.updated". at is only for sample data, whose
+    history happened in the past."""
     _AuditRepository(session, org_id).add(
         AuditEvent(
+            **({"created_at": at} if at is not None else {}),
             actor_id=actor_id,
             action=action,
             entity=action.partition(".")[0],

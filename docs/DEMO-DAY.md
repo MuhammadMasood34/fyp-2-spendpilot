@@ -33,6 +33,29 @@ To share a link instead (for example with the older laptop): `make share EMAILS=
 | 4:25 | **Bank check**, **Needs checking** | "Plain rules over our own payments, every one with real numbers: Rs 48,000 where we usually pay about Rs 19,500. No AI." Press **This is fine** on Greenleaf Wholesale. |
 | 4:45 | **Team** | "Every press is in the history: who did what, ready for an auditor." |
 
+## One more minute: approvals between people
+
+The sample company has three made-up people who can sign in. They exist only in the sample company: they can't make or join a company or see anything else.
+
+| Person | Department | Email |
+|---|---|---|
+| Sara Ahmed | HR | `sara.hr@northstar.example` |
+| Ali Raza | Logistics | `ali.logistics@northstar.example` |
+| Hina Malik | Finance | `hina.finance@northstar.example` |
+
+Password: ask the team. It is never written in the project. `make demo` asks for it when it starts (press Enter to skip, and nobody can sign in as them). Online, the team sets `SAMPLE_LOGIN_PASSWORD` on the server.
+
+Before: open three Chrome windows (two of them private, so each keeps its own sign-in) and sign in as Sara, Ali and Hina. Open **Approvals** in each. Press **Reset** first, as the presenter, so the people and requests are fresh.
+
+| Time | Who | Click | Say |
+|---|---|---|---|
+| 0:00 | Sara | **New request**: "Printer toner", Payment, 7,500, Send to **Logistics**, **Send** | "Nobody chases approvals by email. Sara in HR sends a payment request to the Logistics department." |
+| 0:15 | Ali | **Approvals** shows a count. Open **Printer toner**, **Approve**, choose **Finance**, **Approve and send to Finance** | "Everyone in Logistics sees it; the first to act decides. Ali approves and adds a second layer: Finance." |
+| 0:30 | Hina | Open **Printer toner**, **Approve**, **Approve and finish** | "Hina approves. It's finished, and nobody can change it now. The timeline shows who did what, when, with their notes." |
+| 0:45 | Sara | **Sent by me**: Approved. Then open **Team dinner** from the sample: rejected with a reason | "Sara sees where every request is. A rejection needs a reason. An approval never creates or pays a cost: a linked receipt is only a reference. Every step is also in Team's history." |
+
+Already in the sample: **Diesel for delivery van** waiting for Logistics, **New laptop for designer** approved in two layers (HR to Logistics to Finance), **Team dinner** rejected with a reason, and **Signed contract scan** sent by the presenter to Sara, who sent it on to Hina.
+
 ## If something goes wrong
 
 - **No internet, or reading fails:** everything after reading works offline. Skip the uploads. Open **Client payments**: the sample already has Souk Traders' payment (**Money arrived**) and a reused transaction ID (**Already used**). Under **Projects**, **Souk Market** has a paid invoice and **Fleetline** an unpaid one with **Copy reminder**. Say: "Reading uses an AI model online; everything after that runs here."
@@ -41,6 +64,7 @@ To share a link instead (for example with the older laptop): `make share EMAILS=
 - **The screen looks stuck:** reload the page. Data is saved after every press.
 - **Start the story again:** **Reset** on the bar at the top. It takes about 40 seconds and makes a fresh copy. Your own company is never touched.
 - **The app doesn't open:** `make demo-stop`, then `make demo`. Logs are in `demo/logs`.
+- **A sample person can't sign in:** `make demo` was started without the password. Run `make demo-stop`, then `make demo` and type it when asked, then **Reset** the sample. Or tell the approvals story as the presenter alone: the sample's four requests show every state.
 
 Also in the sample, if there is time: **Receipts** has a pay-back request (Hafeez Hardware, paid with someone's own money: **Approve**, then **Mark as paid back**) and two receipts the receipt check asks about (Gulshan Stationers: the items don't add up to the total; PrintHub Karachi: the total looks pasted in and the file was saved by Photoshop).
 

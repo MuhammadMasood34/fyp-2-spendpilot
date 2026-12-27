@@ -127,8 +127,17 @@ class OrganizationRepository:
     def current(self, org_id: UUID) -> Organization | None:
         return self._session.scalar(select(Organization).where(Organization.id == org_id))
 
-    def belonging_to(self, user_id: UUID) -> Sequence[tuple[Organization, str]]:
-        """Each sample company that was reset stays, untouched, but only the newest is listed."""
+    def belonging_to(
+        self, user_id: UUID, *, sample_login: bool = False
+    ) -> Sequence[tuple[Organization, str]]:
+        """Each sample company that was reset stays, untouched, but only the newest is listed.
+
+        A sample login sees only the newest sample company it was added to.
+        """
+        if sample_login:
+            joined = self.newest_sample_joined(user_id)
+            seat = self.membership(joined, user_id) if joined else None
+            return [seat] if seat else []
         rows = self._session.execute(
             select(Organization, Membership.role)
             .join(Membership, Membership.org_id == Organization.id)
@@ -153,6 +162,16 @@ class OrganizationRepository:
                 Membership.role == "owner",
                 Organization.is_sample.is_(True),
             )
+            .order_by(Organization.created_at.desc(), Organization.id)
+            .limit(1)
+        )
+
+    def newest_sample_joined(self, user_id: UUID) -> UUID | None:
+        """The newest sample company this person is in, in any role."""
+        return self._session.scalar(
+            select(Organization.id)
+            .join(Membership, Membership.org_id == Organization.id)
+            .where(Membership.user_id == user_id, Organization.is_sample.is_(True))
             .order_by(Organization.created_at.desc(), Organization.id)
             .limit(1)
         )

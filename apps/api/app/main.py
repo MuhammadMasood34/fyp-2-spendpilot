@@ -15,6 +15,7 @@ from app.errors import ErrorBody, install_error_handlers, respond
 from app.fx import rate_finder
 from app.jobs import ReadingQueue
 from app.routers import (
+    approvals,
     bank,
     clients,
     documents,
@@ -34,6 +35,7 @@ from app.routers import (
     splits,
     statements,
 )
+from app.sample_people import sign_ins
 from app.storage import Storage
 
 VARIABLE = "DATABASE_URL"
@@ -55,6 +57,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         check_database(engine, VARIABLE)
         yield
         app.state.storage.close()
+        if app.state.sign_ins is not None:
+            app.state.sign_ins.close()
         engine.dispose()
 
     app = FastAPI(
@@ -75,6 +79,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.sign_up_file = settings.sign_up_emails_file
     app.state.deployment_user_ids = allowed_user_ids
     app.state.mail_address = settings.mail_address
+    app.state.sign_ins = sign_ins(
+        settings.supabase_url,
+        settings.supabase_secret_key.get_secret_value(),
+        settings.sample_login_password,
+    )
 
     install_error_handlers(app)
 
@@ -135,6 +144,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         simple,
         export,
         mail,
+        approvals,
     ):
         v1.include_router(part.router)
     app.include_router(v1)

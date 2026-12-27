@@ -52,11 +52,16 @@ A project's client bill becomes a numbered invoice with a PDF. Clients pay by ba
 
 **Limits of these checks.** The limits (3 days, 2× the usual amount, 1.5× the highest, 3 a day, 80% of budget) are starting values, not tuned on real cases. The receipt check's signs (editing software, a PDF saved again, an AI look at fonts and spacing) are hints: two weak signs are needed, and a clean-looking edit can pass them, as the demo shows. Error Level Analysis and copy-paste detection were left out: copy-paste detection missed edits after JPEG saving and gave false matches on clean digital PDFs (details in `docs/FAKE-CHECK.md`). Cancelled subscriptions are not checked, because the app does not record cancelling.
 
+## Approvals between people (added 27 December)
+
+Requests such as "Diesel for delivery van, Rs 18,500" move between people and departments inside the app instead of by email. A request sent to a department reaches everyone in it, and the first to act decides; the row is locked and its version checked, so two people can't both decide. Approving can add another layer (HR to Logistics to Finance). Nobody approves their own request, a rejection needs a reason, and a finished request can't change: the app refuses, and a database trigger refuses again. Only the sender, the people and departments it reached, and the owner can see it. Every step is kept as a timeline and in the audit history. An approval never creates or pays a cost; a linked receipt is only a reference. No AI is used, and an attached file is never read by AI.
+
 ## Security
 
 - **Companies never see each other's data.** Every query filters by company in code, and Postgres row-level security enforces it again with a database role that cannot bypass it. A test for every endpoint (`tests/test_separation.py`, 160+ cases) shows that company A cannot see or change company B's data, and gets the same answer as for something that doesn't exist.
 - Roles: owners see everything; employees add receipts, ask to be paid back, and see only their own.
-- Every new table (client payments, receipt checks, payment flags, pay-backs) has the company column and row-level security, and is in the separation tests.
+- Every new table (client payments, receipt checks, payment flags, pay-backs, departments and approvals) has the company column and row-level security, and is in the separation tests.
+- The sample company's three made-up logins can use only that sample company. Their password is read from a server setting and never stored in the code.
 - Receipts are stored privately and shown through short-lived links. Uploads are limited in size, type and number per hour.
 - AI keys exist only on the server. AI spending has a hard limit; the whole project has used about $0.55 of its $2 budget.
 - Spreadsheet downloads can never run as formulas. The public demo link lets only listed emails sign up.
@@ -76,6 +81,7 @@ A project's client bill becomes a numbered invoice with a PDF. Clients pay by ba
 | Cost of reading | about $0.001 per receipt; 1,000 receipts cost about $1 |
 | Automated tests (before this week's redesign) | 746 API tests and 104 web tests passing |
 | Automated tests (20 December, feature freeze) | 922 API tests and 73 web tests passing |
+| Automated tests (27 December, with approvals) | 997 API tests and 77 web tests passing |
 
 Most missed matches had bank text with nothing of the vendor's name in it. The matcher was not tuned on the seeds it was measured on.
 
@@ -83,7 +89,7 @@ Most missed matches had bank text with nothing of the vendor's name in it. The m
 
 - Tested only on made-up data. Real receipts and bank exports will be messier.
 - One bank statement format family (CSV). No direct bank connection.
-- The Finance and Project lead roles are designed but not built; only Owner and Employee exist.
+- The Finance and Project lead roles are designed but not built; only Owner and Employee exist. Departments are only for approvals: they don't change what anyone can see or do elsewhere.
 - Ask answers the four suggested questions by code. Other questions use AI, and an answer is shown only if every number in it is in the company's data, so some correct answers are refused.
 - Receipts by email work with one Gmail inbox and attached files only.
 - The redesigned screens were checked by clicking through each one, not by a full automated browser suite.

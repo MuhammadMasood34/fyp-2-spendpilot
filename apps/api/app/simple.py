@@ -126,6 +126,13 @@ PLAIN = {
     "payment_flag.fine": "said a bank payment the app asked about is fine",
     "payment_flag.not_ours": "said a bank payment was not the company's",
     "sample.reset": "reset the sample company",
+    # These keep their own words in the event, for example 'approved "Team dinner"'.
+    "department.created": "added a department",
+    "membership.department": "changed someone's department",
+    "approval.sent": "sent a request for approval",
+    "approval.forwarded": "sent a request to someone else",
+    "approval.approved": "approved a request",
+    "approval.rejected": "rejected a request",
 }
 LATEST = 4
 # Home shows at most this many payments that need checking.
@@ -144,6 +151,17 @@ FIELD_WORDS = {
     "invoice_number": "receipt number",
     "lines": "items",
 }
+
+
+OWN_WORDS = ("approval.", "department.", "membership.")
+
+
+def _own_words(action: str, after: dict[str, Any] | None) -> str | None:
+    """Approvals and departments keep their own words in the event."""
+    if not action.startswith(OWN_WORDS):
+        return None
+    words = (after or {}).get("words")
+    return words if isinstance(words, str) and words else None
 
 
 def corrected(after: dict[str, Any] | None) -> str | None:
@@ -1094,7 +1112,11 @@ class Simple:
         )
         history: list[HistoryItem] = []
         for event in events[:60]:
-            what = corrected(event.after) or PLAIN[event.action]
+            what = (
+                corrected(event.after)
+                or _own_words(event.action, event.after)
+                or PLAIN[event.action]
+            )
             named = vendors.get(event.entity_id) or (event.after or {}).get("name")
             if "{name}" in what:
                 what = what.replace("{name}", str(named)) if named else what.replace(" {name}", "")

@@ -6,7 +6,7 @@ from uuid import UUID
 import pytest
 
 from app import sample
-from tests.conftest import MakePerson, Person, Urls
+from tests.conftest import MakePerson, Person, Signer, Urls
 from tests.desk import SAMPLES, Desk
 from tests.test_reading import rows
 
@@ -176,3 +176,85 @@ def test_the_office_is_close_to_its_budget_on_home(visitor: Person) -> None:
 def test_it_has_one_pay_back_request_waiting(visitor: Person) -> None:
     paybacks = visitor.get("/v1/paybacks").json()["paybacks"]
     assert [(item["vendor"], item["state"]) for item in paybacks] == [("Hafeez Hardware", "asked")]
+
+
+def test_it_has_departments_a_made_up_team_and_four_requests(visitor: Person) -> None:
+    seen = visitor.get("/v1/departments").json()
+    assert {item["name"]: len(item["people"]) for item in seen["departments"]} == {
+        "Finance": 1,
+        "HR": 1,
+        "Logistics": 1,
+        "Projects": 1,
+    }
+    placed = {item["name"]: item["department"] for item in seen["people"]}
+    wanted = {"Sara Ahmed": "HR", "Ali Raza": "Logistics", "Hina Malik": "Finance"}
+    assert placed.items() >= wanted.items()
+    sent = visitor.get("/v1/approvals").json()["sent"]
+    assert [(item["title"], item["where"]) for item in sent] == [
+        ("Signed contract scan", "Waiting for Hina Malik (Finance)")
+    ]
+    every = {}
+    for title, steps in (
+        ("Diesel for delivery van", 1),
+        ("New laptop for designer", 3),
+        ("Team dinner", 2),
+        ("Signed contract scan", 2),
+    ):
+        team = [item for item in visitor.get("/v1/team").json()["history"] if title in item["what"]]
+        assert len(team) == steps, title
+        every[title] = team
+    assert [item["what"] for item in every["New laptop for designer"]][::-1] == [
+        'sent "New laptop for designer" to Logistics',
+        'approved "New laptop for designer" and sent it to Finance',
+        'approved "New laptop for designer"',
+    ]
+
+
+def sign_in_as(api: Any, signer: Signer, urls: Urls, email: str) -> Person:
+    """A sample person, signing in with the login their row has."""
+    ((auth_id,),) = rows(urls, "select auth_id from users where email = %s", email)
+    return Person(api, email, auth_id, signer.sign(signer.claims(auth_id, email)))
+
+
+def test_a_sample_login_can_use_the_sample_company_only(
+    person: MakePerson, owner: MakePerson, api: Any, signer: Signer, urls: Urls
+) -> None:
+    someone = person()
+    opened = someone.post("/v1/sample")
+    assert opened.status_code == 201, opened.text
+    sample_id = opened.json()["id"]
+    elsewhere = owner("Real Books Ltd", "USD")
+
+    ali = sign_in_as(api, signer, urls, "ali.logistics@northstar.example")
+    me = ali.get("/v1/me").json()
+    assert me["sample_login"] is True
+    assert [(item["id"], item["role"]) for item in me["organizations"]] == [(sample_id, "member")]
+    ali.org_id = UUID(sample_id)
+    waiting = ali.get("/v1/approvals").json()["waiting"]
+    assert [item["title"] for item in waiting] == ["Diesel for delivery van"]
+
+    refused = [
+        ali.post("/v1/organizations", {"name": "Mine", "base_currency": "PKR", "timezone": "UTC"}),
+        ali.post("/v1/sample"),
+        ali.post("/v1/invitations/accept", {"token": "x" * 40}),
+        ali.get("/v1/approvals", headers={"X-Org-Id": str(elsewhere.org_id)}),
+        ali.post("/v1/sample/reset"),
+    ]
+    assert [response.status_code for response in refused] == [403] * 5
+    # An older sample company it was added to is not open to it either.
+    newer = person().post("/v1/sample")
+    assert newer.status_code == 201
+    assert ali.get("/v1/approvals").status_code == 403
+    assert ali.get("/v1/me").json()["organizations"][0]["id"] == newer.json()["id"]
+
+
+def test_without_the_password_the_sample_people_have_no_login(visitor: Person, urls: Urls) -> None:
+    """No SAMPLE_LOGIN_PASSWORD in tests: nothing is sent to the sign-in service."""
+    found = rows(
+        urls, "select email from users where email like %s order by 1", "%@northstar.example"
+    )
+    assert found == [
+        ("ali.logistics@northstar.example",),
+        ("hina.finance@northstar.example",),
+        ("sara.hr@northstar.example",),
+    ]

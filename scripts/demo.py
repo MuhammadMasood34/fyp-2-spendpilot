@@ -50,6 +50,10 @@ COPIED_FROM_ENV = [
     "LLM_MONTHLY_LIMIT_USD",
 ]
 
+# The sample company's three made-up people sign in with this. It is only ever held in memory and
+# passed to the API: never written to a file or a log, and never given to the worker or web app.
+SAMPLE_LOGIN = "SAMPLE_LOGIN_PASSWORD"
+
 # Receipts by email. Both come from .env, and leaving either out turns it off.
 MAIL = ["MAIL_ADDRESS", "MAIL_APP_PASSWORD"]
 
@@ -228,15 +232,41 @@ def build_web() -> None:
 # ---- The programs and their supervisor -----------------------------------------------------
 
 
+def sample_login_password() -> None:
+    """Take the sample logins' password from the shell, or ask for it without showing it.
+
+    Enter skips it: the sample people are then there, but nobody can sign in as them.
+    """
+    if os.environ.get(SAMPLE_LOGIN) or read_env(ENV_FILE).get(SAMPLE_LOGIN):
+        return
+    if supervisor_pid() is not None or not sys.stdin.isatty():
+        return
+    import getpass
+
+    typed = getpass.getpass(
+        "Password for the three sample logins (Sara, Ali, Hina). Press Enter to skip: "
+    )
+    if typed:
+        os.environ[SAMPLE_LOGIN] = typed  # Only for the programs started below.
+
+
 def programs() -> dict[str, dict]:
-    base = {**os.environ, "SPENDPILOT_ENV_FILE": str(ENV_FILE)}
+    base = {
+        name: value for name, value in os.environ.items() if name != SAMPLE_LOGIN
+    } | {"SPENDPILOT_ENV_FILE": str(ENV_FILE)}
+    password = {SAMPLE_LOGIN: os.environ[SAMPLE_LOGIN]} if os.environ.get(SAMPLE_LOGIN) else {}
     found = {
         "api": {
             "command": ["uv", "run", "--frozen", "uvicorn", "app.main:create_app", "--factory",
                         "--host", "127.0.0.1", "--port", "8000", "--no-access-log"],
             "cwd": ROOT / "apps/api",
             # Ask uses the model from the API, so it is counted too. make share writes the list.
-            "env": {**base, **SPENDING, "SIGN_UP_EMAILS_FILE": str(DEMO / "share-emails.txt")},
+            "env": {
+                **base,
+                **SPENDING,
+                **password,
+                "SIGN_UP_EMAILS_FILE": str(DEMO / "share-emails.txt"),
+            },
         },
         "worker": {
             "command": ["uv", "run", "--frozen", "python", "-m", "app.worker"],
@@ -338,6 +368,7 @@ def start() -> None:
     values = make_env_file(keys)
     prepare_database(values)
     build_web()
+    sample_login_password()
     if supervisor_pid() is None:
         LOGS.mkdir(parents=True, exist_ok=True)
         child = subprocess.Popen(
