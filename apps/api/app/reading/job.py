@@ -95,11 +95,15 @@ def page_path(storage_path: str, number: int) -> str:
 
 
 class ReadDocument:
-    def __init__(self, work: Work, org_id: UUID, document_id: UUID, attempt: int) -> None:
+    def __init__(
+        self, work: Work, org_id: UUID, document_id: UUID, attempt: int, *, strong: bool = False
+    ) -> None:
+        """strong: a person asked to read it again, so only the stronger model is asked."""
         self._work = work
         self._org_id = org_id
         self._id = document_id
         self._attempt = attempt
+        self._strong = strong
 
     def run(self) -> None:
         try:
@@ -126,9 +130,16 @@ class ReadDocument:
     def fail(self, reason: str) -> None:
         with self._transaction() as session:
             document = self._mine(session)
-            if document is not None and document.status in UNFINISHED:
+            if document is None or document.status not in UNFINISHED:
+                return
+            document.failure_reason = reason
+            book = ReceiptBook(session, self._org_id, None)
+            receipt = book.receipts.of_document(self._id) if self._strong else None
+            if receipt is None:
                 document.status = "failed"
-                document.failure_reason = reason
+                return
+            # Reading again didn't work: the first reading stands, as it was.
+            book.settle(document, receipt, book.current(receipt)[0])
 
     def _run(self) -> None:
         with self._transaction() as session:
@@ -147,7 +158,7 @@ class ReadDocument:
 
     def _receipt(self, content: bytes, prepared: Prepared, name: str) -> None:
         context = self._context(prepared)
-        first = self._first(content, prepared, context, name)
+        first = None if self._strong else self._first(content, prepared, context, name)
         second = _Second()
 
         result = read_twice_if_needed(
@@ -376,7 +387,12 @@ class ReadDocument:
             document = self._mine(session)
             if document is None or document.status not in UNFINISHED:
                 return
-            receipt, new_vendor = book.save_reading(document, checked)
+            existing = book.receipts.of_document(self._id)
+            if existing is not None:
+                book.reread(document, existing, checked)
+                receipt, new_vendor = existing, False
+            else:
+                receipt, new_vendor = book.save_reading(document, checked)
             vendor = book.vendors.get(receipt.vendor_id) if receipt.vendor_id else None
             if vendor is not None:
                 message = (

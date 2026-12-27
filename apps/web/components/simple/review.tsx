@@ -12,6 +12,7 @@ import {
   useDocumentAction,
   useFixReceipt,
   useReceiptFile,
+  useReopenReceipt,
   useReceiptView,
   useSaveReceipt,
   useUseBank,
@@ -19,8 +20,10 @@ import {
   type ReceiptRow,
   type ReceiptView,
 } from "@/lib/simple";
-import { Failed, Icon, Loading, longDay, projectColor, rs, useSay, whereTo } from "./kit";
 import { PaperLight } from "@/components/paper-light";
+import { whySaveIsOff } from "@/lib/review";
+import { ReadFields } from "./fields";
+import { Dialog, Failed, Icon, Loading, longDay, projectColor, rs, useSay, whereTo } from "./kit";
 import { CheckBox } from "./check";
 import { PaybackButton } from "./payback";
 import { byProject } from "./order";
@@ -156,6 +159,8 @@ function Review({ view, reveal }: { view: ReceiptView; reveal: boolean }) {
   const fix = useFixReceipt();
   const action = useDocumentAction();
   const useBank = useUseBank();
+  const reopen = useReopenReceipt();
+  const [asking, setAsking] = useState<"not-a-receipt" | "reopen" | null>(null);
 
   const [chosen, setChosen] = useState<string[]>(view.shares.map((share) => share.project_id));
   const [equal, setEqual] = useState(view.equal || view.shares.length <= 1);
@@ -345,16 +350,8 @@ function Review({ view, reveal }: { view: ReceiptView; reveal: boolean }) {
   };
 
   const fixTotal = (total: Money | null | undefined) => {
-    if (!view.receipt_id || view.version === null || !doubt) return;
-    fix.mutate({
-      receiptId: view.receipt_id,
-      body: {
-        version: view.version,
-        ...(doubt.fields.includes("total") && total ? { total } : {}),
-        ...(doubt.fields.includes("issued_on") && doubt.on ? { issued_on: doubt.on } : {}),
-        ...(doubt.fields.includes("currency") ? { currency: doubt.currency as Money["currency"] } : {}),
-      },
-    });
+    if (!view.receipt_id || view.version === null || !total) return;
+    fix.mutate({ receiptId: view.receipt_id, body: { version: view.version, total } });
   };
 
   let paymentNote: React.ReactNode;
@@ -437,20 +434,14 @@ function Review({ view, reveal }: { view: ReceiptView; reveal: boolean }) {
     );
   }
 
-  const blocked = !view.can_save
-    ? doubt
-      ? "Confirm the total first."
-      : null
-    : waitingForChoice
-      ? "Choose the bank payment first."
-      : ordered.length === 0
-        ? "Choose a project first."
-        : !equal && sum !== WHOLE
-          ? "The shares must add up to 100%."
-          : null;
+  const blocked = whySaveIsOff({
+    unsure: done ? [] : (view.unsure ?? []),
+    canSave: view.can_save,
+    waitingForChoice,
+    projects: ordered.length,
+    sharesAddUp: equal || sum === WHOLE,
+  });
 
-  const unsure = (field: string) => (doubt?.fields.includes(field) ? <span className="tag w">Not sure</span> : null);
-  const totalShown = view.booked && view.booked.currency !== view.total?.currency ? view.booked : view.total;
   const leftBp = WHOLE - sum;
   const flagged = view.check?.state !== undefined && view.check.state !== "fine";
   const status = done ? (
@@ -476,39 +467,76 @@ function Review({ view, reveal }: { view: ReceiptView; reveal: boolean }) {
               Check what we read, choose a project, then save.
             </p>
           ) : null}
-          <dl className="facts">
-            <div style={nth(1)}>
-              <dt>Paid to</dt>
-              <dd>{view.vendor ?? <span className="g">Not read</span>}</dd>
-            </div>
-            <div style={nth(2)}>
-              <dt>Date</dt>
-              <dd>
-                {view.on ? longDay(view.on) : <span className="g">Not read</span>}
-                {unsure("issued_on")}
-              </dd>
-            </div>
-            <div className="tot" style={nth(3)}>
-              <dt>Total</dt>
-              <dd>
-                <span className="n">
-                  {rs(totalShown)}
-                  {view.booked && view.total && view.booked.currency !== view.total.currency ? (
-                    <span className="g"> ({rs(view.total)})</span>
-                  ) : null}
-                </span>
-                {unsure("total") ?? unsure("currency")}
-              </dd>
-            </div>
-            <div style={nth(4)}>
-              <dt>Type</dt>
-              <dd>{view.kind}</dd>
-            </div>
-          </dl>
+          <ReadFields view={view} />
           <div style={nth(5)}>
             <CheckBox check={view.check} documentId={view.document_id} />
           </div>
 
+          {done && view.is_owner ? (
+            view.locked ? (
+              <p className="nt o">{view.locked}</p>
+            ) : (
+              <button className="lk" style={{ marginTop: 10 }} onClick={() => setAsking("reopen")}>
+                Change details
+              </button>
+            )
+          ) : null}
+          {asking === "reopen" ? (
+            <Dialog title="Change this receipt?" onClose={() => setAsking(null)}>
+              <p>It leaves your totals until you save it again. Every change is kept in the history.</p>
+              {reopen.isError ? <p className="err">{messageOf(reopen.error)}</p> : null}
+              <div className="ft">
+                <button
+                  className="btn p"
+                  disabled={reopen.isPending}
+                  onClick={() =>
+                    view.receipt_id &&
+                    view.version !== null &&
+                    reopen.mutate(
+                      { receiptId: view.receipt_id, version: view.version },
+                      { onSuccess: () => setAsking(null) },
+                    )
+                  }
+                >
+                  Change it
+                </button>
+                <button className="btn" onClick={() => setAsking(null)}>
+                  Cancel
+                </button>
+              </div>
+            </Dialog>
+          ) : null}
+          {asking === "not-a-receipt" ? (
+            <Dialog title="Not a receipt?" onClose={() => setAsking(null)}>
+              <p>This file is set aside and not counted. Nothing is deleted, and its bank payment is free again.</p>
+              {action.isError ? <p className="err">{messageOf(action.error)}</p> : null}
+              <div className="ft">
+                <button
+                  className="btn p"
+                  disabled={action.isPending}
+                  onClick={() =>
+                    action.mutate(
+                      { documentId: view.document_id, action: "reject" },
+                      {
+                        onSuccess: () => {
+                          say("Set aside");
+                          router.push("/receipts");
+                        },
+                      },
+                    )
+                  }
+                >
+                  Set it aside
+                </button>
+                <button className="btn" onClick={() => setAsking(null)}>
+                  Cancel
+                </button>
+              </div>
+            </Dialog>
+          ) : null}
+          {view.failure && !done ? (
+            <p className="nt">Reading it again didn’t work: {view.failure} The first reading is kept.</p>
+          ) : null}
           {!view.is_owner ? (
             <p className="nt o" style={nth(5)}>
               {done ? "Saved." : "An owner will check and save it."}
@@ -520,7 +548,7 @@ function Review({ view, reveal }: { view: ReceiptView; reveal: boolean }) {
                   <div className="nt warn" role="note">
                     <b className="nt-title">
                       <Icon name="alert" size={16} />
-                      Check the {doubt.fields.includes("total") ? "total" : doubt.fields.includes("issued_on") ? "date" : "currency"}
+                      Check the {doubt.fields.includes("total") ? "total" : "highlighted fields"}
                     </b>
                     <p>
                       {doubt.fields.includes("total") ? (
@@ -548,9 +576,6 @@ function Review({ view, reveal }: { view: ReceiptView; reveal: boolean }) {
                         Use {rs(doubt.bank)}
                       </button>
                     ) : null}
-                    <button className="btn" disabled={fix.isPending} onClick={() => fixTotal(doubt.read)}>
-                      {doubt.fields.includes("total") ? `${rs(doubt.read)} is right` : "It’s right"}
-                    </button>
                     {fix.isError ? <p className="err" style={{ marginTop: 10 }}>{messageOf(fix.error)}</p> : null}
                   </div>
                 ) : (
@@ -659,6 +684,28 @@ function Review({ view, reveal }: { view: ReceiptView; reveal: boolean }) {
                 </div>
                 {save.isError ? <p className="err" style={{ marginTop: 10 }}>{messageOf(save.error)}</p> : null}
               </div>
+              {!done ? (
+                <div className="ft" style={{ marginTop: 22 }}>
+                  {view.can_read_again ? (
+                    <button
+                      className="btn"
+                      disabled={action.isPending}
+                      onClick={() => action.mutate({ documentId: view.document_id, action: "read-again" })}
+                    >
+                      Read again
+                    </button>
+                  ) : null}
+                  <button className="btn" disabled={action.isPending} onClick={() => setAsking("not-a-receipt")}>
+                    Not a receipt
+                  </button>
+                </div>
+              ) : null}
+              {view.can_read_again ? (
+                <p className="g" style={{ fontSize: 14 }}>
+                  Read again asks the stronger AI model once more. You can do it once, before changing anything.
+                </p>
+              ) : null}
+              {action.isError ? <p className="err" style={{ marginTop: 10 }}>{messageOf(action.error)}</p> : null}
             </>
           )}
           <div className="payback" style={nth(6)}>

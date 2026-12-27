@@ -139,6 +139,38 @@ export function useFixReceipt() {
   });
 }
 
+/** Correct the seller on this receipt only. The same name again confirms it. */
+export function useFixVendor() {
+  const { header } = useHeader();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: ({ receiptId, version, name }: { receiptId: string; version: number; name: string }) =>
+      send(
+        api.POST("/v1/receipts/{receipt_id}/vendor", {
+          params: { header, path: { receipt_id: receiptId } },
+          body: { version, name, apply_to: "this" },
+        }),
+      ),
+    onSuccess: () => refresh(),
+  });
+}
+
+/** Open a saved receipt for changes. It leaves the totals until it is saved again. */
+export function useReopenReceipt() {
+  const { header } = useHeader();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: ({ receiptId, version }: { receiptId: string; version: number }) =>
+      send(
+        api.POST("/v1/receipts/{receipt_id}/approve/undo", {
+          params: { header, path: { receipt_id: receiptId } },
+          body: { version },
+        }),
+      ),
+    onSuccess: () => refresh(),
+  });
+}
+
 export function useDocumentAction() {
   const { header } = useHeader();
   const refresh = useRefresh();
@@ -148,10 +180,13 @@ export function useDocumentAction() {
       action,
     }: {
       documentId: string;
-      action: "remove" | "keep" | "retry" | "reject";
+      action: "remove" | "keep" | "retry" | "reject" | "read-again";
     }) => {
       const params = { header, path: { document_id: documentId } };
       if (action === "retry") return send(api.POST("/v1/documents/{document_id}/retry", { params }));
+      if (action === "read-again") {
+        return send(api.POST("/v1/documents/{document_id}/read-again", { params }));
+      }
       if (action === "reject") return send(api.POST("/v1/documents/{document_id}/reject", { params }));
       return send(
         api.POST("/v1/documents/{document_id}/resolve-duplicate", { params, body: { action } }),
