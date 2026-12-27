@@ -42,6 +42,7 @@ from app.models import (
     User,
     Vendor,
 )
+from app.repositories.people import shown_name
 from app.repositories.tenant import TenantRepository, decode_cursor, encode_cursor
 
 BEING_READ = ("uploaded", "reading", "checking", "matching")
@@ -161,7 +162,7 @@ class DocumentRepository(TenantRepository[Document]):
                 Vendor, and_(Vendor.org_id == Document.org_id, Vendor.id == Receipt.vendor_id)
             )
             .outerjoin(reading, literal(True))
-            .add_columns(User.name, Project.name, Receipt, Vendor.name, reading)
+            .add_columns(shown_name(self._session), Project.name, Receipt, Vendor.name, reading)
             .where(Document.id == document_id)
         ).one_or_none()
         return OpenDocument(*found) if found else None

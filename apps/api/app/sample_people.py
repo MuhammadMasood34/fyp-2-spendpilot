@@ -21,16 +21,16 @@ from pydantic import SecretStr
 from sqlalchemy import select, text
 
 from app import audit
-from app.context import SAMPLE_LOGIN, OrgCaller
+from app.context import OrgCaller
 from app.errors import ApiError
 from app.models import ApprovalRequest, ApprovalStep, Department, Membership
 from app.repositories.approvals import ApprovalRepository, DepartmentRepository
-from app.repositories.people import OrganizationRepository
+from app.repositories.people import SAMPLE_DOMAIN, OrganizationRepository, is_sample_email
 from app.repositories.tenant import database_now
 
 logger = logging.getLogger("spendpilot.sample")
 
-DOMAIN = SAMPLE_LOGIN.removeprefix("@")
+DOMAIN = SAMPLE_DOMAIN
 HR, LOGISTICS, FINANCE, PROJECTS = "HR", "Logistics", "Finance", "Projects"
 DEPARTMENTS = (HR, LOGISTICS, FINANCE, PROJECTS)
 
@@ -50,7 +50,7 @@ PEOPLE = (SARA, ALI, HINA)
 
 
 def is_sample_login(email: str) -> bool:
-    return email.strip().lower().endswith(SAMPLE_LOGIN)
+    return is_sample_email(email)
 
 
 def refuse_sample_login(email: str) -> None:

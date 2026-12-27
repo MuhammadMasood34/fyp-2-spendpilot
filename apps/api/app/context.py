@@ -18,12 +18,12 @@ from app.repositories.people import (
     Person,
     Seat,
     UserRepository,
+    hide_real_people,
     identify,
+    is_sample_email,
 )
 from app.schemas import Role
 
-# The sample company's made-up people (app.sample_people.DOMAIN). Here too, as that imports this.
-SAMPLE_LOGIN = "@northstar.example"
 _bearer = HTTPBearer(auto_error=False, description="A Supabase access token")
 
 
@@ -113,13 +113,16 @@ def _org_caller(
     x_org_id: Annotated[UUID, Header(alias="X-Org-Id", description="The organization to act in")],
 ) -> OrgCaller:
     person, seat = _identify(request, session, credentials, x_org_id)
+    sample_login = is_sample_email(person.email)
     if seat is None or (
-        person.email.lower().endswith(SAMPLE_LOGIN)
+        sample_login
         and OrganizationRepository(session).newest_sample_joined(person.id) != seat.org_id
     ):
         # The same answer whether or not the organization exists. A sample login may act only in
         # the newest sample company it was added to.
         raise ApiError(403, "not_a_member", "You don't belong to that organization.")
+    if sample_login:
+        hide_real_people(session)
     return OrgCaller(
         session=session,
         user=person,

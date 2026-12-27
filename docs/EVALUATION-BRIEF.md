@@ -61,7 +61,7 @@ Requests such as "Diesel for delivery van, Rs 18,500" move between people and de
 - **Companies never see each other's data.** Every query filters by company in code, and Postgres row-level security enforces it again with a database role that cannot bypass it. A test for every endpoint (`tests/test_separation.py`, 160+ cases) shows that company A cannot see or change company B's data, and gets the same answer as for something that doesn't exist.
 - Roles: owners see everything; employees add receipts, ask to be paid back, and see only their own.
 - Every new table (client payments, receipt checks, payment flags, pay-backs, departments and approvals) has the company column and row-level security, and is in the separation tests.
-- The sample company's three made-up logins can use only that sample company. Their password is read from a server setting and never stored in the code.
+- The sample company's three made-up logins can use only that sample company, and never see a real person's name or email: real people show as "Company owner". Their password is read from a server setting and never stored in the code.
 - Receipts are stored privately and shown through short-lived links. Uploads are limited in size, type and number per hour.
 - AI keys exist only on the server. AI spending has a hard limit; the whole project has used about $0.55 of its $2 budget.
 - Spreadsheet downloads can never run as formulas. The public demo link lets only listed emails sign up.
