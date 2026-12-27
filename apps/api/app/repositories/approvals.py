@@ -15,6 +15,7 @@ from app.models import (
     Project,
     User,
 )
+from app.repositories.people import shown_name
 from app.repositories.tenant import TenantRepository
 
 
@@ -40,7 +41,7 @@ class DepartmentRepository(TenantRepository[Department]):
     def people(self) -> list[Teammate]:
         """Everyone in the company with their department, by name."""
         rows = self._session.execute(
-            select(User.id, User.name, Membership.role, Membership.department_id)
+            select(User.id, shown_name(self._session), Membership.role, Membership.department_id)
             .join(Membership, Membership.user_id == User.id)
             .where(Membership.org_id == self._org_id)
             .order_by(User.name, User.id)

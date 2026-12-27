@@ -1,7 +1,7 @@
 """The sample company: made-up data, kept apart, read from recorded answers, reset on request."""
 
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -258,3 +258,76 @@ def test_without_the_password_the_sample_people_have_no_login(visitor: Person, u
         ("hina.finance@northstar.example",),
         ("sara.hr@northstar.example",),
     ]
+
+
+def test_a_sample_login_never_sees_a_real_persons_name_or_email(
+    api: Any, signer: Signer, urls: Urls
+) -> None:
+    def real(name: str) -> Person:
+        auth_id = uuid4()
+        email = f"{auth_id.hex[:12]}@example.com"
+        token = signer.sign(signer.claims(auth_id, email, user_metadata={"name": name}))
+        return Person(api, email, auth_id, token)
+
+    presenter = real(f"Presenter {uuid4().hex[:8]}")
+    teammate = real(f"Teammate {uuid4().hex[:8]}")
+    opened = presenter.post("/v1/sample")
+    assert opened.status_code == 201, opened.text
+    presenter.org_id = UUID(opened.json()["id"])
+    token = presenter.post("/v1/invitations", {"email": teammate.email, "role": "member"})
+    assert (
+        teammate.post("/v1/invitations/accept", {"token": token.json()["token"]}).status_code == 200
+    )
+    teammate.org_id = presenter.org_id
+    logistics = next(
+        item["id"]
+        for item in presenter.get("/v1/departments").json()["departments"]
+        if item["name"] == "Logistics"
+    )
+    sent = teammate.post(
+        "/v1/approvals", {"title": "Courier", "kind": "other", "to_department_id": logistics}
+    )
+    assert sent.status_code == 201, sent.text
+    secrets = [
+        presenter.email,
+        teammate.email,
+        presenter.email.split("@")[0],
+        teammate.email.split("@")[0],
+        "Presenter ",
+        "Teammate ",
+    ]
+
+    ali = sign_in_as(api, signer, urls, "ali.logistics@northstar.example")
+    ali.org_id = presenter.org_id
+    listed = ali.get("/v1/approvals").json()
+    ids = {item["id"] for item in listed["waiting"] + listed["sent"]}
+    assert sent.json()["id"] in ids
+    paths = [
+        "/v1/me",
+        "/v1/departments",
+        "/v1/approvals",
+        "/v1/approval-links",
+        "/v1/receipt-list",
+        "/v1/documents?limit=100",
+        "/v1/paybacks",
+        "/v1/project-names",
+        "/v1/team",
+        *(f"/v1/approvals/{request_id}" for request_id in ids),
+    ]
+    seen = ""
+    for path in paths:
+        response = ali.get(path)
+        assert response.status_code in (200, 403), (path, response.text)
+        seen += response.text
+    for secret in secrets:
+        assert secret not in seen
+    assert "Company owner" in ali.get("/v1/departments").text
+    courier = ali.get(f"/v1/approvals/{sent.json()['id']}").json()
+    assert courier["sent_by"] == "Company owner"
+    assert courier["steps"][0]["words"] == "Company owner sent to Logistics"
+    # The owner still sees real names.
+    assert (
+        presenter.get(f"/v1/approvals/{sent.json()['id']}")
+        .json()["sent_by"]
+        .startswith("Teammate ")
+    )
