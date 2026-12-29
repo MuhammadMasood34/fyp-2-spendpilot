@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { useToast } from "@/components/ui/toast";
 import { messageOf } from "@/lib/api/errors";
 import { formatMoney } from "@/lib/money";
@@ -186,8 +186,11 @@ export function ReceiptLine({ row, project }: { row: ReceiptRow; project?: strin
 
 // Toasts: the app has one set of notifications (components/ui/toast), in one corner.
 
-type Say = (message: string) => void;
-export const useSay = (): Say => useToast();
+type Say = (message: string, tone?: "success" | "error") => void;
+export function useSay(): Say {
+  const toast = useToast();
+  return useCallback<Say>((message, tone) => toast(message, undefined, tone), [toast]);
+}
 
 /** Kept so screens need no change; the notifications live in the app's providers. */
 export const Toasts = ({ children }: { children: ReactNode }) => children;
@@ -242,6 +245,6 @@ export async function copyText(text: string, say: Say, done: string) {
     await navigator.clipboard.writeText(text);
     say(done);
   } catch {
-    say("Copying is blocked here");
+    say("Copying is blocked here. Select the text and copy it yourself.", "error");
   }
 }

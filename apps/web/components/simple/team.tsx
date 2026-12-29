@@ -75,8 +75,7 @@ export function TeamScreen() {
           {team.data.people.map((person) => (
             <tr key={person.email}>
               <td>
-                {person.name}
-                <br />
+                <b className="who-name">{person.name}</b>
                 <small className="g">{person.email}</small>
               </td>
               <td>{person.role}</td>
@@ -90,14 +89,16 @@ export function TeamScreen() {
         {team.data.history.length === 0 ? (
           <p className="g">Nothing yet.</p>
         ) : (
-          team.data.history.map((item, index) => (
-            <div className="row" key={index}>
-              <div className="t">
-                {item.who} {item.what}
-              </div>
-              <span className="g">{day(item.when.slice(0, 10))}</span>
-            </div>
-          ))
+          <ol className="tl">
+            {team.data.history.map((item, index) => (
+              <li key={index}>
+                <span>
+                  <b>{item.who}</b> {item.what}
+                </span>
+                <span className="g n">{day(item.when.slice(0, 10))}</span>
+              </li>
+            ))}
+          </ol>
         )}
       </section>
       <InviteDialog open={inviting} onClose={() => setInviting(false)} />

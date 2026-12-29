@@ -75,7 +75,7 @@ export function PaybackSection() {
         return (
           <div className="row wr" key={item.id}>
             <div className="t">
-              <Link className="lk" href={`/receipts/${item.document_id}`}>
+              <Link href={`/receipts/${item.document_id}`}>
                 {item.vendor ?? "Receipt"}
               </Link>
               <small>
@@ -175,7 +175,7 @@ function Decline({ item, onClose }: { item: Payback; onClose: () => void }) {
   return (
     <Dialog title={`Decline ${item.person}’s ${item.vendor ?? "receipt"}`} onClose={onClose}>
       <form onSubmit={submit}>
-        <label style={{ display: "grid", gap: 6 }}>
+        <label className="fld">
           Reason <span className="g">({item.person} sees it)</span>
           <input type="text" name="reason" required maxLength={300} placeholder="Not a work expense" />
         </label>

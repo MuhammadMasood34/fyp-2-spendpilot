@@ -1,7 +1,7 @@
 "use client";
 
 import { useSeenRise, useSubscriptions } from "@/lib/simple";
-import { day, Failed, Head, Loading, plural, rs, useSay } from "./kit";
+import { day, Failed, Head, Icon, Loading, plural, rs, useSay } from "./kit";
 
 export function SubscriptionsScreen() {
   const subs = useSubscriptions();
@@ -31,8 +31,12 @@ export function SubscriptionsScreen() {
         lead={items.length ? `${plural(items.length, "service")}, ${rs(monthly)} every month.` : "Services you pay for every month."}
       />
       {rises.map((item) => (
-        <div className="nt" key={item.key}>
-          {item.name} went up from {rs(item.previous)} to {rs(item.amount)} a month.
+        <div className="nt warn" key={item.key}>
+          <b className="nt-title">
+            <Icon name="alert" size={16} />
+            {item.name} raised its price
+          </b>
+          It went up from <span className="n">{rs(item.previous)}</span> to <span className="n">{rs(item.amount)}</span> a month.
           <div>
             <button
               className="btn"
@@ -55,9 +59,7 @@ export function SubscriptionsScreen() {
               {item.name}
               <small>{item.kind}</small>
             </div>
-            <span className="g" style={{ fontSize: 15 }}>
-              Renews {day(item.next_on)}
-            </span>
+            <span className="g n">Renews {day(item.next_on)}</span>
             <div className="a n">{rs(item.amount)}</div>
           </div>
         ))

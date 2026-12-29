@@ -68,25 +68,35 @@ export function ProjectsScreen() {
           </div>
         </div>
       ) : (
-        <div className="cards">
+        <div className="gl">
+          <div className="gl-head" aria-hidden>
+            <span>Project</span>
+            <span className="r">Spent in {monthName(costs.data.month)}</span>
+            <span>Budget</span>
+            <span className="r">Share</span>
+          </div>
           {costs.data.projects.map((project) => {
             const budget = left(project);
+            const all = costs.data.projects.reduce((sum, item) => sum + item.spent.amount_minor, 0);
+            const share = all ? Math.round((project.spent.amount_minor / all) * 100) : 0;
             return (
-              <Link className="card" key={project.project_id} href={`/projects/${project.project_id}`}>
-                <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
+              <Link className="gl-row" key={project.project_id} href={`/projects/${project.project_id}`}>
+                <span className="nm">
                   <i className="dot" style={projectColor(project.color_slot)} />
-                  {project.name}
+                  <span>{project.name}</span>
                 </span>
-                <div className="big n">{rs(project.spent)}</div>
-                <small className="g" style={budget?.over ? { color: "var(--bad)" } : undefined}>
-                  {budget ? (budget.over ? `Over budget by ${rs(budget.gap)}` : `${rs(budget.gap)} left`) : "No budget"}
-                  {project.budget_state === "close" ? ". Close to budget" : ""}
-                </small>
-                {budget ? (
-                  <div className="bar" style={{ ...projectColor(project.color_slot), marginTop: 14 }}>
-                    <i style={{ width: budget.width }} />
-                  </div>
-                ) : null}
+                <span className="r n strong">{rs(project.spent)}</span>
+                <span className="bud">
+                  <small className={budget?.over ? "tag b" : project.budget_state === "close" ? "tag w" : "g"}>
+                    {budget ? (budget.over ? `Over by ${rs(budget.gap)}` : `${rs(budget.gap)} left`) : "No budget"}
+                  </small>
+                  {budget ? (
+                    <span className="bar" style={projectColor(project.color_slot)}>
+                      <i style={{ width: budget.width }} />
+                    </span>
+                  ) : null}
+                </span>
+                <span className="r n g">{share}%</span>
               </Link>
             );
           })}
@@ -127,15 +137,15 @@ function NewProject({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title="New project" onClose={onClose}>
       <form onSubmit={(event) => void submit(event)} style={{ display: "grid", gap: 12, marginTop: 12 }}>
-        <label style={{ display: "grid", gap: 6 }}>
+        <label className="fld">
           Name
           <input type="text" name="name" required maxLength={120} placeholder="Harbor Clinics" />
         </label>
-        <label style={{ display: "grid", gap: 6 }}>
+        <label className="fld">
           Client <span className="g">(leave empty for your own office costs)</span>
           <input type="text" name="client" maxLength={120} placeholder="Harbor Health" />
         </label>
-        <label style={{ display: "grid", gap: 6 }}>
+        <label className="fld">
           Monthly budget <span className="g">({currency}, optional)</span>
           <input type="text" name="budget" inputMode="decimal" placeholder="150000" />
         </label>
@@ -158,8 +168,8 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
   const [billing, setBilling] = useState(false);
   const [budgeting, setBudgeting] = useState(false);
   const back = (
-    <Link className="lk" href="/projects">
-      All projects
+    <Link className="back" href="/projects">
+      <span aria-hidden>←</span> All projects
     </Link>
   );
   if (cost.isPending)
@@ -193,27 +203,26 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
         }
       />
       {budget && project.budget ? (
-        <>
+        <div className="budget">
+          <div className="budget-hd">
+            <span>
+              <b className="n">{rs(project.spent)}</b> <span className="g">of the {rs(project.budget)} budget</span>
+            </span>
+            {project.budget_state === "over" ? (
+              <span className="tag b">Over by {rs(budget.gap)}</span>
+            ) : project.budget_state === "close" ? (
+              <span className="tag w">Close to budget, {rs(budget.gap)} left</span>
+            ) : (
+              <span className="tag ok">{rs(budget.gap)} left</span>
+            )}
+          </div>
           <div className="bar" style={projectColor(project.color_slot)}>
             <i style={{ width: budget.width }} />
           </div>
-          <p className="g" style={{ marginTop: 8 }}>
-            {project.budget_state === "over" ? (
-              <>
-                <span className="tag b">Over budget.</span> {rs(project.spent)} spent of the {rs(project.budget)} budget,{" "}
-                {rs(budget.gap)} over.
-              </>
-            ) : (
-              <>
-                {project.budget_state === "close" ? <span className="tag w">Close to budget. </span> : null}
-                {rs(project.spent)} spent of the {rs(project.budget)} budget, {rs(budget.gap)} left.
-              </>
-            )}{" "}
-            <button className="lk" onClick={() => setBudgeting(true)}>
-              Change budget
-            </button>
-          </p>
-        </>
+          <button className="lk" onClick={() => setBudgeting(true)}>
+            Change budget
+          </button>
+        </div>
       ) : (
         <p className="g">
           No purchase budget.{" "}
@@ -285,7 +294,7 @@ function ChangeBudget({ project, onClose }: { project: ProjectCost; onClose: () 
         <p className="g">
           What you plan to spend on purchases each month. We say “Close to budget” from 80%. Nothing is ever blocked.
         </p>
-        <label style={{ display: "grid", gap: 6, marginTop: 12 }}>
+        <label className="fld" style={{ marginTop: 12 }}>
           Monthly budget <span className="g">({currency}, leave empty for none)</span>
           <input
             type="text"
@@ -308,8 +317,6 @@ function ChangeBudget({ project, onClose }: { project: ProjectCost; onClose: () 
     </Dialog>
   );
 }
-
-const WIDE = { gridTemplateColumns: "minmax(0, 190px) minmax(0, 1fr)" };
 
 const INVOICE_STATE: Record<Invoice["state"], [string, string]> = {
   unpaid: ["w", "Unpaid"],
@@ -340,20 +347,24 @@ function ProjectMoney({ projectId }: { projectId: string }) {
     <>
       <section>
         <h2>Money so far</h2>
-        <div className="f" style={WIDE}>
-          <span className="g">Client paid</span>
-          <b className="n">{rs(client_paid)}</b>
-        </div>
-        <div className="f" style={WIDE}>
-          <span className="g">Spent</span>
-          <b className="n">{rs(spent)}</b>
-        </div>
-        <div className="f" style={WIDE}>
-          <span className="g">Left after purchases</span>
-          <b className="n" style={left_after_purchases.amount_minor < 0 ? { color: "var(--bad)" } : undefined}>
-            {rs(left_after_purchases)}
-          </b>
-        </div>
+        <dl className="facts wide">
+          <div>
+            <dt>Client paid</dt>
+            <dd className="n">{rs(client_paid)}</dd>
+          </div>
+          <div>
+            <dt>Spent</dt>
+            <dd className="n">{rs(spent)}</dd>
+          </div>
+          <div className="tot">
+            <dt>Left after purchases</dt>
+            <dd>
+              <span className="n" style={left_after_purchases.amount_minor < 0 ? { color: "var(--bad)" } : undefined}>
+                {rs(left_after_purchases)}
+              </span>
+            </dd>
+          </div>
+        </dl>
         <p className="g" style={{ marginTop: 8 }}>
           Client paid counts only payments that arrived in your bank. Salaries are not included.
         </p>
@@ -383,7 +394,7 @@ function ProjectMoney({ projectId }: { projectId: string }) {
                     onClick={() =>
                       download(invoice.id).then(
                         () => say(`${invoice.label} downloaded`),
-                        (error: unknown) => say(messageOf(error)),
+                        (error: unknown) => say(messageOf(error), "error"),
                       )
                     }
                   >
@@ -486,7 +497,7 @@ function Bill({ projectId, onClose }: { projectId: string; onClose: () => void }
               </div>
             ))}
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "14px 4px" }}>
+          <div className="bill-fee">
             Add your fee
             <select
               aria-label="Your fee"
@@ -504,7 +515,7 @@ function Bill({ projectId, onClose }: { projectId: string; onClose: () => void }
               {rs(shown.fee)}
             </span>
           </div>
-          <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 600, fontSize: 19, padding: "0 4px" }}>
+          <div className="bill-total">
             <span>Total</span>
             <span className="n">{rs(shown.total)}</span>
           </div>
@@ -535,7 +546,7 @@ function Bill({ projectId, onClose }: { projectId: string; onClose: () => void }
               onClick={() =>
                 download(projectId, fee).then(
                   () => say("Bill downloaded"),
-                  (error: unknown) => say(messageOf(error)),
+                  (error: unknown) => say(messageOf(error), "error"),
                 )
               }
             >

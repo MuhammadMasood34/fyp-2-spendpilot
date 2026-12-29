@@ -72,7 +72,7 @@ export function AskScreen() {
           </div>
         </div>
       ))}
-      <div className="ch" style={{ marginTop: 22 }}>
+      <div className="ch sugg">
         {QUESTIONS.map((question) => (
           <button key={question} disabled={ask.isPending} onClick={() => send(question)}>
             {question}
@@ -98,7 +98,7 @@ export function AskScreen() {
           Ask
         </button>
       </form>
-      <p className="g" style={{ marginTop: 10, fontSize: 14 }}>
+      <p className="g" style={{ marginTop: 10 }}>
         Answers use only your saved receipts and bank statement.
       </p>
       <div ref={end} />

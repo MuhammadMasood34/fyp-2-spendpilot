@@ -456,7 +456,7 @@ function Review({ view, reveal }: { view: ReceiptView; reveal: boolean }) {
   ) : flagged || doubt ? (
     <span className="tag w">Needs review</span>
   ) : (
-    <span className="tag">Not saved yet</span>
+    <span className="tag w">Needs a check</span>
   );
 
   return (
@@ -505,7 +505,6 @@ function Review({ view, reveal }: { view: ReceiptView; reveal: boolean }) {
           </dl>
           <div style={nth(5)}>
             <CheckBox check={view.check} documentId={view.document_id} />
-            <PaybackButton view={view} />
           </div>
 
           {!view.is_owner ? (
@@ -660,6 +659,9 @@ function Review({ view, reveal }: { view: ReceiptView; reveal: boolean }) {
               </div>
             </>
           )}
+          <div className="payback" style={nth(6)}>
+            <PaybackButton view={view} />
+          </div>
         </div>
       </div>
     </>

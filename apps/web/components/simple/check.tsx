@@ -19,7 +19,7 @@ export function CheckBox({ check, documentId }: { check: FileCheck | null | unde
     );
   }
   return (
-    <div className="nt warn" role="note">
+    <div className="nt flag" role="note">
       <b className="nt-title">
         <Icon name="alert" size={16} />
         Needs review

@@ -28,7 +28,7 @@ export function EmailReceipts() {
   return (
     <div className="nt o">
       Or email it to <b style={{ fontWeight: 500, overflowWrap: "anywhere" }}>{address}</b>
-      <p className="g" style={{ fontSize: 15 }}>
+      <p className="g">
         Attach the PDF or photo{email ? `, and send it from ${email}` : ""}. It shows below in about a minute.
       </p>
       <button className="btn" onClick={() => void copyText(address, say, "Address copied")}>

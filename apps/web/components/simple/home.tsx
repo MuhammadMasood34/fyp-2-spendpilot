@@ -41,96 +41,101 @@ export function HomeScreen() {
     ...data.flags.map((flag) => ({ key: flag.id, href: "/bank?tab=check", words: `${flag.name}: ${flag.words}` })),
   ].slice(0, 3);
   const nothingToDo = !data.to_check && !data.missing && !data.now_on_statement && !data.price_rise;
+  const todos = [
+    data.to_check
+      ? { key: "check", href: "/receipts", words: `${plural(data.to_check, "receipt")} to check`, go: "Check now" }
+      : null,
+    data.now_on_statement
+      ? {
+          key: "statement",
+          href: "/bank",
+          words: `${plural(data.now_on_statement, "saved receipt")} now on the bank statement`,
+          go: "Use bank amounts",
+        }
+      : null,
+    data.missing
+      ? { key: "missing", href: "/bank", words: `${plural(data.missing, "bank payment")} without a receipt`, go: "See them" }
+      : null,
+    data.price_rise
+      ? { key: "price", href: "/subscriptions", words: `${data.price_rise.vendor} raised its price`, go: "Look" }
+      : null,
+  ].filter((item) => item !== null);
   return (
     <>
-      <p className="g" style={{ marginBottom: 6 }}>
-        Spent in {monthName(data.month)}
-      </p>
-      <div className="big2 n">{rs(data.spent)}</div>
-      <p className="lead" style={{ marginBottom: 26 }}>
-        From {plural(data.saved, "saved receipt")}. Nothing is counted until you save it.
-      </p>
+      <div className="sum">
+        <div className="total">
+          <p className="g">Spent in {monthName(data.month)}</p>
+          <div className="big2 n">{rs(data.spent)}</div>
+          <p className="lead">
+            From {plural(data.saved, "saved receipt")}. Nothing is counted until you save it.
+          </p>
+        </div>
+        <div className="where">
+          <div className="where-hd">
+            <h2>Where the money went</h2>
+            <div className="seg">
+              <button className={by === "project" ? "on" : ""} aria-pressed={by === "project"} onClick={() => setBy("project")}>
+                By project
+              </button>
+              <button className={by === "type" ? "on" : ""} aria-pressed={by === "type"} onClick={() => setBy("type")}>
+                By type
+              </button>
+            </div>
+          </div>
+          {bars.length === 0 ? <p className="g empty">Nothing saved this month yet.</p> : null}
+          <div className="brs">
+            {bars.map((bar) => {
+              const inner = (
+                <>
+                  <span className="lb">{bar.label}</span>
+                  <span className="bar">
+                    <i
+                      style={{
+                        ...(bar.project_id ? projectColor(bar.color_slot) : { "--c": "var(--ink2)" }),
+                        width: `${(bar.amount.amount_minor / most) * 100}%`,
+                      } as React.CSSProperties}
+                    />
+                  </span>
+                  <span className="n">{rs(bar.amount)}</span>
+                </>
+              );
+              return bar.project_id ? (
+                <Link key={bar.label} className="br" href={`/projects/${bar.project_id}`}>
+                  {inner}
+                </Link>
+              ) : (
+                <div key={bar.label} className="br">
+                  {inner}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
       <AddReceipt />
       <section>
-        <h2>To do</h2>
-        {data.to_check ? (
-          <Link className="todo" href="/receipts">
-            <span>{plural(data.to_check, "receipt")} to check</span>
-            <span>Check now</span>
+        <h2>Needs attention</h2>
+        {todos.map((item) => (
+          <Link className="todo" href={item.href} key={item.key}>
+            <span>{item.words}</span>
+            <span>{item.go}</span>
           </Link>
-        ) : null}
-        {data.now_on_statement ? (
-          <Link className="todo" href="/bank">
-            <span>
-              {plural(data.now_on_statement, "saved receipt")} now on the bank statement
-            </span>
-            <span>Use bank amounts</span>
-          </Link>
-        ) : null}
-        {data.missing ? (
-          <Link className="todo" href="/bank">
-            <span>{plural(data.missing, "bank payment")} without a receipt</span>
-            <span>See them</span>
-          </Link>
-        ) : null}
-        {data.price_rise ? (
-          <Link className="todo" href="/subscriptions">
-            <span>{data.price_rise.vendor} raised its price</span>
+        ))}
+        {needs.map((item) => (
+          <Link className="todo w" href={item.href} key={item.key}>
+            <span>{item.words}</span>
             <span>Look</span>
           </Link>
-        ) : null}
-        {nothingToDo ? <p className="fine">All done for {monthName(data.month)}.</p> : null}
+        ))}
+        {nothingToDo && needs.length === 0 ? <p className="fine">All done for {monthName(data.month)}.</p> : null}
       </section>
-      {needs.length ? (
-        <section>
-          <h2>Needs checking</h2>
-          {needs.map((item) => (
-            <Link className="todo" href={item.href} key={item.key}>
-              <span>{item.words}</span>
-              <span>Look</span>
-            </Link>
-          ))}
-        </section>
-      ) : null}
       <section>
-        <h2>Where the money went</h2>
-        <div className="seg">
-          <button className={by === "project" ? "on" : ""} aria-pressed={by === "project"} onClick={() => setBy("project")}>
-            By project
-          </button>
-          <button className={by === "type" ? "on" : ""} aria-pressed={by === "type"} onClick={() => setBy("type")}>
-            By type
-          </button>
+        <div className="sec-hd">
+          <h2>Latest receipts</h2>
+          <Link className="lk" href="/receipts">
+            All receipts
+          </Link>
         </div>
-        {bars.length === 0 ? <p className="g">Nothing saved this month yet.</p> : null}
-        {bars.map((bar) => {
-          const inner = (
-            <>
-              <span>{bar.label}</span>
-              <span className="bar">
-                <i
-                  style={{
-                    ...(bar.project_id ? projectColor(bar.color_slot) : { "--c": "var(--ink2)" }),
-                    width: `${(bar.amount.amount_minor / most) * 100}%`,
-                  } as React.CSSProperties}
-                />
-              </span>
-              <span className="n">{rs(bar.amount)}</span>
-            </>
-          );
-          return bar.project_id ? (
-            <Link key={bar.label} className="br" href={`/projects/${bar.project_id}`}>
-              {inner}
-            </Link>
-          ) : (
-            <div key={bar.label} className="br">
-              {inner}
-            </div>
-          );
-        })}
-      </section>
-      <section>
-        <h2>Latest receipts</h2>
         {data.latest.length === 0 ? <p className="g">No saved receipts this month yet.</p> : null}
         {data.latest.map((row) => (
           <ReceiptLine key={row.document_id ?? row.charge_id} row={row} />
