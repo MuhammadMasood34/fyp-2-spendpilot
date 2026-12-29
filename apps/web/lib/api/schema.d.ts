@@ -4201,6 +4201,11 @@ export interface components {
             parts: components["schemas"]["SplitPartIn"][];
         };
         /**
+         * SampleScenario
+         * @enum {string}
+         */
+        SampleScenario: "school" | "northstar";
+        /**
          * SaveIn
          * @description Save the projects, confirm the bank payment if there is one, and approve, all at once.
          */
@@ -16894,7 +16899,9 @@ export interface operations {
     };
     open_sample: {
         parameters: {
-            query?: never;
+            query?: {
+                scenario?: components["schemas"]["SampleScenario"];
+            };
             header?: never;
             path?: never;
             cookie?: never;

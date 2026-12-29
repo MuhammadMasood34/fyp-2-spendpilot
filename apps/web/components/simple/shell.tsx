@@ -16,7 +16,7 @@ import type { Me } from "@/lib/api/client";
 import { messageOf } from "@/lib/api/errors";
 import { useOrganization } from "@/lib/organization";
 import { useApprovals } from "@/lib/approvals";
-import { useOpenSample, useResetSample } from "@/lib/sample";
+import { SAMPLE_COMPANIES, useOpenSample, useResetSample } from "@/lib/sample";
 import { signOut } from "@/lib/sign-out";
 import { useHome, useReceiptList, useRefresh } from "@/lib/simple";
 import { chosenOrganization } from "@/lib/stored";
@@ -185,6 +185,11 @@ function CompanyMenu({ me }: { me: Me }) {
     setOpen(false);
     if (focusButton) button.current?.focus();
   };
+  const switchCompany = (id: string) => {
+    chosenOrganization.write(id);
+    setOpen(false);
+    router.push("/");
+  };
   useEffect(() => {
     if (!open) return;
     box.current?.querySelector<HTMLElement>(MENU_ITEMS)?.focus();
@@ -239,17 +244,13 @@ function CompanyMenu({ me }: { me: Me }) {
           <p className="who-email">{me.email}</p>
           <hr />
           {me.organizations.length > 1
-            ? me.organizations.map((item) => (
+            ? me.organizations.filter((item) => !item.is_sample).map((item) => (
                 <button
                   key={item.id}
                   role="menuitemradio"
                   aria-checked={item.id === organization.id}
                   tabIndex={-1}
-                  onClick={() => {
-                    chosenOrganization.write(item.id);
-                    setOpen(false);
-                    router.push("/");
-                  }}
+                  onClick={() => switchCompany(item.id)}
                 >
                   {item.name}
                   {item.id === organization.id ? <Icon name="check" size={16} /> : null}
@@ -261,10 +262,28 @@ function CompanyMenu({ me }: { me: Me }) {
               A sample login. It can only use the sample company.
             </p>
           ) : null}
-          {!me.sample_login && !me.organizations.some((item) => item.is_sample) ? (
-            <button role="menuitem" tabIndex={-1} disabled={openSample.isPending} onClick={() => openSample.mutate()}>
-              {openSample.isPending ? "Opening the sample company…" : "Open the sample company"}
-            </button>
+          {!me.sample_login ? SAMPLE_COMPANIES.map(({ scenario, name }) => {
+            const existing = me.organizations.find((item) => item.is_sample && item.name === name);
+            return (
+              <button
+                key={scenario}
+                role="menuitemradio"
+                aria-checked={existing?.id === organization.id}
+                tabIndex={-1}
+                disabled={openSample.isPending}
+                onClick={() => existing
+                  ? switchCompany(existing.id)
+                  : openSample.mutate(scenario, { onSuccess: () => setOpen(false) })}
+              >
+                {openSample.isPending && openSample.variables === scenario ? "Opening…" : name}
+                {existing?.id === organization.id ? <Icon name="check" size={16} /> : null}
+              </button>
+            );
+          }) : null}
+          {openSample.isError ? (
+            <p className="err" role="alert" style={{ padding: "6px 12px", fontSize: 13 }}>
+              {messageOf(openSample.error)}
+            </p>
           ) : null}
           {!me.sample_login ? (
             <Link role="menuitem" tabIndex={-1} href="/new-organization">

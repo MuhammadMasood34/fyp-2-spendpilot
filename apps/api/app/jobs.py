@@ -250,6 +250,7 @@ def make_queue(
             conninfo=url.render_as_string(hide_password=False),
             min_size=1,
             max_size=3,
+            max_idle=30,
         )
     )
     for namespace, blueprint in (("system", system_jobs()), *jobs):

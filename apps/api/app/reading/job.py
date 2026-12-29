@@ -96,7 +96,14 @@ def page_path(storage_path: str, number: int) -> str:
 
 class ReadDocument:
     def __init__(
-        self, work: Work, org_id: UUID, document_id: UUID, attempt: int, *, strong: bool = False
+        self,
+        work: Work,
+        org_id: UUID,
+        document_id: UUID,
+        attempt: int,
+        *,
+        strong: bool = False,
+        setup_session: Session | None = None,
     ) -> None:
         """strong: a person asked to read it again, so only the stronger model is asked."""
         self._work = work
@@ -104,10 +111,11 @@ class ReadDocument:
         self._id = document_id
         self._attempt = attempt
         self._strong = strong
+        self._setup_session = setup_session
 
-    def run(self) -> None:
+    def run(self, *, content: bytes | None = None) -> None:
         try:
-            self._run()
+            self._run(content)
         except (UnusableFile, Unreadable) as problem:
             self.fail(problem.message if isinstance(problem, UnusableFile) else str(problem))
         except SpendingLimitReached as problem:
@@ -141,7 +149,7 @@ class ReadDocument:
             # Reading again didn't work: the first reading stands, as it was.
             book.settle(document, receipt, book.current(receipt)[0])
 
-    def _run(self) -> None:
+    def _run(self, content: bytes | None) -> None:
         with self._transaction() as session:
             document = self._mine(session)
             if document is None or document.status not in UNFINISHED:
@@ -149,7 +157,7 @@ class ReadDocument:
             document.status = "reading"
             path, name, kind = document.storage_path, document.file_name, document.kind
 
-        content, prepared = self._open(path, name)
+        content, prepared = self._open(path, name, content)
         if kind == "payment":
             self._payment(prepared, name)
         else:
@@ -254,9 +262,10 @@ class ReadDocument:
 
     # Steps
 
-    def _open(self, path: str, name: str) -> tuple[bytes, Prepared]:
+    def _open(self, path: str, name: str, content: bytes | None) -> tuple[bytes, Prepared]:
         started = time.monotonic()
-        content = self._work.storage.download(path)
+        if content is None:
+            content = self._work.storage.download(path)
         prepared = prepare(content)
         pages = len(prepared.pages)
         if sniff(content) == PDF:
@@ -488,6 +497,11 @@ class ReadDocument:
 
     @contextmanager
     def _transaction(self) -> Iterator[Session]:
+        if self._setup_session is not None:
+            # School setup owns the enclosing transaction and has already set its organization.
+            with self._setup_session.begin_nested():
+                yield self._setup_session
+            return
         with self._work.sessions() as session, session.begin():
             act_as(session, org_id=self._org_id)
             yield session

@@ -6463,6 +6463,14 @@
         "title": "RuleSplitIn",
         "type": "object"
       },
+      "SampleScenario": {
+        "enum": [
+          "school",
+          "northstar"
+        ],
+        "title": "SampleScenario",
+        "type": "string"
+      },
       "SaveIn": {
         "additionalProperties": false,
         "description": "Save the projects, confirm the bank payment if there is one, and approve, all at once.",
@@ -24273,6 +24281,17 @@
       "post": {
         "description": "Your sample company. The first time, it is made, and its receipts are read just after.\n\nIt is kept apart from your own companies and clearly named. Asking twice gives the same one.",
         "operationId": "open_sample",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scenario",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SampleScenario",
+              "default": "school"
+            }
+          }
+        ],
         "responses": {
           "201": {
             "content": {

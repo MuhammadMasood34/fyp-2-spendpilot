@@ -130,7 +130,7 @@ def sign_ins(supabase_url: str, secret_key: str, password: SecretStr | None) -> 
     return SignIns(supabase_url, secret_key, password)
 
 
-def add_team(owner: OrgCaller, logins: dict[str, UUID]) -> None:
+def add_team(owner: OrgCaller, logins: dict[str, UUID], *, school: bool) -> None:
     """The departments, the three people and four approval requests, in the owner's transaction."""
     session = owner.session
     departments = DepartmentRepository(session, owner.org_id)
@@ -156,7 +156,7 @@ def add_team(owner: OrgCaller, logins: dict[str, UUID]) -> None:
         mine.department_id = ids[PROJECTS]
     session.flush()
     users["owner"] = owner.user.id
-    _requests(owner, users, ids)
+    _requests(owner, users, ids, SCHOOL_REQUESTS if school else NORTHSTAR_REQUESTS)
 
 
 @dataclass(frozen=True)
@@ -181,7 +181,97 @@ class _Request:
 
 DEPARTMENT_OF = {person.key: person.department for person in PEOPLE} | {"owner": PROJECTS}
 
-REQUESTS = (
+SCHOOL_REQUESTS = (
+    # Waiting for Logistics.
+    _Request(
+        "Exam paper delivery",
+        "payment",
+        1_850_000,
+        "Courier fee for delivering sealed exam papers to the campus.",
+        (
+            _Step(
+                "sara",
+                "sent",
+                2,
+                to_department=LOGISTICS,
+                note="Courier fee for delivering sealed exam papers to the campus.",
+            ),
+        ),
+    ),
+    # Approved in two layers: HR to Logistics to Finance.
+    _Request(
+        "Computers for the school lab",
+        "payment",
+        18_000_000,
+        "Six refurbished desktops for the computer lab upgrade.",
+        (
+            _Step(
+                "sara",
+                "sent",
+                96,
+                to_department=LOGISTICS,
+                note="Six refurbished desktops for the computer lab upgrade.",
+            ),
+            _Step(
+                "ali",
+                "approved_and_sent",
+                72,
+                to_department=FINANCE,
+                note="Two quotes checked. This one is the cheapest.",
+            ),
+            _Step("hina", "approved", 50),
+        ),
+    ),
+    # Rejected with a reason.
+    _Request(
+        "Extra smart classroom display",
+        "payment",
+        12_500_000,
+        "A second display for the science classroom.",
+        (
+            _Step(
+                "ali",
+                "sent",
+                70,
+                to_department=FINANCE,
+                note="A second display for the science classroom.",
+            ),
+            _Step(
+                "hina",
+                "rejected",
+                48,
+                note="The classroom equipment budget already covers one display.",
+            ),
+        ),
+        reason="The classroom equipment budget already covers one display.",
+    ),
+    # Sent to someone else.
+    _Request(
+        "Signed classroom repairs contract",
+        "document",
+        None,
+        "Please check the signed contract for the classroom repairs.",
+        (
+            _Step(
+                "owner",
+                "sent",
+                26,
+                to_person="sara",
+                note="Please check the signed contract for the classroom repairs.",
+            ),
+            _Step(
+                "sara",
+                "forwarded",
+                20,
+                to_person="hina",
+                note="Finance keeps the signed contracts. Hina, can you check it?",
+            ),
+        ),
+    ),
+)
+
+
+NORTHSTAR_REQUESTS = (
     # Waiting for Logistics.
     _Request(
         "Diesel for delivery van",
@@ -267,7 +357,12 @@ REQUESTS = (
 )
 
 
-def _requests(owner: OrgCaller, users: dict[str, UUID], departments: dict[str, UUID]) -> None:
+def _requests(
+    owner: OrgCaller,
+    users: dict[str, UUID],
+    departments: dict[str, UUID],
+    requests: tuple[_Request, ...],
+) -> None:
     session = owner.session
     repo = ApprovalRepository(session, owner.org_id)
     now = database_now(session)
@@ -275,7 +370,7 @@ def _requests(owner: OrgCaller, users: dict[str, UUID], departments: dict[str, U
     def at(hours: float) -> datetime:
         return now - timedelta(hours=hours)
 
-    for item in REQUESTS:
+    for item in requests:
         first, last = item.steps[0], item.steps[-1]
         finished = last.action in ("approved", "rejected")
         request = repo.add(

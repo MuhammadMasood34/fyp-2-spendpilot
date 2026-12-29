@@ -1,5 +1,7 @@
 """The sample company: open one to look around, and reset it to start the demo again."""
 
+import logging
+import traceback
 from datetime import timedelta
 from uuid import UUID
 
@@ -19,6 +21,7 @@ from app.schemas import OrganizationOut, Role
 from app.storage import Storage, StorageError
 
 router = APIRouter(prefix="/sample", tags=["sample"])
+logger = logging.getLogger("spendpilot.sample")
 
 # Each one copies ten files into storage. Plenty for a demo, too few to fill a bucket.
 SAMPLES_PER_HOUR = 6
@@ -26,7 +29,11 @@ SAMPLES_PER_HOUR = 6
 
 @router.post("", status_code=201)
 def open_sample(
-    caller: CallerDep, request: Request, response: Response, later: BackgroundTasks
+    caller: CallerDep,
+    request: Request,
+    response: Response,
+    later: BackgroundTasks,
+    scenario: sample.SampleScenario = sample.SampleScenario.SCHOOL,
 ) -> OrganizationOut:
     """Your sample company. The first time, it is made, and its receipts are read just after.
 
@@ -35,11 +42,13 @@ def open_sample(
     refuse_sample_login(caller.user.email)
     # Two clicks at once make one company: the second waits here, then finds the first.
     lock(caller.session, "sample", caller.user.id)
-    existing = OrganizationRepository(caller.session).newest_sample(caller.user.id)
+    existing = OrganizationRepository(caller.session).newest_sample(
+        caller.user.id, sample.CATALOG[scenario].name
+    )
     if existing is not None:
         response.status_code = 200
         return _out(caller.session, existing)
-    return _out(caller.session, _build(caller.session, caller.user, request, later))
+    return _out(caller.session, _build(caller.session, caller.user, request, later, scenario))
 
 
 @router.post("/reset", status_code=201)
@@ -52,10 +61,19 @@ def reset_sample(caller: OwnerDep, request: Request, later: BackgroundTasks) -> 
     if not caller.is_sample:
         raise ApiError(403, "not_sample", "Only a sample company can be reset. Yours never can.")
     lock(caller.session, "sample", caller.user.id)
-    if OrganizationRepository(caller.session).newest_sample(caller.user.id) != caller.org_id:
+    organizations = OrganizationRepository(caller.session)
+    current = organizations.current(caller.org_id)
+    if current is None:
+        raise ApiError(404, "sample_missing", "This sample company couldn't be opened.")
+    if organizations.newest_sample(caller.user.id, current.name) != caller.org_id:
         raise ApiError(409, "already_reset", "This sample company was already reset. Reload.")
+    scenario = next(
+        (key for key, data in sample.CATALOG.items() if data.name == current.name), None
+    )
+    if scenario is None:
+        raise ApiError(409, "sample_unavailable", "This sample doesn't have a reset template.")
     old = caller.org_id
-    made = _build(caller.session, caller.user, request, later)
+    made = _build(caller.session, caller.user, request, later, scenario)
     act_as(caller.session, user_id=caller.user.id, org_id=old)
     audit.record(
         caller.session,
@@ -68,8 +86,14 @@ def reset_sample(caller: OwnerDep, request: Request, later: BackgroundTasks) -> 
     return _out(caller.session, made)
 
 
-def _build(session: Session, person: Person, request: Request, later: BackgroundTasks) -> UUID:
-    if not sample.ready():
+def _build(
+    session: Session,
+    person: Person,
+    request: Request,
+    later: BackgroundTasks,
+    scenario: sample.SampleScenario,
+) -> UUID:
+    if not sample.ready(scenario):
         raise ApiError(503, "sample_unavailable", "The sample company isn't available here.")
     since = database_now(session) - timedelta(hours=1)
     if OrganizationRepository(session).samples_made_since(person.id, since) >= SAMPLES_PER_HOUR:
@@ -77,13 +101,31 @@ def _build(session: Session, person: Person, request: Request, later: Background
     storage: Storage = request.app.state.storage
     sign_ins: SignIns | None = getattr(request.app.state, "sign_ins", None)
     logins = sign_ins.ensure() if sign_ins is not None else {}
+    school = scenario is sample.SampleScenario.SCHOOL
+    uploaded_paths: list[str] | None = [] if school else None
+    sessions = request.app.state.sessions
     try:
-        made = sample.build(session, storage, person, logins)
-    except StorageError:
-        message = "File storage didn't answer. Try again."
-        raise ApiError(503, "storage_unavailable", message) from None
-    # After the response, so after the commit: the job reads what this transaction saved.
-    later.add_task(sample.read, request.app.state.sessions, storage, made)
+        made = sample.build(
+            session, storage, person, scenario, logins, uploaded_paths=uploaded_paths
+        )
+        if school:
+            sample.complete_school(session, sessions, storage, made)
+        else:
+            later.add_task(sample.read, sessions, storage, made)
+    except Exception as error:
+        if uploaded_paths:
+            storage.delete(uploaded_paths)
+        if isinstance(error, StorageError):
+            raise ApiError(
+                503, "storage_unavailable", "File storage didn't answer. Try again."
+            ) from None
+        if not school:
+            raise
+        where = "".join(traceback.format_tb(error.__traceback__))
+        logger.warning("School sample setup failed with %s\n%s", type(error).__name__, where)
+        raise ApiError(
+            503, "sample_setup_failed", "The Horizon School couldn't be set up. Try again."
+        ) from None
     return made.org_id
 
 
