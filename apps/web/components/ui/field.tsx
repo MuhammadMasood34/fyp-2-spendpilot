@@ -2,8 +2,10 @@ import { useId, type ComponentProps, type ReactNode } from "react";
 import { cn } from "./cn";
 
 const control = cn(
-  "min-h-[34px] w-full rounded-card border border-line-strong bg-sheet px-2.5 py-1",
-  "aria-invalid:border-bad max-[760px]:min-h-10",
+  "min-h-9 w-full rounded-control border border-control bg-surface px-2.5 py-1 text-ink",
+  "transition-[border-color,box-shadow] duration-(--sp-fast) ease-(--sp-ease-out)",
+  "focus-visible:border-accent focus-visible:shadow-[0_0_0_3px_color-mix(in_srgb,var(--sp-accent)_22%,transparent)] focus-visible:outline-none",
+  "aria-invalid:border-bad pointer-coarse:min-h-11",
 );
 
 type Shared = { label: ReactNode; hint?: ReactNode; error?: string };
@@ -11,7 +13,7 @@ type Shared = { label: ReactNode; hint?: ReactNode; error?: string };
 function Frame({ id, label, hint, error, children }: Shared & { id: string; children: ReactNode }) {
   return (
     <div>
-      <label htmlFor={id} className="mb-1 block">
+      <label htmlFor={id} className="mb-1.5 block text-small font-medium">
         {label}
       </label>
       {children}
@@ -80,7 +82,7 @@ export function SelectField({ label, hint, error, className, ...rest }: Shared &
 /** A problem with the whole form rather than one field. */
 export function FormError({ children }: { children: ReactNode }) {
   return (
-    <div role="alert" className="rounded-card bg-bad/8 px-3 py-2.5 text-small">
+    <div role="alert" className="rounded-panel border border-bad/25 bg-bad-soft px-3 py-2.5 text-small text-bad">
       {children}
     </div>
   );

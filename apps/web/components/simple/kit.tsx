@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { useToast } from "@/components/ui/toast";
 import { messageOf } from "@/lib/api/errors";
 import { formatMoney } from "@/lib/money";
 import type { Money, ReceiptRow, Share } from "@/lib/simple";
@@ -43,9 +44,20 @@ export const projectColor = (slot: number | null | undefined) =>
 export const whereTo = (projects: Share[]) =>
   projects.length ? projects.map((project) => project.name).join(" and ") : "No project yet";
 
-// Icons, as in the design
+// Icons: one set, drawn on a 20px grid with a 1.5px line
 
 const PATHS: Record<string, ReactNode> = {
+  check: <path d="M4.5 10.5 8 14l7.5-8" />,
+  updown: <path d="M7 7.5 10 4.5l3 3M7 12.5l3 3 3-3" />,
+  more: (
+    <>
+      <circle cx="4.5" cy="10" r="0.6" fill="currentColor" />
+      <circle cx="10" cy="10" r="0.6" fill="currentColor" />
+      <circle cx="15.5" cy="10" r="0.6" fill="currentColor" />
+    </>
+  ),
+  close: <path d="m5 5 10 10M15 5 5 15" />,
+  alert: <path d="M10 6.5v4.5M10 13.75v.25M10 2.75l8 14H2z" />,
   home: <path d="M3 9l7-6 7 6v8H3z" />,
   receipts: <path d="M5 2.5h10v15l-2.5-1.6L10 17.5l-2.5-1.6L5 17.5zM8 7h4M8 10.5h4" />,
   bank: <path d="M3 8l7-5 7 5zM5 8v7M10 8v7M15 8v7M3 17h14" />,
@@ -172,46 +184,52 @@ export function ReceiptLine({ row, project }: { row: ReceiptRow; project?: strin
   );
 }
 
-// Toasts
+// Toasts: the app has one set of notifications (components/ui/toast), in one corner.
 
 type Say = (message: string) => void;
-const ToastContext = createContext<Say>(() => {});
-export const useSay = () => useContext(ToastContext);
+export const useSay = (): Say => useToast();
 
-export function Toasts({ children }: { children: ReactNode }) {
-  const [message, setMessage] = useState<string | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const say = useCallback((text: string) => {
-    setMessage(text);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setMessage(null), 5000);
-  }, []);
-  return (
-    <ToastContext value={say}>
-      {children}
-      <div role="status" aria-live="polite">
-        {message ? (
-          <div className="toast">
-            <span>{message}</span>
-          </div>
-        ) : null}
-      </div>
-    </ToastContext>
-  );
-}
+/** Kept so screens need no change; the notifications live in the app's providers. */
+export const Toasts = ({ children }: { children: ReactNode }) => children;
 
 // Dialogs
 
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+/** For short decisions. Escape, a click outside or the close button cancel; Tab stays inside. */
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const close = (event: KeyboardEvent) => event.key === "Escape" && onClose();
-    addEventListener("keydown", close);
-    return () => removeEventListener("keydown", close);
+    const before = document.activeElement as HTMLElement | null;
+    box.current?.focus();
+    return () => before?.focus?.();
+  }, []);
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+      if (event.key !== "Tab" || !box.current) return;
+      const items = [...box.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (!first || !last) return;
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === box.current)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
   }, [onClose]);
   return (
     <div className="ov" onClick={(event) => event.target === event.currentTarget && onClose()}>
-      <div className="dg" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="dg" role="dialog" aria-modal="true" aria-label={title} ref={box} tabIndex={-1}>
         <h2>{title}</h2>
+        <button className="x" aria-label="Close" onClick={onClose}>
+          <Icon name="close" size={16} />
+        </button>
         {children}
       </div>
     </div>

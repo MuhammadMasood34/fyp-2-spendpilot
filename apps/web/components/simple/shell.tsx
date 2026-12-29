@@ -2,7 +2,16 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ChangeEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import type { Me } from "@/lib/api/client";
 import { messageOf } from "@/lib/api/errors";
 import { useOrganization } from "@/lib/organization";
@@ -39,7 +48,7 @@ function Item({ name, label, count }: { name: string; label: string; count?: num
   const on = ON[name]?.(path) ?? false;
   return (
     <Link className={`nv ${on ? "on" : ""}`} href={HREF[name] ?? "/"} aria-current={on ? "page" : undefined}>
-      <Icon name={name} />
+      <Icon name={name} size={18} />
       <span>{label}</span>
       {count ? (
         <i>
@@ -64,10 +73,54 @@ export function SimpleShell({ me, children }: { me: Me; children: ReactNode }) {
     ? home.data?.to_check
     : list.data?.to_check.filter((row) => row.state !== "reading").length;
   const missing = home.data ? home.data.missing + home.data.now_on_statement : 0;
+  const rising = home.data?.price_rise ? 1 : 0;
+  const path = usePathname();
+  const nav = useRef<HTMLElement>(null);
+  const mark = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+
+  // The selected marker glides to the item that was clicked.
+  useLayoutEffect(() => {
+    const place = () => {
+      const on = nav.current?.querySelector<HTMLElement>(".nv.on");
+      if (!mark.current || !nav.current) return;
+      if (!on) {
+        nav.current.classList.remove("marked");
+        mark.current.style.opacity = "0";
+        return;
+      }
+      mark.current.style.setProperty("--y", `${on.offsetTop}px`);
+      mark.current.style.setProperty("--h", `${on.offsetHeight}px`);
+      mark.current.style.opacity = "1";
+      nav.current.classList.add("marked");
+    };
+    place();
+    addEventListener("resize", place);
+    return () => removeEventListener("resize", place);
+  }, [path, owner]);
+
+  // Phones: More closes after moving to another screen, on Escape, or on a tap outside.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setMore(false);
+  }, [path]);
+  useEffect(() => {
+    if (!more) return;
+    const outside = (event: MouseEvent) => !nav.current?.contains(event.target as Node) && setMore(false);
+    const escape = (event: globalThis.KeyboardEvent) => event.key === "Escape" && setMore(false);
+    addEventListener("mousedown", outside);
+    addEventListener("keydown", escape);
+    return () => {
+      removeEventListener("mousedown", outside);
+      removeEventListener("keydown", escape);
+    };
+  }, [more]);
+
   return (
     <Toasts>
       <div className="s">
-        <nav className="side" aria-label="Main">
+        <nav className="side" aria-label="Main" ref={nav}>
+          <div className="nv-mark" ref={mark} aria-hidden />
           <div className="brand">
             <Logo />
             SpendPilot
@@ -78,15 +131,31 @@ export function SimpleShell({ me, children }: { me: Me; children: ReactNode }) {
             <>
               <Item name="projects" label="Projects" />
               <Item name="payments" label="Client payments" />
-              <h2>Once a month</h2>
-              <Item name="bank" label="Bank check" count={missing} />
-              <Item name="subs" label="Subscriptions" count={home.data?.price_rise ? 1 : 0} />
-              <h2>Help</h2>
-              <Item name="ask" label="Ask" />
-              <Item name="team" label="Team" />
             </>
           ) : null}
-          <CompanyMenu me={me} />
+          <button
+            className={`more ${["bank", "subs", "ask", "team"].some((name) => ON[name]?.(path)) ? "on" : ""}`}
+            aria-expanded={more}
+            aria-controls="more-menu"
+            onClick={() => setMore(!more)}
+          >
+            <Icon name="more" size={18} />
+            <span>More</span>
+            {missing || rising ? <span className="pip" aria-label="Something is waiting" /> : null}
+          </button>
+          <div className={`rest ${more ? "open" : ""}`} id="more-menu">
+            {owner ? (
+              <>
+                <h2>Once a month</h2>
+                <Item name="bank" label="Bank check" count={missing} />
+                <Item name="subs" label="Subscriptions" count={rising} />
+                <h2>Help</h2>
+                <Item name="ask" label="Ask" />
+                <Item name="team" label="Team" />
+              </>
+            ) : null}
+            <CompanyMenu me={me} />
+          </div>
         </nav>
         <main className="m">
           <SampleBanner />
@@ -97,56 +166,101 @@ export function SimpleShell({ me, children }: { me: Me; children: ReactNode }) {
   );
 }
 
+const MENU_ITEMS = ".menu [role^='menuitem']:not(:disabled)";
+
 function CompanyMenu({ me }: { me: Me }) {
   const organization = useOrganization();
   const router = useRouter();
   const openSample = useOpenSample();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const items = () => [...(box.current?.querySelectorAll<HTMLElement>(MENU_ITEMS) ?? [])];
+  const close = (focusButton: boolean) => {
+    setOpen(false);
+    if (focusButton) button.current?.focus();
+  };
   useEffect(() => {
     if (!open) return;
-    const close = (event: MouseEvent) => !box.current?.contains(event.target as Node) && setOpen(false);
-    addEventListener("mousedown", close);
-    return () => removeEventListener("mousedown", close);
+    box.current?.querySelector<HTMLElement>(MENU_ITEMS)?.focus();
+    const outside = (event: MouseEvent) => !box.current?.contains(event.target as Node) && setOpen(false);
+    addEventListener("mousedown", outside);
+    return () => removeEventListener("mousedown", outside);
   }, [open]);
+  // Arrow keys move through the menu, Home and End jump, Escape and Tab close it.
+  const keys = (event: KeyboardEvent<HTMLDivElement>) => {
+    const list = items();
+    const at = list.indexOf(document.activeElement as HTMLElement);
+    const go = (index: number) => {
+      event.preventDefault();
+      list[(index + list.length) % list.length]?.focus();
+    };
+    if (event.key === "ArrowDown") go(at + 1);
+    else if (event.key === "ArrowUp") go(at - 1);
+    else if (event.key === "Home") go(0);
+    else if (event.key === "End") go(list.length - 1);
+    else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close(true);
+    } else if (event.key === "Tab") close(false);
+  };
   return (
-    <div className="foot" ref={box} style={{ position: "relative" }}>
-      <button className="who" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <b style={{ fontWeight: 500, display: "block" }}>{organization.name}</b>
-        <span className="g org">{me.name}</span>
+    <div className="foot" ref={box} onKeyDown={open ? keys : undefined}>
+      <button
+        ref={button}
+        className="who"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
+      >
+        <span className="avatar" aria-hidden>
+          {organization.name.trim().charAt(0).toUpperCase() || "S"}
+        </span>
+        <span>
+          <b>{organization.name}</b>
+          <span className="g org">{me.name}</span>
+        </span>
+        <Icon name="updown" size={16} />
       </button>
       {open ? (
-        <div className="menu" role="menu">
-          <p className="g" style={{ padding: "6px 12px", fontSize: 13 }}>
-            {me.email}
-          </p>
+        <div className="menu" role="menu" aria-label="Company and account">
+          <p className="who-email">{me.email}</p>
           <hr />
           {me.organizations.length > 1
             ? me.organizations.map((item) => (
                 <button
                   key={item.id}
-                  role="menuitem"
+                  role="menuitemradio"
+                  aria-checked={item.id === organization.id}
+                  tabIndex={-1}
                   onClick={() => {
                     chosenOrganization.write(item.id);
                     setOpen(false);
                     router.push("/");
                   }}
                 >
-                  {item.id === organization.id ? "✓ " : ""}
                   {item.name}
+                  {item.id === organization.id ? <Icon name="check" size={16} /> : null}
                 </button>
               ))
             : null}
           {!me.organizations.some((item) => item.is_sample) ? (
-            <button role="menuitem" disabled={openSample.isPending} onClick={() => openSample.mutate()}>
+            <button role="menuitem" tabIndex={-1} disabled={openSample.isPending} onClick={() => openSample.mutate()}>
               {openSample.isPending ? "Opening the sample company…" : "Open the sample company"}
             </button>
           ) : null}
-          <Link role="menuitem" href="/new-organization">
+          <Link role="menuitem" tabIndex={-1} href="/new-organization">
             New company
           </Link>
           <hr />
-          <button role="menuitem" onClick={() => void signOut()}>
+          <button role="menuitem" tabIndex={-1} onClick={() => void signOut()}>
             Sign out
           </button>
         </div>
@@ -272,7 +386,7 @@ export function AddReceipt() {
     return (
       <>
         <div className="drop" style={{ cursor: "default" }}>
-          {waiting ? <span className="spin" style={{ width: 34, height: 34 }} /> : <Icon name="receipts" size={34} />}
+          {waiting ? <span className="spin" style={{ width: 28, height: 28 }} /> : <Icon name="receipts" size={28} />}
           <span>
             <b>{waiting ? "Sending your receipt…" : "Add a receipt"}</b>
             <span className="g">
@@ -315,7 +429,7 @@ export function AddReceipt() {
           start(event.dataTransfer.files);
         }}
       >
-        {waiting ? <span className="spin" style={{ width: 34, height: 34 }} /> : <Icon name="receipts" size={34} />}
+        {waiting ? <span className="spin" style={{ width: 28, height: 28 }} /> : <Icon name="receipts" size={28} />}
         <span>
           <b>{waiting ? "Sending your receipt…" : "Add a receipt"}</b>
           <span className="g">
