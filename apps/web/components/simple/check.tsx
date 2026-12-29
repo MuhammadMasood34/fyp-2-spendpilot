@@ -2,37 +2,41 @@
 
 import { messageOf } from "@/lib/api/errors";
 import { useMarkChecked, type FileCheck } from "@/lib/simple";
-import { useSay } from "./kit";
+import { Icon, useSay } from "./kit";
 
-/** The receipt check: "No problems found", or "Check this" with short reasons. Never blocks. */
+/** The receipt check: "No problems found", or "Needs review" with short reasons. Never blocks,
+ * and never calls a receipt fake: the check can be wrong, so it gives reasons and a person decides. */
 export function CheckBox({ check, documentId }: { check: FileCheck | null | undefined; documentId: string }) {
   const mark = useMarkChecked();
   const say = useSay();
   if (!check) return null;
   if (check.state === "fine") {
     return (
-      <p className="tag ok" style={{ display: "block", margin: "10px 0 4px" }}>
-        ✓ No problems found
+      <p className="okline">
+        <Icon name="check" size={16} />
+        No problems found
       </p>
     );
   }
   return (
-    <div className="nt" role="note" style={{ borderLeft: "3px solid var(--accent)" }}>
-      <b style={{ fontWeight: 500 }}>Check this</b>
-      <ul style={{ margin: "6px 0 0 18px", listStyle: "disc" }}>
+    <div className="nt warn" role="note">
+      <b className="nt-title">
+        <Icon name="alert" size={16} />
+        Needs review
+      </b>
+      <ul className="reasons">
         {check.reasons.map((reason, index) => (
-          <li key={index} style={{ marginTop: 3 }}>
-            {reason.words}
-          </li>
+          <li key={index}>{reason.words}</li>
         ))}
       </ul>
       {check.checked_by ? (
-        <p className="g" style={{ marginTop: 8, fontSize: 14 }}>
+        <p className="okline" style={{ marginTop: 10 }}>
+          <Icon name="check" size={16} />
           {check.checked_by} checked it. You can still save it.
         </p>
       ) : (
         <>
-          <p className="g" style={{ marginTop: 8, fontSize: 14 }}>
+          <p className="g" style={{ marginTop: 8 }}>
             You decide. Saving still works; look at the file, then say you checked it.
           </p>
           <button
