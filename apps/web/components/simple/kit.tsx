@@ -94,7 +94,7 @@ export function Icon({ name, size = 20 }: { name: keyof typeof PATHS | string; s
 export const Logo = () => (
   <svg width="22" height="22" viewBox="0 0 20 20" aria-hidden>
     <path d="M3 2h14v16l-3.5-2.2L10 18l-3.5-2.2L3 18z" fill="var(--ink)" />
-    <path d="M6.3 10.6 13.8 6l-2.3 8-1.7-2.9z" fill="#F54E00" />
+    <path d="M6.3 10.6 13.8 6l-2.3 8-1.7-2.9z" fill="var(--sp-mark)" />
   </svg>
 );
 

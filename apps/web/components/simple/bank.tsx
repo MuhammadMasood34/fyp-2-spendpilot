@@ -145,7 +145,7 @@ export function BankScreen({ start = "miss" }: { start?: "miss" | "has" | "check
                 </div>
                 <div className="a n">{rs(row.amount)}</div>
                 <div className="bt" style={{ display: "flex", gap: 8 }}>
-                  <button className="btn p" disabled={!!send.waiting} onClick={() => input.current?.click()}>
+                  <button className="btn" disabled={!!send.waiting} onClick={() => input.current?.click()}>
                     {send.waiting ? "Sending…" : "Add receipt"}
                   </button>
                   <button className="btn" onClick={() => setNone(row)}>

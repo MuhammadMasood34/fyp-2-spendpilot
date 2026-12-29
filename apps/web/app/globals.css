@@ -239,3 +239,17 @@
     padding: var(--sp-5) var(--sp-4);
   }
 }
+
+/* The moving paper surface (components/paper-light.tsx). It fades in over the still one. */
+.paper-light {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 600ms var(--sp-ease-out);
+}
+.entry-words {
+  z-index: 1;
+}

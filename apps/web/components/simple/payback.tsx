@@ -90,7 +90,7 @@ export function PaybackSection() {
             <div className="a n">{item.amount ? rs(item.amount) : ""}</div>
             {can_decide && item.state === "asked" ? (
               <div className="bt" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <button className="btn p" onClick={() => setApproving(item)}>
+                <button className="btn" onClick={() => setApproving(item)}>
                   Approve
                 </button>
                 <button className="btn" onClick={() => setDeclining(item)}>

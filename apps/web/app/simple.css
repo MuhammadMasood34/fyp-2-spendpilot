@@ -242,7 +242,8 @@
 .s .stage .file span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .s .stage .file span:last-child { flex: none; }
 .s .paper.reading { position: relative; overflow: hidden; display: flex; flex-direction: column; min-height: 320px; }
-.s .paper.reading .sk { display: block; border-radius: 3px; background: #26251e14; animation: none; }
+.s .paper.reading .sk { position: relative; z-index: 1; display: block; border-radius: 3px; background: #26251e14; animation: none; }
+.s .paper.reading.lit::after { display: none; }
 .s .paper.reading .line { height: 10px; margin-top: 16px; }
 .s .paper.reading .line:first-of-type { margin-top: 28px; }
 /* While a receipt is read, a soft light passes across the paper. It stops when reading ends. */
@@ -429,7 +430,8 @@
 .s td small { display: block; }
 
 /* Small things */
-.s .fld { display: grid; gap: 6px; font-size: var(--sp-size-label); font-weight: 500; }
+.s .fld { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 4px; row-gap: 6px; font-size: var(--sp-size-label); font-weight: 500; }
+.s .fld input, .s .fld select, .s .fld textarea { flex: 1 0 100%; }
 .s .fld .g { font-weight: 400; }
 .s .fld input, .s .fld select { font-size: var(--sp-size-body); font-weight: 400; }
 .s .sugg { margin-top: var(--sp-5); }

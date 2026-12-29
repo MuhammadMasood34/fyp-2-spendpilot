@@ -20,6 +20,7 @@ import {
   type ReceiptView,
 } from "@/lib/simple";
 import { Failed, Icon, Loading, longDay, projectColor, rs, useSay, whereTo } from "./kit";
+import { PaperLight } from "@/components/paper-light";
 import { CheckBox } from "./check";
 import { PaybackButton } from "./payback";
 import { byProject } from "./order";
@@ -173,6 +174,7 @@ function Review({ view, reveal }: { view: ReceiptView; reveal: boolean }) {
         <div className="rev">
           <div className="stage">
             <div className="paper reading" aria-hidden>
+              <PaperLight look="reading" />
               <span className="sk" style={{ width: "55%", height: 14 }} />
               <span className="sk" style={{ width: "35%", height: 10, marginTop: 8 }} />
               {[78, 64, 70, 52].map((width, index) => (
