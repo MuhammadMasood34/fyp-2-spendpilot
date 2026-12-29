@@ -103,6 +103,8 @@ class Me(BaseModel):
     name: str
     email: str
     organizations: list[OrganizationOut]
+    sample_login: bool = False
+    """One of the sample company's made-up people: it may use the sample company only."""
 
 
 class ClientIn(Input):

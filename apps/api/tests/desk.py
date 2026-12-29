@@ -104,17 +104,26 @@ class Desk:
         change: Change | None = None,
         attempt: int = 1,
         limit_micros: int = 5_000_000,
+        strong: bool = False,
     ) -> Any:
         """Read a document with the recorded answers for one sample file."""
         work = self.work(
             lambda body: httpx2.Response(200, json=answer(name, body["model"], change)),
             limit_micros,
         )
-        return self.run(person, document_id, work, attempt)
+        return self.run(person, document_id, work, attempt, strong=strong)
 
-    def run(self, person: Person, document_id: str, work: Work, attempt: int = 1) -> Any:
+    def run(
+        self,
+        person: Person,
+        document_id: str,
+        work: Work,
+        attempt: int = 1,
+        *,
+        strong: bool = False,
+    ) -> Any:
         assert person.org_id
-        ReadDocument(work, person.org_id, UUID(document_id), attempt).run()
+        ReadDocument(work, person.org_id, UUID(document_id), attempt, strong=strong).run()
         work.storage.close()
         return person.get(f"/v1/documents/{document_id}").json()
 

@@ -1,0 +1,568 @@
+{
+  "desktops.pdf": {
+    "reading": {
+      "kind": "invoice",
+      "vendor": "Tech Square Computers",
+      "issued_on": "2026-12-10",
+      "currency": "PKR",
+      "total": "Rs 180,000",
+      "tax": null,
+      "invoice_number": "HZ-2026-001",
+      "lines": [
+        {
+          "text": "6 refurbished desktop PCs",
+          "amount": "Rs 180,000"
+        }
+      ],
+      "notes": [
+        {
+          "field": "vendor",
+          "evidence": "Tech Square Computers",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "issued_on",
+          "evidence": "Date 2026-12-10",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "currency",
+          "evidence": "Total PKR Rs 180,000",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "total",
+          "evidence": "Total PKR Rs 180,000",
+          "page": 1,
+          "legible": "clear"
+        }
+      ]
+    }
+  },
+  "ups.pdf": {
+    "reading": {
+      "kind": "invoice",
+      "vendor": "Gulshan Power Systems",
+      "issued_on": "2026-12-12",
+      "currency": "PKR",
+      "total": "Rs 55,000",
+      "tax": null,
+      "invoice_number": "HZ-2026-002",
+      "lines": [
+        {
+          "text": "UPS and backup battery",
+          "amount": "Rs 55,000"
+        }
+      ],
+      "notes": [
+        {
+          "field": "vendor",
+          "evidence": "Gulshan Power Systems",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "issued_on",
+          "evidence": "Date 2026-12-12",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "currency",
+          "evidence": "Total PKR Rs 55,000",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "total",
+          "evidence": "Total PKR Rs 55,000",
+          "page": 1,
+          "legible": "clear"
+        }
+      ]
+    }
+  },
+  "network-installation.pdf": {
+    "reading": {
+      "kind": "invoice",
+      "vendor": "Campus Cabling Services",
+      "issued_on": "2026-12-15",
+      "currency": "PKR",
+      "total": "Rs 25,000",
+      "tax": null,
+      "invoice_number": "HZ-2026-003",
+      "lines": [
+        {
+          "text": "Network installation",
+          "amount": "Rs 25,000"
+        }
+      ],
+      "notes": [
+        {
+          "field": "vendor",
+          "evidence": "Campus Cabling Services",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "issued_on",
+          "evidence": "Date 2026-12-15",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "currency",
+          "evidence": "Total PKR Rs 25,000",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "total",
+          "evidence": "Total PKR Rs 25,000",
+          "page": 1,
+          "legible": "clear"
+        }
+      ]
+    }
+  },
+  "science-equipment.pdf": {
+    "reading": {
+      "kind": "invoice",
+      "vendor": "Gulshan Lab Supplies",
+      "issued_on": "2026-12-08",
+      "currency": "PKR",
+      "total": "Rs 28,000",
+      "tax": null,
+      "invoice_number": "HZ-2026-004",
+      "lines": [
+        {
+          "text": "Microscope slides and lab kits",
+          "amount": "Rs 28,000"
+        }
+      ],
+      "notes": [
+        {
+          "field": "vendor",
+          "evidence": "Gulshan Lab Supplies",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "issued_on",
+          "evidence": "Date 2026-12-08",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "currency",
+          "evidence": "Total PKR Rs 28,000",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "total",
+          "evidence": "Total PKR Rs 28,000",
+          "page": 1,
+          "legible": "clear"
+        }
+      ]
+    }
+  },
+  "simulation-november.pdf": {
+    "reading": {
+      "kind": "invoice",
+      "vendor": "Lab Simulations",
+      "issued_on": "2026-11-04",
+      "currency": "PKR",
+      "total": "Rs 16,000",
+      "tax": null,
+      "invoice_number": "HZ-2026-005",
+      "lines": [
+        {
+          "text": "Science simulation subscription",
+          "amount": "Rs 16,000"
+        }
+      ],
+      "notes": [
+        {
+          "field": "vendor",
+          "evidence": "Lab Simulations",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "issued_on",
+          "evidence": "Date 2026-11-04",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "currency",
+          "evidence": "Total PKR Rs 16,000",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "total",
+          "evidence": "Total PKR Rs 16,000",
+          "page": 1,
+          "legible": "clear"
+        }
+      ]
+    }
+  },
+  "simulation-december.pdf": {
+    "reading": {
+      "kind": "invoice",
+      "vendor": "Lab Simulations",
+      "issued_on": "2026-12-04",
+      "currency": "PKR",
+      "total": "Rs 20,000",
+      "tax": null,
+      "invoice_number": "HZ-2026-006",
+      "lines": [
+        {
+          "text": "Science simulation subscription",
+          "amount": "Rs 20,000"
+        }
+      ],
+      "notes": [
+        {
+          "field": "vendor",
+          "evidence": "Lab Simulations",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "issued_on",
+          "evidence": "Date 2026-12-04",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "currency",
+          "evidence": "Total PKR Rs 20,000",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "total",
+          "evidence": "Total PKR Rs 20,000",
+          "page": 1,
+          "legible": "clear"
+        }
+      ]
+    }
+  },
+  "classroom-repairs.pdf": {
+    "reading": {
+      "kind": "invoice",
+      "vendor": "Campus Maintenance Works",
+      "issued_on": "2026-12-09",
+      "currency": "PKR",
+      "total": "Rs 37,500",
+      "tax": null,
+      "invoice_number": "HZ-2026-007",
+      "lines": [
+        {
+          "text": "Classroom door and ceiling repairs",
+          "amount": "Rs 37,500"
+        }
+      ],
+      "notes": [
+        {
+          "field": "vendor",
+          "evidence": "Campus Maintenance Works",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "issued_on",
+          "evidence": "Date 2026-12-09",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "currency",
+          "evidence": "Total PKR Rs 37,500",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "total",
+          "evidence": "Total PKR Rs 37,500",
+          "page": 1,
+          "legible": "clear"
+        }
+      ]
+    }
+  },
+  "projector-service.pdf": {
+    "reading": {
+      "kind": "invoice",
+      "vendor": "Gulshan AV Workshop",
+      "issued_on": "2026-12-17",
+      "currency": "PKR",
+      "total": "Rs 12,500",
+      "tax": null,
+      "invoice_number": "HZ-2026-008",
+      "lines": [
+        {
+          "text": "Classroom projector servicing",
+          "amount": "Rs 12,500"
+        }
+      ],
+      "notes": [
+        {
+          "field": "vendor",
+          "evidence": "Gulshan AV Workshop",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "issued_on",
+          "evidence": "Date 2026-12-17",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "currency",
+          "evidence": "Total PKR Rs 12,500",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "total",
+          "evidence": "Total PKR Rs 12,500",
+          "page": 1,
+          "legible": "clear"
+        }
+      ]
+    }
+  },
+  "exam-printing-cash.pdf": {
+    "reading": {
+      "kind": "receipt",
+      "vendor": "Campus Copy Centre",
+      "issued_on": "2026-12-11",
+      "currency": "PKR",
+      "total": "Rs 3,300",
+      "tax": null,
+      "invoice_number": "HZ-2026-009",
+      "lines": [
+        {
+          "text": "Exam paper printing",
+          "amount": "Rs 3,300"
+        }
+      ],
+      "notes": [
+        {
+          "field": "vendor",
+          "evidence": "Campus Copy Centre",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "issued_on",
+          "evidence": "Date 2026-12-11",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "currency",
+          "evidence": "Total PKR Rs 3,300",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "total",
+          "evidence": "Total PKR Rs 3,300",
+          "page": 1,
+          "legible": "clear"
+        }
+      ]
+    }
+  },
+  "science-total-mismatch.pdf": {
+    "reading": {
+      "kind": "invoice",
+      "vendor": "Gulshan Lab Supplies",
+      "issued_on": "2026-12-13",
+      "currency": "PKR",
+      "total": "Rs 14,800",
+      "tax": null,
+      "invoice_number": "HZ-2026-010",
+      "lines": [
+        {
+          "text": "Beakers and measuring cylinders",
+          "amount": "Rs 13,200"
+        }
+      ],
+      "notes": [
+        {
+          "field": "vendor",
+          "evidence": "Gulshan Lab Supplies",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "issued_on",
+          "evidence": "Date 2026-12-13",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "currency",
+          "evidence": "Total PKR Rs 14,800",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "total",
+          "evidence": "Total PKR Rs 14,800",
+          "page": 1,
+          "legible": "clear"
+        }
+      ]
+    }
+  },
+  "electrical-total-edited.pdf": {
+    "reading": {
+      "kind": "invoice",
+      "vendor": "Campus Electrical Works",
+      "issued_on": "2026-12-11",
+      "currency": "PKR",
+      "total": "Rs 12,500",
+      "tax": null,
+      "invoice_number": "HZ-2026-011",
+      "lines": [
+        {
+          "text": "Replace classroom light fittings",
+          "amount": "Rs 11,000"
+        }
+      ],
+      "notes": [
+        {
+          "field": "vendor",
+          "evidence": "Campus Electrical Works",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "issued_on",
+          "evidence": "Date 2026-12-11",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "currency",
+          "evidence": "Total PKR Rs 12,500",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "total",
+          "evidence": "Total PKR Rs 12,500",
+          "page": 1,
+          "legible": "clear"
+        }
+      ]
+    },
+    "look": {
+      "fonts_differ": true,
+      "spacing_uneven": false,
+      "misaligned": true,
+      "where": "The total at the bottom of the invoice"
+    }
+  },
+  "lab-adapter-reimbursement.pdf": {
+    "reading": {
+      "kind": "receipt",
+      "vendor": "Tech Square Accessories",
+      "issued_on": "2026-12-12",
+      "currency": "PKR",
+      "total": "Rs 3,050",
+      "tax": null,
+      "invoice_number": "HZ-2026-012",
+      "lines": [
+        {
+          "text": "Display adapters for the computer lab",
+          "amount": "Rs 3,050"
+        }
+      ],
+      "notes": [
+        {
+          "field": "vendor",
+          "evidence": "Tech Square Accessories",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "issued_on",
+          "evidence": "Date 2026-12-12",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "currency",
+          "evidence": "Total PKR Rs 3,050",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "total",
+          "evidence": "Total PKR Rs 3,050",
+          "page": 1,
+          "legible": "clear"
+        }
+      ]
+    }
+  },
+  "science-lab-paid.pdf": {
+    "reading": {
+      "kind": "payment",
+      "amount": "Rs 16,000",
+      "currency": "PKR",
+      "paid_on": "2026-12-04",
+      "reference": "55120983",
+      "sender": "Karachi Learning Foundation",
+      "receiver": "The Horizon School"
+    }
+  },
+  "science-lab-reused.pdf": {
+    "reading": {
+      "kind": "payment",
+      "amount": "Rs 15,000",
+      "currency": "PKR",
+      "paid_on": "2026-12-15",
+      "reference": "55120983",
+      "sender": "Karachi Learning Foundation",
+      "receiver": "The Horizon School"
+    }
+  },
+  "computer-lab-paid.pdf": {
+    "reading": {
+      "kind": "payment",
+      "amount": "Rs 260,000",
+      "currency": "PKR",
+      "paid_on": "2026-12-18",
+      "reference": "77310452",
+      "sender": "Horizon Alumni Association",
+      "receiver": "The Horizon School"
+    }
+  },
+  "computer-lab-unverified.pdf": {
+    "reading": {
+      "kind": "payment",
+      "amount": "Rs 285,000",
+      "currency": "PKR",
+      "paid_on": "2026-12-18",
+      "reference": "77310482",
+      "sender": "Horizon Alumni Association",
+      "receiver": "The Horizon School"
+    }
+  }
+}

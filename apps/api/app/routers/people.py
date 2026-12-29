@@ -9,6 +9,7 @@ from app.context import CallerDep
 from app.idempotency import IdempotencyHeader, create_once
 from app.models import Organization
 from app.repositories.people import OrganizationRepository
+from app.sample_people import is_sample_login, refuse_sample_login
 from app.schemas import Me, OrganizationIn, OrganizationOut, Role
 
 router = APIRouter(tags=["people"])
@@ -29,12 +30,16 @@ def organization_out(organization: Organization, role: str) -> OrganizationOut:
 
 @router.get("/me")
 def get_me(caller: CallerDep) -> Me:
-    organizations = OrganizationRepository(caller.session).belonging_to(caller.user.id)
+    sample_login = is_sample_login(caller.user.email)
+    organizations = OrganizationRepository(caller.session).belonging_to(
+        caller.user.id, sample_login=sample_login
+    )
     return Me(
         id=caller.user.id,
         name=caller.user.name,
         email=caller.user.email,
         organizations=[organization_out(item, role) for item, role in organizations],
+        sample_login=sample_login,
     )
 
 
@@ -45,6 +50,8 @@ def create_organization(
     response: Response,
     idempotency_key: IdempotencyHeader = None,
 ) -> OrganizationOut:
+    refuse_sample_login(caller.user.email)
+
     def create() -> tuple[UUID, OrganizationOut]:
         organization = OrganizationRepository(caller.session).create(
             name=body.name,

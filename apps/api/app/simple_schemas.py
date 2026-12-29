@@ -152,6 +152,13 @@ class ReceiptView(BaseModel):
     can_save: bool
     is_owner: bool
     check: "FileCheckOut | None" = None
+    tax: SignedMoney | None = None
+    unsure: list[str] = []
+    """Every field read that a person should confirm or change: vendor, issued_on, currency,
+    total, tax. Saving waits for all of them on the screen; the server waits for the first three."""
+    locked: str | None = None
+    """Why a saved receipt can't be changed: its cost is on an issued invoice."""
+    can_read_again: bool = False
 
 
 class ShareIn(Input):

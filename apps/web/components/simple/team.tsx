@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { InviteDialog } from "@/components/team/invite-dialog";
+import { useAddDepartment, useDepartments, usePlaceMember } from "@/lib/approvals";
+import { messageOf } from "@/lib/api/errors";
 import { useTeam } from "@/lib/simple";
 import { day, Failed, Head, Loading, useSay } from "./kit";
 
@@ -84,6 +86,7 @@ export function TeamScreen() {
           ))}
         </tbody>
       </table>
+      <DepartmentList />
       <section>
         <h2>History</h2>
         {team.data.history.length === 0 ? (
@@ -103,5 +106,97 @@ export function TeamScreen() {
       </section>
       <InviteDialog open={inviting} onClose={() => setInviting(false)} />
     </>
+  );
+}
+
+/** Departments, and who is in each. Requests can be sent to a whole department. */
+function DepartmentList() {
+  const departments = useDepartments();
+  const add = useAddDepartment();
+  const place = usePlaceMember();
+  const say = useSay();
+  const [name, setName] = useState("");
+  if (departments.isPending)
+    return (
+      <section>
+        <h2>Departments</h2>
+        <Loading />
+      </section>
+    );
+  if (departments.isError)
+    return (
+      <section>
+        <h2>Departments</h2>
+        <Failed error={departments.error} retry={() => departments.refetch()} />
+      </section>
+    );
+  const { departments: units, people, can_change: canChange } = departments.data;
+  return (
+    <section>
+      <h2>Departments</h2>
+      <p className="g" style={{ marginBottom: 8 }}>
+        A request sent to a department reaches everyone in it. The first to act decides.
+      </p>
+      {canChange ? (
+        <form
+          style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}
+          onSubmit={(event) => {
+            event.preventDefault();
+            const typed = name.trim();
+            if (!typed) return;
+            add.mutate(typed, {
+              onSuccess: () => {
+                setName("");
+                say(`Added ${typed}`);
+              },
+            });
+          }}
+        >
+          <input
+            type="text"
+            aria-label="New department name"
+            placeholder="New department, for example Logistics"
+            maxLength={60}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            style={{ flex: "1 1 240px", width: "auto" }}
+          />
+          <button className="btn" disabled={add.isPending || !name.trim()}>
+            Add department
+          </button>
+          {add.isError ? <p className="err" style={{ width: "100%" }}>{messageOf(add.error)}</p> : null}
+        </form>
+      ) : null}
+      {units.length === 0 ? <p className="g">No departments yet.</p> : null}
+      {people.map((person) => (
+        <div className="row wr" key={person.user_id}>
+          <div className="t">{person.name}</div>
+          {canChange && units.length ? (
+            <select
+              aria-label={`Department of ${person.name}`}
+              value={person.department_id ?? ""}
+              disabled={place.isPending}
+              onChange={(event) =>
+                place.mutate(
+                  { userId: person.user_id, departmentId: event.target.value || null },
+                  { onSuccess: () => say(`${person.name} moved`) },
+                )
+              }
+              style={{ width: "auto", minWidth: 180 }}
+            >
+              <option value="">No department</option>
+              {units.map((unit) => (
+                <option key={unit.id} value={unit.id}>
+                  {unit.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="g">{person.department ?? "No department"}</span>
+          )}
+        </div>
+      ))}
+      {place.isError ? <p className="err">{messageOf(place.error)}</p> : null}
+    </section>
   );
 }

@@ -15,7 +15,8 @@ import {
 import type { Me } from "@/lib/api/client";
 import { messageOf } from "@/lib/api/errors";
 import { useOrganization } from "@/lib/organization";
-import { useOpenSample, useResetSample } from "@/lib/sample";
+import { useApprovals } from "@/lib/approvals";
+import { SAMPLE_COMPANIES, useOpenSample, useResetSample } from "@/lib/sample";
 import { signOut } from "@/lib/sign-out";
 import { useHome, useReceiptList, useRefresh } from "@/lib/simple";
 import { chosenOrganization } from "@/lib/stored";
@@ -31,6 +32,7 @@ const ON: Record<string, (path: string) => boolean> = {
   subs: (path) => path.startsWith("/subscriptions"),
   ask: (path) => path.startsWith("/ask"),
   team: (path) => path.startsWith("/team"),
+  approvals: (path) => path.startsWith("/approvals"),
 };
 const HREF: Record<string, string> = {
   home: "/",
@@ -41,6 +43,7 @@ const HREF: Record<string, string> = {
   subs: "/subscriptions",
   ask: "/ask",
   team: "/team",
+  approvals: "/approvals",
 };
 
 function Item({ name, label, count }: { name: string; label: string; count?: number }) {
@@ -73,6 +76,7 @@ export function SimpleShell({ me, children }: { me: Me; children: ReactNode }) {
     ? home.data?.to_check
     : list.data?.to_check.filter((row) => row.state !== "reading").length;
   const missing = home.data ? home.data.missing + home.data.now_on_statement : 0;
+  const approvals = useApprovals();
   const rising = home.data?.price_rise ? 1 : 0;
   const path = usePathname();
   const nav = useRef<HTMLElement>(null);
@@ -127,6 +131,7 @@ export function SimpleShell({ me, children }: { me: Me; children: ReactNode }) {
           </div>
           {owner ? <Item name="home" label="Home" /> : null}
           <Item name="receipts" label="Receipts" count={toCheck} />
+          <Item name="approvals" label="Approvals" count={approvals.data?.waiting.length} />
           {owner ? (
             <>
               <Item name="projects" label="Projects" />
@@ -179,6 +184,11 @@ function CompanyMenu({ me }: { me: Me }) {
   const close = (focusButton: boolean) => {
     setOpen(false);
     if (focusButton) button.current?.focus();
+  };
+  const switchCompany = (id: string) => {
+    chosenOrganization.write(id);
+    setOpen(false);
+    router.push("/");
   };
   useEffect(() => {
     if (!open) return;
@@ -234,31 +244,52 @@ function CompanyMenu({ me }: { me: Me }) {
           <p className="who-email">{me.email}</p>
           <hr />
           {me.organizations.length > 1
-            ? me.organizations.map((item) => (
+            ? me.organizations.filter((item) => !item.is_sample).map((item) => (
                 <button
                   key={item.id}
                   role="menuitemradio"
                   aria-checked={item.id === organization.id}
                   tabIndex={-1}
-                  onClick={() => {
-                    chosenOrganization.write(item.id);
-                    setOpen(false);
-                    router.push("/");
-                  }}
+                  onClick={() => switchCompany(item.id)}
                 >
                   {item.name}
                   {item.id === organization.id ? <Icon name="check" size={16} /> : null}
                 </button>
               ))
             : null}
-          {!me.organizations.some((item) => item.is_sample) ? (
-            <button role="menuitem" tabIndex={-1} disabled={openSample.isPending} onClick={() => openSample.mutate()}>
-              {openSample.isPending ? "Opening the sample company…" : "Open the sample company"}
-            </button>
+          {me.sample_login ? (
+            <p className="g" style={{ padding: "6px 12px", fontSize: 13 }}>
+              A sample login. It can only use the sample company.
+            </p>
           ) : null}
-          <Link role="menuitem" tabIndex={-1} href="/new-organization">
-            New company
-          </Link>
+          {!me.sample_login ? SAMPLE_COMPANIES.map(({ scenario, name }) => {
+            const existing = me.organizations.find((item) => item.is_sample && item.name === name);
+            return (
+              <button
+                key={scenario}
+                role="menuitemradio"
+                aria-checked={existing?.id === organization.id}
+                tabIndex={-1}
+                disabled={openSample.isPending}
+                onClick={() => existing
+                  ? switchCompany(existing.id)
+                  : openSample.mutate(scenario, { onSuccess: () => setOpen(false) })}
+              >
+                {openSample.isPending && openSample.variables === scenario ? "Opening…" : name}
+                {existing?.id === organization.id ? <Icon name="check" size={16} /> : null}
+              </button>
+            );
+          }) : null}
+          {openSample.isError ? (
+            <p className="err" role="alert" style={{ padding: "6px 12px", fontSize: 13 }}>
+              {messageOf(openSample.error)}
+            </p>
+          ) : null}
+          {!me.sample_login ? (
+            <Link role="menuitem" tabIndex={-1} href="/new-organization">
+              New company
+            </Link>
+          ) : null}
           <hr />
           <button role="menuitem" tabIndex={-1} onClick={() => void signOut()}>
             Sign out

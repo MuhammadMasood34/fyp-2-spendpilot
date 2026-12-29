@@ -42,6 +42,7 @@ from app.models import (
     User,
     Vendor,
 )
+from app.repositories.people import shown_name
 from app.repositories.tenant import TenantRepository, decode_cursor, encode_cursor
 
 BEING_READ = ("uploaded", "reading", "checking", "matching")
@@ -161,7 +162,7 @@ class DocumentRepository(TenantRepository[Document]):
                 Vendor, and_(Vendor.org_id == Document.org_id, Vendor.id == Receipt.vendor_id)
             )
             .outerjoin(reading, literal(True))
-            .add_columns(User.name, Project.name, Receipt, Vendor.name, reading)
+            .add_columns(shown_name(self._session), Project.name, Receipt, Vendor.name, reading)
             .where(Document.id == document_id)
         ).one_or_none()
         return OpenDocument(*found) if found else None
@@ -334,6 +335,25 @@ class ExtractionRepository(TenantRepository[Extraction]):
     def version(self, document_id: UUID, version: int) -> Extraction | None:
         return self._session.scalar(
             self._rows().where(Extraction.document_id == document_id, Extraction.version == version)
+        )
+
+    def newest_by_model(self, document_id: UUID) -> Extraction | None:
+        """The model's latest reading, kept as it was, whatever a person changed after it."""
+        return self._session.scalar(
+            self._rows()
+            .where(Extraction.document_id == document_id, Extraction.provider != "person")
+            .order_by(Extraction.version.desc())
+            .limit(1)
+        )
+
+    def changed_by_person(self, document_id: UUID) -> bool:
+        return (
+            self._session.scalar(
+                self._rows()
+                .where(Extraction.document_id == document_id, Extraction.provider == "person")
+                .limit(1)
+            )
+            is not None
         )
 
     def newest(self, document_id: UUID) -> Extraction | None:

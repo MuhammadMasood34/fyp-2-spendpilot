@@ -13,7 +13,15 @@ from app.config import allowed_emails
 from app.domain.money import Currency
 from app.errors import ApiError
 from app.fx import RateFinder
-from app.repositories.people import Person, Seat, UserRepository, identify
+from app.repositories.people import (
+    OrganizationRepository,
+    Person,
+    Seat,
+    UserRepository,
+    hide_real_people,
+    identify,
+    is_sample_email,
+)
 from app.schemas import Role
 
 _bearer = HTTPBearer(auto_error=False, description="A Supabase access token")
@@ -65,6 +73,13 @@ def _identify(
     if credentials is None:
         raise ApiError(401, "not_signed_in", "Sign in to continue.")
     identity = request.app.state.verifier.verify(credentials.credentials)
+    allowed_user_ids = request.app.state.deployment_user_ids
+    if allowed_user_ids is not None and identity.auth_id not in allowed_user_ids:
+        raise ApiError(
+            403,
+            "not_on_the_list",
+            "This deployment is shared with approved accounts. Ask the owner for access.",
+        )
     found = identify(session, identity.auth_id, org_id)
     if found is None or found[0].email != identity.email:
         # Their first visit, or they changed their address. Both are rare.
@@ -98,9 +113,16 @@ def _org_caller(
     x_org_id: Annotated[UUID, Header(alias="X-Org-Id", description="The organization to act in")],
 ) -> OrgCaller:
     person, seat = _identify(request, session, credentials, x_org_id)
-    if seat is None:
-        # The same answer whether or not the organization exists.
+    sample_login = is_sample_email(person.email)
+    if seat is None or (
+        sample_login
+        and OrganizationRepository(session).newest_sample_joined(person.id) != seat.org_id
+    ):
+        # The same answer whether or not the organization exists. A sample login may act only in
+        # the newest sample company it was added to.
         raise ApiError(403, "not_a_member", "You don't belong to that organization.")
+    if sample_login:
+        hide_real_people(session)
     return OrgCaller(
         session=session,
         user=person,
