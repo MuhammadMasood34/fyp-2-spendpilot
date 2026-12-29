@@ -57,10 +57,11 @@ def parse_url(raw: str, variable: str) -> URL:
 
 
 def make_engine(raw: str, *, variable: str, pool_size: int = 5) -> Engine:
+    """Keep one idle session while allowing up to pool_size concurrent checkouts."""
     engine = create_engine(
         parse_url(raw, variable),
-        pool_size=pool_size,
-        max_overflow=0,
+        pool_size=1,
+        max_overflow=pool_size - 1,
         connect_args={"connect_timeout": 10, **KEEPALIVES},
         hide_parameters=True,
     )

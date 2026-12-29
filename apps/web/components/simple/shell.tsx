@@ -7,7 +7,7 @@ import type { Me } from "@/lib/api/client";
 import { messageOf } from "@/lib/api/errors";
 import { useOrganization } from "@/lib/organization";
 import { useApprovals } from "@/lib/approvals";
-import { useOpenSample, useResetSample } from "@/lib/sample";
+import { SAMPLE_COMPANIES, useOpenSample, useResetSample } from "@/lib/sample";
 import { signOut } from "@/lib/sign-out";
 import { useHome, useReceiptList, useRefresh } from "@/lib/simple";
 import { chosenOrganization } from "@/lib/stored";
@@ -108,6 +108,11 @@ function CompanyMenu({ me }: { me: Me }) {
   const openSample = useOpenSample();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const switchCompany = (id: string) => {
+    chosenOrganization.write(id);
+    setOpen(false);
+    router.push("/");
+  };
   useEffect(() => {
     if (!open) return;
     const close = (event: MouseEvent) => !box.current?.contains(event.target as Node) && setOpen(false);
@@ -127,15 +132,11 @@ function CompanyMenu({ me }: { me: Me }) {
           </p>
           <hr />
           {me.organizations.length > 1
-            ? me.organizations.map((item) => (
+            ? me.organizations.filter((item) => !item.is_sample).map((item) => (
                 <button
                   key={item.id}
                   role="menuitem"
-                  onClick={() => {
-                    chosenOrganization.write(item.id);
-                    setOpen(false);
-                    router.push("/");
-                  }}
+                  onClick={() => switchCompany(item.id)}
                 >
                   {item.id === organization.id ? "✓ " : ""}
                   {item.name}
@@ -147,10 +148,26 @@ function CompanyMenu({ me }: { me: Me }) {
               A sample login. It can only use the sample company.
             </p>
           ) : null}
-          {!me.sample_login && !me.organizations.some((item) => item.is_sample) ? (
-            <button role="menuitem" disabled={openSample.isPending} onClick={() => openSample.mutate()}>
-              {openSample.isPending ? "Opening the sample company…" : "Open the sample company"}
-            </button>
+          {!me.sample_login ? SAMPLE_COMPANIES.map(({ scenario, name }) => {
+            const existing = me.organizations.find((item) => item.is_sample && item.name === name);
+            return (
+              <button
+                key={scenario}
+                role="menuitem"
+                disabled={openSample.isPending}
+                onClick={() => existing
+                  ? switchCompany(existing.id)
+                  : openSample.mutate(scenario, { onSuccess: () => setOpen(false) })}
+              >
+                {existing?.id === organization.id ? "✓ " : ""}
+                {openSample.isPending && openSample.variables === scenario ? "Opening…" : name}
+              </button>
+            );
+          }) : null}
+          {openSample.isError ? (
+            <p className="err" role="alert" style={{ padding: "6px 12px", fontSize: 13 }}>
+              {messageOf(openSample.error)}
+            </p>
           ) : null}
           {!me.sample_login ? (
             <Link role="menuitem" href="/new-organization">

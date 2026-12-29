@@ -9,7 +9,7 @@ import { Loading, PageHead, Skeleton } from "@/components/ui/states";
 import { messageOf } from "@/lib/api/errors";
 import { CURRENCIES, type Currency } from "@/lib/money";
 import { useCreateOrganization, useMe } from "@/lib/queries";
-import { useOpenSample } from "@/lib/sample";
+import { SAMPLE_COMPANIES, useOpenSample } from "@/lib/sample";
 import { chosenOrganization } from "@/lib/stored";
 import { signOut } from "@/lib/sign-out";
 import { SignedInOnly } from "./signed-in-only";
@@ -103,13 +103,18 @@ function Form() {
             yours.
           </p>
           {openSample.isError && <FormError>{messageOf(openSample.error)}</FormError>}
-          <Button
-            className="mt-3"
-            busy={openSample.isPending || openSample.isSuccess}
-            onClick={() => openSample.mutate()}
-          >
-            Open a sample company
-          </Button>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {SAMPLE_COMPANIES.map(({ scenario, name }) => (
+              <Button
+                key={scenario}
+                disabled={openSample.isPending || openSample.isSuccess}
+                busy={(openSample.isPending || openSample.isSuccess) && openSample.variables === scenario}
+                onClick={() => openSample.mutate(scenario)}
+              >
+                {name}
+              </Button>
+            ))}
+          </div>
         </div>
       )}
       <p className="mt-6 text-ink-2">

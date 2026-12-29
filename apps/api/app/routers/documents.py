@@ -204,7 +204,11 @@ def create_upload_url(body: UploadIn, caller: OrgCallerDep, request: Request) ->
 
 @router.post("", status_code=201)
 def create_document(
-    body: DocumentIn, caller: OrgCallerDep, request: Request, response: Response
+    body: DocumentIn,
+    caller: OrgCallerDep,
+    request: Request,
+    response: Response,
+    later: BackgroundTasks,
 ) -> DocumentAdded:
     """Check what was really uploaded, then start reading it.
 
@@ -248,11 +252,12 @@ def create_document(
         )
 
     _check_hourly_limit(caller)
+    demo = caller.is_sample and sample.demo_upload(body.file_name, body.kind, sha256)
     document = _documents(caller).add(
         Document(
             storage_path=path,
             sha256=sha256,
-            source="upload",
+            source=sample.SOURCE if demo else "upload",
             uploaded_by=caller.user.id,
             status="uploaded",
             file_name=mask_card_numbers(body.file_name)[:200],
@@ -266,7 +271,7 @@ def create_document(
     _record(caller, "document.added", document)
     if body.kind == "payment" and body.project_id is not None:
         add_proof(caller, document, body.project_id)
-    _start(caller, request, document, attempt=1)
+    _again(caller, request, later, document, attempt=1)
     return DocumentAdded(
         result="added",
         document=DocumentRow(**_row(InboxRow(document, None, None, None, None), caller)),

@@ -1,12 +1,15 @@
 """Configuration mistakes: the message names the variable and never shows its value."""
 
 import asyncio
+from contextlib import ExitStack
 from decimal import Decimal
 from pathlib import Path
 
 import psycopg
 import pytest
 from pydantic import SecretStr
+from sqlalchemy import text
+from sqlalchemy.pool import QueuePool
 
 from app.config import MigrationSettings, ReaderSettings, Settings, SetupError, load_settings
 from app.db import check_database, make_engine, parse_url
@@ -36,6 +39,19 @@ def test_a_malformed_url_is_explained(url: str, hint: str) -> None:
 def test_remote_databases_need_encryption() -> None:
     assert parse_url("postgresql://u:p@db.example:5432/x", "V").query["sslmode"] == "require"
     assert "sslmode" not in parse_url("postgresql://u:p@localhost:5432/x", "V").query
+
+
+def test_busy_database_sessions_are_released_when_returned(urls: Urls) -> None:
+    engine = make_engine(urls.app, variable="DATABASE_URL", pool_size=3)
+    try:
+        assert isinstance(engine.pool, QueuePool)
+        with ExitStack() as active:
+            sessions = [active.enter_context(engine.connect()) for _ in range(3)]
+            backend_pids = {session.scalar(text("select pg_backend_pid()")) for session in sessions}
+            assert len(backend_pids) == 3
+        assert engine.pool.checkedin() == 1
+    finally:
+        engine.dispose()
 
 
 @pytest.mark.parametrize(

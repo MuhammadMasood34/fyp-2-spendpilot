@@ -163,7 +163,7 @@ class OrganizationRepository:
     def belonging_to(
         self, user_id: UUID, *, sample_login: bool = False
     ) -> Sequence[tuple[Organization, str]]:
-        """Each sample company that was reset stays, untouched, but only the newest is listed.
+        """Each sample company that was reset stays, but only the newest of each name is listed.
 
         A sample login sees only the newest sample company it was added to.
         """
@@ -178,15 +178,16 @@ class OrganizationRepository:
             .order_by(Membership.created_at, Organization.id)
         )
         found = [(row[0], row[1]) for row in rows]
-        newest = self.newest_sample(user_id)
+        newest: dict[str, Organization] = {}
+        samples = (org for org, role in found if org.is_sample and role == "owner")
+        for org in sorted(samples, key=lambda org: (org.created_at, -org.id.int), reverse=True):
+            newest.setdefault(org.name, org)
         return [
-            (organization, role)
-            for organization, role in found
-            if not organization.is_sample or organization.id == newest
+            (org, role) for org, role in found if not org.is_sample or newest.get(org.name) == org
         ]
 
-    def newest_sample(self, user_id: UUID) -> UUID | None:
-        """The sample company this person owns, if any. A reset makes a newer one."""
+    def newest_sample(self, user_id: UUID, name: str) -> UUID | None:
+        """The latest version of this named sample company owned by the person."""
         return self._session.scalar(
             select(Organization.id)
             .join(Membership, Membership.org_id == Organization.id)
@@ -194,6 +195,7 @@ class OrganizationRepository:
                 Membership.user_id == user_id,
                 Membership.role == "owner",
                 Organization.is_sample.is_(True),
+                Organization.name == name,
             )
             .order_by(Organization.created_at.desc(), Organization.id)
             .limit(1)
