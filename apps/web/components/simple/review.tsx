@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { messageOf } from "@/lib/api/errors";
 import { useOrganization } from "@/lib/organization";
 import { useProjects } from "@/lib/queries";
@@ -19,7 +19,8 @@ import {
   type ReceiptRow,
   type ReceiptView,
 } from "@/lib/simple";
-import { Failed, Loading, longDay, projectColor, rs, useSay, whereTo } from "./kit";
+import { Failed, Icon, Loading, longDay, projectColor, rs, useSay, whereTo } from "./kit";
+import { PaperLight } from "@/components/paper-light";
 import { CheckBox } from "./check";
 import { PaybackButton } from "./payback";
 import { byProject } from "./order";
@@ -27,13 +28,24 @@ import { byProject } from "./order";
 const WHOLE = 10_000;
 
 const back = (
-  <Link className="lk" href="/receipts" style={{ display: "inline-block", marginBottom: 14 }}>
-    All receipts
+  <Link className="back" href="/receipts">
+    <span aria-hidden>←</span> All receipts
   </Link>
 );
 
+/** Rows that appear one after another when reading finishes. */
+const nth = (index: number) => ({ "--i": index }) as CSSProperties;
+
 export function ReviewScreen({ documentId }: { documentId: string }) {
   const view = useReceiptView(documentId);
+  const phase = view.data ? (view.data.state === "reading" ? "reading" : "read") : null;
+  // The reveal plays once: only when this screen watched the reading finish.
+  const [last, setLast] = useState(phase);
+  const [reveal, setReveal] = useState(false);
+  if (phase !== last) {
+    setLast(phase);
+    if (last === "reading" && phase === "read") setReveal(true);
+  }
   if (view.isPending) return <Loading label="Loading the receipt" />;
   if (view.isError) {
     return (
@@ -44,44 +56,58 @@ export function ReviewScreen({ documentId }: { documentId: string }) {
     );
   }
   // Start again only when reading ends, so a save never resets the screen under the person.
-  const phase = view.data.state === "reading" ? "reading" : "read";
-  return <Review key={`${view.data.document_id}:${phase}`} view={view.data} />;
+  return <Review key={`${view.data.document_id}:${phase}`} view={view.data} reveal={reveal} />;
 }
 
-/** The receipt itself: its pages when we have them, otherwise what was read, as paper. */
+/** The receipt itself, raised like a sheet of paper: its pages when we have them, otherwise what was read. */
 function Paper({ view }: { view: ReceiptView }) {
   const file = useReceiptFile(view.document_id, view.state !== "reading");
   const pages = file.data?.pages ?? [];
   if (pages.length) {
     return (
-      <div style={{ display: "grid", gap: 14 }}>
+      <div className="stage">
         {pages.map((src, index) => (
-          <div className="shot" key={index}>
+          <a className="shot" key={index} href={src} target="_blank" rel="noreferrer" title="Open full size">
             {/* eslint-disable-next-line @next/next/no-img-element -- a private link that expires */}
             <img src={src} alt={pages.length > 1 ? `${view.file_name}, page ${index + 1}` : view.file_name} />
-          </div>
+          </a>
         ))}
+        <p className="file">
+          <span>{view.file_name}</span>
+          <span>{pages.length > 1 ? `${pages.length} pages` : "Click to open full size"}</span>
+        </p>
       </div>
     );
   }
   return (
-    <div className="paper">
-      <h3>{view.vendor ?? view.file_name}</h3>
-      <p style={{ margin: "2px 0 12px" }}>{longDay(view.on)}</p>
-      {view.lines.map((line, index) => (
-        <div className="l" key={index}>
-          <span>{line.text}</span>
-          <span className="n">{rs(line.amount)}</span>
-        </div>
-      ))}
-      {view.total ? (
-        <div className="tt">
-          <span>Total</span>
-          <span className="n">{rs(view.total)}</span>
-        </div>
-      ) : null}
+    <div className="stage">
+      <div className="paper">
+        <h3>{view.vendor ?? view.file_name}</h3>
+        <p style={{ margin: "2px 0 12px" }}>{longDay(view.on)}</p>
+        {view.lines.map((line, index) => (
+          <div className="l" key={index}>
+            <span>{line.text}</span>
+            <span className="n">{rs(line.amount)}</span>
+          </div>
+        ))}
+        {view.total ? (
+          <div className="tt">
+            <span>Total</span>
+            <span className="n">{rs(view.total)}</span>
+          </div>
+        ) : null}
+      </div>
+      <p className="file">
+        <span>{view.file_name}</span>
+      </p>
     </div>
   );
+}
+
+/** A share of a total for display only, rounded down to whole minor units. */
+function shareOf(total: Money | null | undefined, bp: number): Money | null {
+  if (!total || bp <= 0) return null;
+  return { amount_minor: Number((BigInt(total.amount_minor) * BigInt(bp)) / BigInt(WHOLE)), currency: total.currency };
 }
 
 /** Equal parts of a total by the largest remainder, in whole minor units. Never floats. */
@@ -120,7 +146,7 @@ function toBp(text: string): number | null {
   return value <= WHOLE ? value : null;
 }
 
-function Review({ view }: { view: ReceiptView }) {
+function Review({ view, reveal }: { view: ReceiptView; reveal: boolean }) {
   const say = useSay();
   const router = useRouter();
   const queries = useQueryClient();
@@ -146,13 +172,37 @@ function Review({ view }: { view: ReceiptView }) {
       <>
         {back}
         <div className="rev">
-          <div className="paper" style={{ minHeight: 260 }} aria-hidden />
-          <div>
-            <h1 style={{ fontSize: 28 }}>Reading your receipt</h1>
-            <p style={{ display: "flex", gap: 12, alignItems: "center", marginTop: 18 }}>
+          <div className="stage">
+            <div className="paper reading" aria-hidden>
+              <PaperLight look="reading" />
+              <span className="sk" style={{ width: "55%", height: 14 }} />
+              <span className="sk" style={{ width: "35%", height: 10, marginTop: 8 }} />
+              {[78, 64, 70, 52].map((width, index) => (
+                <span className="sk line" key={index} style={{ width: `${width}%` }} />
+              ))}
+              <span className="sk" style={{ width: "100%", height: 1, marginTop: 18 }} />
+              <span className="sk" style={{ width: "40%", height: 14, marginTop: 12, marginLeft: "auto" }} />
+            </div>
+          </div>
+          <div className="fields">
+            <div className="rh">
+              <h1>Reading receipt</h1>
+              <span className="tag">Reading</span>
+            </div>
+            <p className="step">
               <span className="spin" />
               Finding the vendor and total, and checking it isn’t a duplicate. This takes a few seconds.
             </p>
+            <dl className="facts" aria-hidden>
+              {["Paid to", "Date", "Total", "Type"].map((label) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>
+                    <span className="sk" style={{ display: "block", width: label === "Total" ? 120 : 160, height: 14 }} />
+                  </dd>
+                </div>
+              ))}
+            </dl>
           </div>
         </div>
       </>
@@ -163,17 +213,23 @@ function Review({ view }: { view: ReceiptView }) {
     return (
       <>
         {back}
-        <h1 style={{ fontSize: 28 }}>We couldn’t read this file</h1>
-        <p className="lead">{view.failure ?? "Something went wrong while reading it."}</p>
-        {action.isError ? <p className="err" style={{ marginTop: 12 }}>{messageOf(action.error)}</p> : null}
-        <div className="ft">
-          <button
-            className="btn p"
-            disabled={action.isPending}
-            onClick={() => action.mutate({ documentId: view.document_id, action: "retry" })}
-          >
-            Try again
-          </button>
+        <div className="fields" style={{ maxWidth: 560 }}>
+          <div className="rh">
+            <h1>We couldn’t read this receipt</h1>
+            <span className="tag b">Couldn’t read</span>
+          </div>
+          <p className="lead">{view.failure ?? "Something went wrong while reading it."}</p>
+          <p className="g" style={{ marginTop: 4 }}>A clearer photo or a PDF usually works.</p>
+          {action.isError ? <p className="err" style={{ marginTop: 12 }}>{messageOf(action.error)}</p> : null}
+          <div className="ft">
+            <button
+              className="btn p"
+              disabled={action.isPending}
+              onClick={() => action.mutate({ documentId: view.document_id, action: "retry" })}
+            >
+              {action.isPending ? "Trying again…" : "Try again"}
+            </button>
+          </div>
         </div>
       </>
     );
@@ -186,8 +242,11 @@ function Review({ view }: { view: ReceiptView }) {
         {back}
         <div className="rev">
           <Paper view={view} />
-          <div>
-            <h1 style={{ fontSize: 28 }}>This looks like the same receipt twice</h1>
+          <div className="fields">
+            <div className="rh">
+              <h1>This looks like the same receipt twice</h1>
+              <span className="tag b">Added twice?</span>
+            </div>
             <p className="lead">
               {original?.added_by ?? "Someone"} already added {original?.vendor ?? "this receipt"}
               {original?.total ? `, ${rs(original.total)}` : ""}
@@ -313,13 +372,11 @@ function Review({ view }: { view: ReceiptView }) {
   } else if (view.payment === "choose" && !done) {
     paymentNote = (
       <div className="nt">
-        <b style={{ fontWeight: 500 }}>Which payment is this?</b>
-        <p className="g" style={{ fontSize: 15 }}>
-          More than one bank payment could fit. Choose the right one.
-        </p>
-        <div style={{ marginTop: 8 }}>
+        <b className="nt-title">Which payment is this?</b>
+        <p className="g">More than one bank payment could fit. Choose the right one.</p>
+        <div className="choices">
           {view.choices.map((choice) => (
-            <label key={choice.charge_id} className="ck" style={{ margin: "8px 0" }}>
+            <label key={choice.charge_id} className="ck">
               <input
                 type="radio"
                 name="payment"
@@ -327,11 +384,11 @@ function Review({ view }: { view: ReceiptView }) {
                 onChange={() => setPayment(choice.charge_id)}
               />
               <span>
-                {choice.description}, {rs(choice.amount)} on {longDay(choice.on)}
+                {choice.description}, <span className="n">{rs(choice.amount)}</span> on {longDay(choice.on)}
               </span>
             </label>
           ))}
-          <label className="ck" style={{ margin: "8px 0" }}>
+          <label className="ck">
             <input type="radio" name="payment" checked={payment === ""} onChange={() => setPayment("")} />
             <span>None of these</span>
           </label>
@@ -344,7 +401,7 @@ function Review({ view }: { view: ReceiptView }) {
         {view.sentence}
         <br />
         <button
-          className="btn p"
+          className="btn"
           disabled={useBank.isPending}
           onClick={() =>
             view.receipt_id &&
@@ -392,163 +449,221 @@ function Review({ view }: { view: ReceiptView }) {
           ? "The shares must add up to 100%."
           : null;
 
+  const unsure = (field: string) => (doubt?.fields.includes(field) ? <span className="tag w">Not sure</span> : null);
+  const totalShown = view.booked && view.booked.currency !== view.total?.currency ? view.booked : view.total;
+  const leftBp = WHOLE - sum;
+  const flagged = view.check?.state !== undefined && view.check.state !== "fine";
+  const status = done ? (
+    <span className="tag ok">Saved</span>
+  ) : flagged || doubt ? (
+    <span className="tag w">Needs review</span>
+  ) : (
+    <span className="tag w">Needs a check</span>
+  );
+
   return (
     <>
       {back}
-      <div className="rev">
+      <div className={`rev ${reveal ? "reveal" : ""}`}>
         <Paper view={view} />
-        <div>
-          <h1 style={{ fontSize: 28 }}>{done ? view.vendor : "Is this right?"}</h1>
-          <CheckBox check={view.check} documentId={view.document_id} />
-          <PaybackButton view={view} />
-          <div style={{ marginTop: 14 }}>
-            <div className="f">
-              <span className="g">Paid to</span>
-              <b>{view.vendor ?? "Not read"}</b>
+        <div className="fields">
+          <div className="rh" style={nth(0)}>
+            <h1>{view.vendor ?? (done ? "Receipt" : "Is this right?")}</h1>
+            {status}
+          </div>
+          {!done ? (
+            <p className="lead" style={nth(0)}>
+              Check what we read, choose a project, then save.
+            </p>
+          ) : null}
+          <dl className="facts">
+            <div style={nth(1)}>
+              <dt>Paid to</dt>
+              <dd>{view.vendor ?? <span className="g">Not read</span>}</dd>
             </div>
-            <div className="f">
-              <span className="g">Date</span>
-              <b>{view.on ? longDay(view.on) : "Not read"}</b>
+            <div style={nth(2)}>
+              <dt>Date</dt>
+              <dd>
+                {view.on ? longDay(view.on) : <span className="g">Not read</span>}
+                {unsure("issued_on")}
+              </dd>
             </div>
-            <div className="f">
-              <span className="g">Total</span>
-              <b className="n">
-                {rs(view.booked && view.booked.currency !== view.total?.currency ? view.booked : view.total)}
-                {view.booked && view.total && view.booked.currency !== view.total.currency ? (
-                  <span className="g"> ({rs(view.total)})</span>
-                ) : null}
-              </b>
+            <div className="tot" style={nth(3)}>
+              <dt>Total</dt>
+              <dd>
+                <span className="n">
+                  {rs(totalShown)}
+                  {view.booked && view.total && view.booked.currency !== view.total.currency ? (
+                    <span className="g"> ({rs(view.total)})</span>
+                  ) : null}
+                </span>
+                {unsure("total") ?? unsure("currency")}
+              </dd>
             </div>
-            <div className="f">
-              <span className="g">Type</span>
-              <b>{view.kind}</b>
+            <div style={nth(4)}>
+              <dt>Type</dt>
+              <dd>{view.kind}</dd>
             </div>
+          </dl>
+          <div style={nth(5)}>
+            <CheckBox check={view.check} documentId={view.document_id} />
           </div>
 
           {!view.is_owner ? (
-            <p className="nt o">{done ? "Saved." : "An owner will check and save it."}</p>
+            <p className="nt o" style={nth(5)}>
+              {done ? "Saved." : "An owner will check and save it."}
+            </p>
           ) : (
             <>
-              {doubt ? (
-                <div className="nt">
-                  {doubt.fields.includes("total") ? (
-                    <>
-                      We aren’t sure of the total. We read {rs(doubt.read)}
-                      {doubt.suggested && doubt.suggested.amount_minor !== doubt.read?.amount_minor
-                        ? `, but the items add up to ${rs(doubt.suggested)}`
-                        : ""}
-                      .{doubt.bank ? ` Your bank paid ${rs(doubt.bank)}.` : ""}
-                    </>
-                  ) : null}
-                  {doubt.fields.includes("issued_on") ? <> We aren’t sure of the date: {longDay(doubt.on)}.</> : null}
-                  {doubt.fields.includes("currency") ? <> We aren’t sure of the currency: {doubt.currency}.</> : null}
-                  <br />
-                  {doubt.suggested && doubt.suggested.amount_minor !== doubt.read?.amount_minor ? (
-                    <button className="btn p" disabled={fix.isPending} onClick={() => fixTotal(doubt.suggested)}>
-                      Use {rs(doubt.suggested)}
+              <div style={nth(5)}>
+                {doubt ? (
+                  <div className="nt warn" role="note">
+                    <b className="nt-title">
+                      <Icon name="alert" size={16} />
+                      Check the {doubt.fields.includes("total") ? "total" : doubt.fields.includes("issued_on") ? "date" : "currency"}
+                    </b>
+                    <p>
+                      {doubt.fields.includes("total") ? (
+                        <>
+                          We aren’t sure of the total. We read {rs(doubt.read)}
+                          {doubt.suggested && doubt.suggested.amount_minor !== doubt.read?.amount_minor
+                            ? `, but the items add up to ${rs(doubt.suggested)}`
+                            : ""}
+                          .{doubt.bank ? ` Your bank paid ${rs(doubt.bank)}.` : ""}
+                        </>
+                      ) : null}
+                      {doubt.fields.includes("issued_on") ? <> We aren’t sure of the date: {longDay(doubt.on)}.</> : null}
+                      {doubt.fields.includes("currency") ? <> We aren’t sure of the currency: {doubt.currency}.</> : null}
+                    </p>
+                    {doubt.suggested && doubt.suggested.amount_minor !== doubt.read?.amount_minor ? (
+                      <button className="btn p" disabled={fix.isPending} onClick={() => fixTotal(doubt.suggested)}>
+                        Use {rs(doubt.suggested)}
+                      </button>
+                    ) : null}
+                    {doubt.bank &&
+                    doubt.bank.currency === doubt.read?.currency &&
+                    doubt.bank.amount_minor !== doubt.read?.amount_minor &&
+                    doubt.bank.amount_minor !== doubt.suggested?.amount_minor ? (
+                      <button className="btn" disabled={fix.isPending} onClick={() => fixTotal(doubt.bank)}>
+                        Use {rs(doubt.bank)}
+                      </button>
+                    ) : null}
+                    <button className="btn" disabled={fix.isPending} onClick={() => fixTotal(doubt.read)}>
+                      {doubt.fields.includes("total") ? `${rs(doubt.read)} is right` : "It’s right"}
                     </button>
-                  ) : null}
-                  {doubt.bank &&
-                  doubt.bank.currency === doubt.read?.currency &&
-                  doubt.bank.amount_minor !== doubt.read?.amount_minor &&
-                  doubt.bank.amount_minor !== doubt.suggested?.amount_minor ? (
-                    <button className="btn" disabled={fix.isPending} onClick={() => fixTotal(doubt.bank)}>
-                      Use {rs(doubt.bank)}
-                    </button>
-                  ) : null}
-                  <button className="btn" disabled={fix.isPending} onClick={() => fixTotal(doubt.read)}>
-                    {doubt.fields.includes("total") ? `${rs(doubt.read)} is right` : "It’s right"}
-                  </button>
-                  {fix.isError ? <p className="err" style={{ marginTop: 10 }}>{messageOf(fix.error)}</p> : null}
-                </div>
-              ) : (
-                paymentNote
-              )}
-
-              <h2 style={{ fontSize: 19, fontWeight: 500, marginTop: 24 }}>Which project is it for?</h2>
-              <p className="g" style={{ fontSize: 15 }}>
-                {view.shares_reason && !done ? `${view.shares_reason} ` : ""}Tap more than one to share the cost.
-              </p>
-              {projects.isPending ? <div className="sk" style={{ height: 44, marginTop: 10 }} /> : null}
-              {projects.isError ? <Failed error={projects.error} retry={() => projects.refetch()} /> : null}
-              {projects.data && active.length === 0 ? (
-                <p className="nt">
-                  There are no projects yet. <Link className="lk" href="/projects">Add a project</Link>
-                </p>
-              ) : null}
-              <div className="ch">
-                {active.map((project) => {
-                  const on = chosen.includes(project.id);
-                  return (
-                    <button
-                      key={project.id}
-                      aria-pressed={on}
-                      className={on ? "on" : ""}
-                      onClick={() => toggle(project.id)}
-                    >
-                      <i className="dot" style={projectColor(project.color_slot)} />
-                      {project.name}
-                    </button>
-                  );
-                })}
+                    {fix.isError ? <p className="err" style={{ marginTop: 10 }}>{messageOf(fix.error)}</p> : null}
+                  </div>
+                ) : (
+                  paymentNote
+                )}
               </div>
-              {ordered.length > 1 ? (
-                <>
-                  {ordered.map((id, index) => {
-                    const project = active.find((item) => item.id === id)!;
+
+              <section className="assign" style={nth(5)}>
+                <h2>Which project is it for?</h2>
+                <p className="g">
+                  {view.shares_reason && !done ? `${view.shares_reason} ` : ""}Choose more than one to share the cost.
+                </p>
+                {projects.isPending ? <div className="sk" style={{ height: 36, marginTop: 12 }} /> : null}
+                {projects.isError ? <Failed error={projects.error} retry={() => projects.refetch()} /> : null}
+                {projects.data && active.length === 0 ? (
+                  <p className="nt">
+                    There are no projects yet. <Link className="lk" href="/projects">Add a project</Link>
+                  </p>
+                ) : null}
+                <div className="ch">
+                  {active.map((project) => {
+                    const on = chosen.includes(project.id);
                     return (
-                      <div className="sh" key={id}>
+                      <button
+                        key={project.id}
+                        aria-pressed={on}
+                        className={on ? "on" : ""}
+                        onClick={() => toggle(project.id)}
+                      >
                         <i className="dot" style={projectColor(project.color_slot)} />
                         {project.name}
-                        {own ? (
-                          <>
-                            <input
-                              type="text"
-                              inputMode="decimal"
-                              aria-label={`${project.name} percent`}
-                              value={typed[id] ?? ""}
-                              onChange={(event) => setTyped({ ...typed, [id]: event.target.value })}
-                            />
-                            %
-                          </>
-                        ) : (
-                          <span className="n g" style={{ marginLeft: "auto" }}>
-                            {amounts[index] ? rs(amounts[index]) : `${percentText(shares[index] ?? 0)}%`}
-                          </span>
-                        )}
-                      </div>
+                        {on ? <Icon name="check" size={16} /> : null}
+                      </button>
                     );
                   })}
-                  {own ? (
-                    <p className="g" style={sum === WHOLE ? undefined : { color: "var(--bad)" }}>
-                      Total {percentText(sum)}%
-                    </p>
-                  ) : (
-                    <button className="lk" onClick={startOwn}>
-                      Change shares
-                    </button>
-                  )}
-                </>
-              ) : null}
-              {done ? (
-                <div style={{ height: 18 }} />
-              ) : (
-                <label className="ck">
-                  <input type="checkbox" checked={nextTime} onChange={(event) => setNextTime(event.target.checked)} />
-                  Next time, use the same project for {view.vendor ?? "this vendor"}
-                </label>
-              )}
-              <button className="btn p" disabled={Boolean(blocked) || save.isPending} onClick={onSave}>
-                {save.isPending ? "Saving…" : done ? "Save changes" : "Save receipt"}
-              </button>
-              {blocked ? (
-                <p className="g" style={{ marginTop: 8, fontSize: 15 }}>
-                  {blocked}
-                </p>
-              ) : null}
-              {save.isError ? <p className="err" style={{ marginTop: 10 }}>{messageOf(save.error)}</p> : null}
+                </div>
+                {ordered.length === 1 && view.booked ? (
+                  <p className="g">
+                    All <span className="n">{rs(view.booked)}</span> goes to{" "}
+                    {active.find((item) => item.id === ordered[0])?.name}.
+                  </p>
+                ) : null}
+                {ordered.length > 1 ? (
+                  <div className="split">
+                    {ordered.map((id, index) => {
+                      const project = active.find((item) => item.id === id)!;
+                      return (
+                        <div className="sh" key={id}>
+                          <i className="dot" style={projectColor(project.color_slot)} />
+                          <span className="name">{project.name}</span>
+                          {own ? (
+                            <>
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                aria-label={`${project.name} percent`}
+                                value={typed[id] ?? ""}
+                                onChange={(event) => setTyped({ ...typed, [id]: event.target.value })}
+                              />
+                              <span className="g">%</span>
+                            </>
+                          ) : (
+                            <span className="n amt">
+                              {amounts[index] ? rs(amounts[index]) : `${percentText(shares[index] ?? 0)}%`}
+                              <small className="g">{percentText(shares[index] ?? 0)}%</small>
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                    <div className={`left ${!own || sum === WHOLE ? "ok" : "w"}`}>
+                      {!own ? (
+                        <>
+                          <span>Split equally</span>
+                          <button className="lk" onClick={startOwn}>
+                            Change shares
+                          </button>
+                        </>
+                      ) : sum === WHOLE ? (
+                        <span>Adds up to 100%</span>
+                      ) : leftBp > 0 ? (
+                        <span>
+                          {percentText(leftBp)}% left to assign
+                          {shareOf(view.booked, leftBp) ? <span className="n">, {rs(shareOf(view.booked, leftBp))}</span> : null}
+                        </span>
+                      ) : (
+                        <span>{percentText(-leftBp)}% too much. The shares must add up to 100%.</span>
+                      )}
+                    </div>
+                  </div>
+                ) : null}
+              </section>
+
+              <div className="save" style={nth(6)}>
+                {!done ? (
+                  <label className="ck">
+                    <input type="checkbox" checked={nextTime} onChange={(event) => setNextTime(event.target.checked)} />
+                    Next time, use the same project for {view.vendor ?? "this vendor"}
+                  </label>
+                ) : null}
+                <div className="go">
+                  <button className="btn p" disabled={Boolean(blocked) || save.isPending} onClick={onSave}>
+                    {save.isPending ? "Saving…" : done ? "Save changes" : "Save receipt"}
+                  </button>
+                  {blocked ? <p className="g">{blocked}</p> : null}
+                </div>
+                {save.isError ? <p className="err" style={{ marginTop: 10 }}>{messageOf(save.error)}</p> : null}
+              </div>
             </>
           )}
+          <div className="payback" style={nth(6)}>
+            <PaybackButton view={view} />
+          </div>
         </div>
       </div>
     </>

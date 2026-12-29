@@ -1,51 +1,141 @@
-/* SpendPilot tokens. Import after `@import "tailwindcss";` in apps/web/app/globals.css */
+/* SpendPilot design system: the one place for colour, type, space, shape and motion.
+   Imported after `@import "tailwindcss";` in apps/web/app/globals.css. Both the app's screens
+   (apps/web/app/simple.css) and the shared parts (apps/web/components/ui) read from here.
+   Light and dark follow the device. No colour or size should be typed into a component. */
 :root {
   color-scheme: light dark;
-  --sp-page: light-dark(#f7f7f4, #14120b);
-  --sp-panel: light-dark(#f2f1ed, #1b1913);
-  --sp-hover: light-dark(#ebeae5, #26241e);
-  --sp-selected: light-dark(#e6e5e0, #2e2c25);
-  --sp-canvas: light-dark(#cdccba, #2b2a20);
-  --sp-sheet: light-dark(#fdfdfb, #201e18);
-  --sp-ink: light-dark(#26251e, #edecec);
-  --sp-ink-2: light-dark(#66645b, #a8a69d);
-  --sp-ink-3: light-dark(#6C6A61, #8f8d84);
-  --sp-line: light-dark(#26251e1a, #edecec1c);
-  --sp-line-strong: light-dark(#26251e33, #edecec38);
-  --sp-mark: #f54e00;
-  --sp-accent: light-dark(#C03D00, #ff7a3d);
-  --sp-good: light-dark(#1a7556, #5cc39b);
-  --sp-bad: light-dark(#bf2650, #f2728f);
+
+  /* Colour. About 90% of a screen is neutral; orange marks what is selected or what to do next. */
+  --sp-canvas: light-dark(#f6f6f4, #131210);
+  --sp-surface: light-dark(#ffffff, #1b1a17);
+  --sp-hover: light-dark(#efefeb, #24231f);
+  --sp-selected: light-dark(#e8e7e2, #2c2a25);
+  --sp-border: light-dark(#e3e2dd, #2c2a26);
+  --sp-border-strong: light-dark(#cfcec7, #3d3b35);
+  --sp-control-border: light-dark(#8a8880, #6f6d66);
+  --sp-text: light-dark(#1c1b17, #eeede9);
+  --sp-text-muted: light-dark(#5e5c55, #a5a39b);
+  --sp-text-faint: light-dark(#75736b, #85837b);
+
+  --sp-accent: light-dark(#c03d00, #ff7a3d);
+  --sp-accent-hover: light-dark(#a33300, #ff935f);
+  --sp-accent-soft: light-dark(#fbece4, #35200f);
+  --sp-on-accent: light-dark(#ffffff, #1a0d05);
+  --sp-mark: #f54e00; /* The logo's arrow only. */
+
+  /* Status always comes with a word. Warning is amber, so it never looks like the orange action. */
+  --sp-success: light-dark(#1f6b3a, #6cc48e);
+  --sp-success-soft: light-dark(#e7f1ea, #15291c);
+  --sp-warning: light-dark(#8a5a00, #e3a948);
+  --sp-warning-soft: light-dark(#f7efdd, #2e2410);
+  --sp-danger: light-dark(#b0243f, #f2728f);
+  --sp-danger-soft: light-dark(#f9e7eb, #351820);
+
+  /* Projects get a colour each, so a split is easy to follow. */
   --sp-project-1: light-dark(#2f76b5, #4f9bda);
   --sp-project-2: light-dark(#b07a1e, #c08a35);
   --sp-project-3: light-dark(#b0457f, #cf6ba0);
   --sp-project-none: light-dark(#a3a198, #6f6d65);
+
+  /* Depth: only things that float (menus, dialogs, toasts) cast a shadow. */
+  --sp-scrim: light-dark(rgb(20 18 11 / 0.32), rgb(0 0 0 / 0.6));
+  --sp-shadow-float:
+    0 1px 2px light-dark(rgb(20 18 11 / 0.06), rgb(0 0 0 / 0.4)),
+    0 12px 32px -6px light-dark(rgb(20 18 11 / 0.16), rgb(0 0 0 / 0.55));
+  --sp-shadow-lift: 0 6px 16px -8px light-dark(rgb(20 18 11 / 0.18), rgb(0 0 0 / 0.6));
+  --sp-shadow-paper:
+    0 1px 2px light-dark(rgb(20 18 11 / 0.08), rgb(0 0 0 / 0.5)),
+    0 18px 40px -12px light-dark(rgb(20 18 11 / 0.22), rgb(0 0 0 / 0.7));
+
+  /* Type: Geist, stored inside the project (apps/web/app/fonts), so it works offline. */
+  --sp-font-sans: var(--font-geist-sans), system-ui, sans-serif;
+  --sp-font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --sp-size-total-hero: 48px; /* The one big number on Home. */
+  --sp-size-total: 32px;
+  --sp-size-title: 22px;
+  --sp-size-dialog: 18px;
+  --sp-size-section: 16px;
+  --sp-size-body: 14px;
+  --sp-size-label: 13px;
+  --sp-size-tiny: 12px; /* The smallest text anywhere. */
+
+  /* Space */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+  --sp-7: 48px;
+
+  /* Shape */
+  --sp-radius-control: 6px;
+  --sp-radius-panel: 8px;
+  --sp-radius-pill: 999px; /* Small status labels only. */
+  --sp-control-height: 36px;
+  --sp-row-height: 44px;
+  --sp-tap: 44px; /* Every target on a touch screen. */
+
+  /* Motion: quick and exact. Closing is faster than opening; nothing bounces. */
+  --sp-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --sp-ease-move: cubic-bezier(0.65, 0, 0.35, 1);
+  --sp-fast: 120ms;
+  --sp-normal: 200ms;
+  --sp-slow: 320ms;
+
+  /* Older names, kept so every screen reads the new values. */
+  --sp-page: var(--sp-canvas);
+  --sp-panel: var(--sp-surface);
+  --sp-sheet: var(--sp-surface);
+  --sp-ink: var(--sp-text);
+  --sp-ink-2: var(--sp-text-muted);
+  --sp-ink-3: var(--sp-text-faint);
+  --sp-line: var(--sp-border);
+  --sp-line-strong: var(--sp-border-strong);
+  --sp-good: var(--sp-success);
+  --sp-bad: var(--sp-danger);
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 
 @theme inline {
-  --color-page: var(--sp-page);
-  --color-panel: var(--sp-panel);
+  --color-canvas: var(--sp-canvas);
+  --color-surface: var(--sp-surface);
+  --color-page: var(--sp-canvas);
+  --color-panel: var(--sp-surface);
+  --color-sheet: var(--sp-surface);
   --color-hover: var(--sp-hover);
   --color-selected: var(--sp-selected);
-  --color-canvas: var(--sp-canvas);
-  --color-sheet: var(--sp-sheet);
-  --color-ink: var(--sp-ink);
-  --color-ink-2: var(--sp-ink-2);
-  --color-ink-3: var(--sp-ink-3);
-  --color-line: var(--sp-line);
-  --color-line-strong: var(--sp-line-strong);
+  --color-ink: var(--sp-text);
+  --color-ink-2: var(--sp-text-muted);
+  --color-ink-3: var(--sp-text-faint);
+  --color-line: var(--sp-border);
+  --color-line-strong: var(--sp-border-strong);
+  --color-control: var(--sp-control-border);
   --color-mark: var(--sp-mark);
   --color-accent: var(--sp-accent);
-  --color-good: var(--sp-good);
-  --color-bad: var(--sp-bad);
+  --color-accent-hover: var(--sp-accent-hover);
+  --color-accent-soft: var(--sp-accent-soft);
+  --color-on-accent: var(--sp-on-accent);
+  --color-good: var(--sp-success);
+  --color-good-soft: var(--sp-success-soft);
+  --color-warning: var(--sp-warning);
+  --color-warning-soft: var(--sp-warning-soft);
+  --color-bad: var(--sp-danger);
+  --color-bad-soft: var(--sp-danger-soft);
+  --color-scrim: var(--sp-scrim);
   --color-project-1: var(--sp-project-1);
   --color-project-2: var(--sp-project-2);
   --color-project-3: var(--sp-project-3);
   --color-project-none: var(--sp-project-none);
-  --font-sans: var(--font-geist-sans), system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
-  --radius-card: 6px;
-  --radius-box: 10px;
+  --font-sans: var(--sp-font-sans);
+  --font-mono: var(--sp-font-mono);
+  --radius-control: var(--sp-radius-control);
+  --radius-panel: var(--sp-radius-panel);
+  --radius-card: var(--sp-radius-control);
+  --radius-box: var(--sp-radius-panel);
+  --shadow-float: var(--sp-shadow-float);
+  --shadow-dialog: var(--sp-shadow-float);
+  --ease-out: var(--sp-ease-out);
+  --ease-move: var(--sp-ease-move);
 }

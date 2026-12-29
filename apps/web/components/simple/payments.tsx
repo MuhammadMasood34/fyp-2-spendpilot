@@ -56,7 +56,7 @@ export function PaymentsScreen() {
             </p>
           ) : null}
           {payments.data.rows.length === 0 ? (
-            <p className="fine" style={{ background: "var(--soft)", color: "var(--ink2)" }}>
+            <p className="fine">
               No payment proofs yet. Add the screenshot or PDF a client sent you.
             </p>
           ) : (
@@ -163,8 +163,8 @@ function ChooseProject({ file, onClose }: { file: File; onClose: () => void }) {
 }
 
 const back = (
-  <Link className="lk" href="/payments" style={{ display: "inline-block", marginBottom: 14 }}>
-    All client payments
+  <Link className="back" href="/payments">
+    <span aria-hidden>←</span> All client payments
   </Link>
 );
 
@@ -185,15 +185,24 @@ export function PaymentScreen({ documentId, again }: { documentId: string; again
 function Proof({ row }: { row: PaymentRow }) {
   const file = useReceiptFile(row.document_id, row.state !== "reading");
   const pages = file.data?.pages ?? [];
-  if (!pages.length) return <div className="paper" style={{ minHeight: 260 }} aria-hidden />;
+  if (!pages.length)
+    return (
+      <div className="stage">
+        <div className={`paper ${row.state === "reading" ? "reading" : ""}`} style={{ minHeight: 260 }} aria-hidden />
+      </div>
+    );
   return (
-    <div style={{ display: "grid", gap: 14 }}>
+    <div className="stage">
       {pages.map((src, index) => (
-        <div className="shot" key={index}>
+        <a className="shot" key={index} href={src} target="_blank" rel="noreferrer" title="Open full size">
           {/* eslint-disable-next-line @next/next/no-img-element -- a private link that expires */}
           <img src={src} alt={`Payment proof ${row.file_name}`} />
-        </div>
+        </a>
       ))}
+      <p className="file">
+        <span>{row.file_name}</span>
+        <span>Click to open full size</span>
+      </p>
     </div>
   );
 }
@@ -227,22 +236,22 @@ function explain(row: PaymentRow, again: boolean): string {
 
 function BankBox({ line, label }: { line: BankLine; label: string }) {
   return (
-    <div className="nt o">
-      <p className="g" style={{ fontSize: 14 }}>
-        {label}
-      </p>
-      <div className="f">
-        <span className="g">Date</span>
-        <b>{longDay(line.on)}</b>
-      </div>
-      <div className="f">
-        <span className="g">Bank text</span>
-        <b>{line.description}</b>
-      </div>
-      <div className="f">
-        <span className="g">Amount</span>
-        <b className="n">{rs(line.amount)}</b>
-      </div>
+    <div className="bankbox">
+      <p className="g">{label}</p>
+      <dl className="facts">
+        <div>
+          <dt>Date</dt>
+          <dd>{longDay(line.on)}</dd>
+        </div>
+        <div>
+          <dt>Bank text</dt>
+          <dd className="mono">{line.description}</dd>
+        </div>
+        <div>
+          <dt>Amount</dt>
+          <dd className="n">{rs(line.amount)}</dd>
+        </div>
+      </dl>
     </div>
   );
 }
@@ -259,45 +268,46 @@ function Payment({ row, again }: { row: PaymentRow; again: boolean }) {
       {back}
       <div className="rev">
         <Proof row={row} />
-        <div>
-          <h1 style={{ fontSize: 28 }}>
-            <span className={`tag ${tone}`} style={{ fontSize: 28 }}>
-              {words}
-            </span>
-          </h1>
+        <div className="fields">
+          <div className="rh">
+            <h1>{rs(row.amount) || "Payment proof"}</h1>
+            <span className={`tag ${tone}`}>{words}</span>
+          </div>
           <p className="lead">{explain({ ...row, state }, again)}</p>
           {!again ? <CheckBox check={row.check} documentId={row.document_id} /> : null}
           {row.state === "reading" ? (
-            <p style={{ display: "flex", gap: 12, alignItems: "center", marginTop: 18 }}>
+            <p className="step">
               <span className="spin" /> Finding the amount, date and transaction ID.
             </p>
           ) : (
-            <div style={{ marginTop: 14 }}>
-              <div className="f">
-                <span className="g">From</span>
-                <b>{row.sender ?? "Not shown"}</b>
+            <dl className="facts">
+              <div>
+                <dt>From</dt>
+                <dd>{row.sender ?? <span className="g">Not shown</span>}</dd>
               </div>
-              <div className="f">
-                <span className="g">To</span>
-                <b>{row.receiver ?? "Not shown"}</b>
+              <div>
+                <dt>To</dt>
+                <dd>{row.receiver ?? <span className="g">Not shown</span>}</dd>
               </div>
-              <div className="f">
-                <span className="g">Date</span>
-                <b>{longDay(row.paid_on) || "Not shown"}</b>
+              <div>
+                <dt>Date</dt>
+                <dd>{longDay(row.paid_on) || <span className="g">Not shown</span>}</dd>
               </div>
-              <div className="f">
-                <span className="g">Amount</span>
-                <b className="n">{rs(row.amount) || "Not shown"}</b>
+              <div className="tot">
+                <dt>Amount</dt>
+                <dd>
+                  <span className="n">{rs(row.amount) || "Not shown"}</span>
+                </dd>
               </div>
-              <div className="f">
-                <span className="g">ID</span>
-                <b>{row.reference ?? "Not shown"}</b>
+              <div>
+                <dt>ID</dt>
+                <dd className={row.reference ? "mono" : undefined}>{row.reference ?? <span className="g">Not shown</span>}</dd>
               </div>
-              <div className="f">
-                <span className="g">Project</span>
-                <b>{row.project}</b>
+              <div>
+                <dt>Project</dt>
+                <dd>{row.project}</dd>
               </div>
-            </div>
+            </dl>
           )}
           {row.bank && state === "arrived" ? <BankBox line={row.bank} label="On your bank statement" /> : null}
           {state === "choose" ? (

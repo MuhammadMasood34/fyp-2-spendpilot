@@ -30,7 +30,9 @@ export function ReceiptsScreen() {
         <>
           {list.data.to_check.length ? (
             <section>
-              <h2>To check</h2>
+              <h2>
+                To check <span className="count">{list.data.to_check.length}</span>
+              </h2>
               {list.data.to_check.map((row) => (
                 <ReceiptLine key={row.document_id ?? row.charge_id} row={row} />
               ))}
@@ -38,7 +40,9 @@ export function ReceiptsScreen() {
           ) : null}
           <PaybackSection />
           <section>
-            <h2>Saved</h2>
+            <h2>
+              Saved {list.data.saved.length ? <span className="count">{list.data.saved.length}</span> : null}
+            </h2>
             {list.data.saved.length === 0 ? (
               <p className="g">No saved receipts yet. Add one above and save it.</p>
             ) : (
