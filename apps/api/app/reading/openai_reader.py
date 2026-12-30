@@ -231,7 +231,7 @@ def make_readers(
     keep: Callable[[dict[str, Any]], None] | None = None,
 ) -> tuple[OpenAIReader, OpenAIReader]:
     """The everyday reader and the stronger one. We retry ourselves, so every call is counted."""
-    client = client or OpenAI(api_key=api_key, max_retries=0, timeout=60)
+    client = client or OpenAI(api_key=api_key, max_retries=0, timeout=25)
     first, second = (
         OpenAIReader(client, name, effort=effort, ledger=ledger, keep=keep) for name in models
     )

@@ -26,6 +26,7 @@ import { Dialog, Icon, Logo, Toasts } from "./kit";
 const ON: Record<string, (path: string) => boolean> = {
   home: (path) => path === "/",
   receipts: (path) => path.startsWith("/receipts"),
+  reimbursements: (path) => path.startsWith("/reimbursements"),
   projects: (path) => path.startsWith("/projects"),
   payments: (path) => path.startsWith("/payments"),
   bank: (path) => path.startsWith("/bank"),
@@ -37,6 +38,7 @@ const ON: Record<string, (path: string) => boolean> = {
 const HREF: Record<string, string> = {
   home: "/",
   receipts: "/receipts",
+  reimbursements: "/reimbursements",
   projects: "/projects",
   payments: "/payments",
   bank: "/bank",
@@ -139,7 +141,7 @@ export function SimpleShell({ me, children }: { me: Me; children: ReactNode }) {
             </>
           ) : null}
           <button
-            className={`more ${["bank", "subs", "ask", "team"].some((name) => ON[name]?.(path)) ? "on" : ""}`}
+            className={`more ${["reimbursements", "bank", "subs", "ask", "team"].some((name) => ON[name]?.(path)) ? "on" : ""}`}
             aria-expanded={more}
             aria-controls="more-menu"
             onClick={() => setMore(!more)}
@@ -149,6 +151,7 @@ export function SimpleShell({ me, children }: { me: Me; children: ReactNode }) {
             {missing || rising ? <span className="pip" aria-label="Something is waiting" /> : null}
           </button>
           <div className={`rest ${more ? "open" : ""}`} id="more-menu">
+            <Item name="reimbursements" label="Reimbursements" />
             {owner ? (
               <>
                 <h2>Once a month</h2>
@@ -263,20 +266,28 @@ function CompanyMenu({ me }: { me: Me }) {
             </p>
           ) : null}
           {!me.sample_login ? SAMPLE_COMPANIES.map(({ scenario, name }) => {
-            const existing = me.organizations.find((item) => item.is_sample && item.name === name);
+            const existing = me.organizations.filter((item) => item.is_sample && item.name === name);
+            if (existing.length) return existing.map((item) => (
+              <button
+                key={item.id}
+                role="menuitemradio"
+                aria-checked={item.id === organization.id}
+                tabIndex={-1}
+                onClick={() => switchCompany(item.id)}
+              >
+                {name}{existing.length > 1 ? (item.role === "owner" ? " · Your copy" : " · Shared") : ""}
+                {item.id === organization.id ? <Icon name="check" size={16} /> : null}
+              </button>
+            ));
             return (
               <button
                 key={scenario}
-                role="menuitemradio"
-                aria-checked={existing?.id === organization.id}
+                role="menuitem"
                 tabIndex={-1}
                 disabled={openSample.isPending}
-                onClick={() => existing
-                  ? switchCompany(existing.id)
-                  : openSample.mutate(scenario, { onSuccess: () => setOpen(false) })}
+                onClick={() => openSample.mutate(scenario, { onSuccess: () => setOpen(false) })}
               >
                 {openSample.isPending && openSample.variables === scenario ? "Opening…" : name}
-                {existing?.id === organization.id ? <Icon name="check" size={16} /> : null}
               </button>
             );
           }) : null}

@@ -366,8 +366,15 @@ def test_a_slow_receipt_can_be_tried_again_and_a_lost_job_is_queued_again(
     early = boss.post(f"/v1/documents/{document_id}/retry")
     assert early.status_code == 409
     # The job is lost, as when a queue is emptied by hand: the receipt is slow at once.
+    rows(urls, "update documents set status = 'reading' where id = %s returning id", document_id)
     rows(urls, "delete from procrastinate_jobs where lock = %s returning id", document_id)
     assert boss.get(f"/v1/documents/{document_id}/events").json()["slow"] is True
+    view = boss.get(f"/v1/documents/{document_id}/plain").json()
+    assert view["reading_delayed"]
+    assert view["can_retry_reading"]
+    [receipt] = boss.get("/v1/receipt-list").json()["to_check"]
+    assert receipt["reading_delayed"]
+    assert receipt["vendor"] == name
     again = boss.post(f"/v1/documents/{document_id}/retry")
     assert again.status_code == 200, again.text
     assert (again.json()["status"], again.json()["slow"]) == ("uploaded", False)

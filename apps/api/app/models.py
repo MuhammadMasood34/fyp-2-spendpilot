@@ -9,6 +9,7 @@ from sqlalchemy import (
     CHAR,
     BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -64,10 +65,23 @@ class Organization(Base):
 
 class Membership(Tenant, Base):
     __tablename__ = "memberships"
+    # Inserts also run on databases that have not added department heads yet.
+    __mapper_args__ = {"eager_defaults": False}  # noqa: RUF012
     __table_args__ = (
         UniqueConstraint("org_id", "user_id", name="uq_memberships_org_id_user_id"),
         Index("ix_memberships_user_id", "user_id"),
         Index("ix_memberships_org_id_department_id", "org_id", "department_id"),
+        Index(
+            "uq_memberships_department_head",
+            "org_id",
+            "department_id",
+            unique=True,
+            postgresql_where=text("is_department_head"),
+        ),
+        CheckConstraint(
+            "not is_department_head or department_id is not null",
+            name="ck_memberships_head_has_department",
+        ),
         ForeignKeyConstraint(
             ["org_id", "department_id"],
             ["departments.org_id", "departments.id"],
@@ -78,6 +92,7 @@ class Membership(Tenant, Base):
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     role: Mapped[str]
     department_id: Mapped[UUID | None]
+    is_department_head: Mapped[bool] = mapped_column(server_default=text("false"), deferred=True)
 
 
 class Invitation(Tenant, Base):

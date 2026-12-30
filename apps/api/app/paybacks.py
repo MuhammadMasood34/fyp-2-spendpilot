@@ -128,6 +128,7 @@ class Paybacks:
     def list(self) -> PaybacksOut:
         """An owner sees every request, with the bank payments that could be the transfer. A
         member sees only their own."""
+        from app import sample
         from app.simple import Simple
 
         only = None if self.owner else self.caller.user.id
@@ -159,6 +160,11 @@ class Paybacks:
         return PaybacksOut(
             paybacks=rows,
             can_decide=self.owner,
+            can_add_sample_claims=(
+                self.owner
+                and sample.is_school(self.caller)
+                and bool(sample.missing_school_paybacks(self.caller))
+            ),
             transfers=Simple(self.caller).bank_check().missing if waiting else [],
         )
 

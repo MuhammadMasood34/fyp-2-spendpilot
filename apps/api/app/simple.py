@@ -29,6 +29,7 @@ from app.domain.statements import markup_of
 from app.domain.subscriptions import find as find_subscriptions
 from app.errors import ApiError, not_found
 from app.file_checks import FileChecks
+from app.jobs import reading_waits
 from app.models import Charge, Document, Project, Receipt
 from app.payment_flags import Outgoing, PaymentFlags
 from app.receipts import ReceiptBook
@@ -128,6 +129,7 @@ PLAIN = {
     "sample.reset": "reset the sample company",
     # These keep their own words in the event, for example 'approved "Team dinner"'.
     "department.created": "added a department",
+    "department.head": "changed a department head",
     "membership.department": "changed someone's department",
     "approval.sent": "sent a request for approval",
     "approval.forwarded": "sent a request to someone else",
@@ -307,10 +309,13 @@ class Simple:
         bookings = self.repo.bookings(receipts)
         first_lines = self.repo.first_lines(receipts)
         names = self.people()
+        waits = reading_waits(self.session, [fact.document for fact in facts])
         to_check: list[ReceiptRow] = []
         saved: list[ReceiptRow] = []
         for fact in facts:
             row = self._row(fact, bookings, first_lines, names)
+            if wait := waits.get(fact.document.id):
+                row.reading_delayed = wait.slow(fact.document.status)
             (saved if row.state == "done" else to_check).append(row)
         if self.caller.sees_only is None:
             saved.extend(self._without_receipt())
@@ -327,7 +332,7 @@ class Simple:
         document, receipt = fact.document, fact.receipt
         state = state_of(document)
         booking = bookings.get(receipt.id) if receipt else None
-        vendor = fact.vendor_name or ("Reading…" if state == "reading" else document.file_name)
+        vendor = fact.vendor_name or document.file_name
         currency = Currency(receipt.currency) if receipt else self.base
         own = (
             self.money(receipt.total_minor, currency)
@@ -470,6 +475,8 @@ class Simple:
         document, receipt = found.document, found.receipt
         state = state_of(document)
         is_owner = self.caller.sees_only is None
+        wait = reading_waits(self.session, [document]).get(document.id)
+        delayed = wait is not None and wait.slow(document.status)
         base = ReceiptView(
             document_id=document.id,
             receipt_id=receipt.id if receipt else None,
@@ -496,6 +503,8 @@ class Simple:
             failure=document.failure_reason if state in ("failed", "check") else None,
             can_save=False,
             is_owner=is_owner,
+            reading_delayed=delayed,
+            can_retry_reading=delayed and wait is not None and not wait.queued,
         )
         out = receipt_out(self.caller, found)
         if receipt is None or out is None:
@@ -1104,14 +1113,12 @@ class Simple:
             )
             for _, name, email, role in members
         ]
-        events = [
-            event for event in self.repo.history(200) if event.action in PLAIN and event.actor_id
-        ]
+        events = self.repo.history(PLAIN)
         vendors = self.repo.vendors_of_documents(
             {event.entity_id for event in events if event.action.startswith("document.")}
         )
         history: list[HistoryItem] = []
-        for event in events[:60]:
+        for event in events:
             what = (
                 corrected(event.after)
                 or _own_words(event.action, event.after)

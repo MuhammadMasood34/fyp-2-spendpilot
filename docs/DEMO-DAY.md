@@ -53,6 +53,14 @@ Before: open three Chrome windows (two of them private, so each keeps its own si
 
 Already in the sample are **Exam paper delivery** waiting for Logistics, **Computers for the school lab** approved in two layers, **Extra smart classroom display** rejected with a reason, and **Signed classroom repairs contract** forwarded from Sara to Hina.
 
+## Show reimbursements
+
+Open **Reimbursements** as the school owner. There are seven pending claims, including lab display adapters, network supplies, and teacher training workbooks. In an older school sample, select **Add sample claims** to load the examples into the current workspace.
+
+Open the network supplies receipt, then choose **Approve** and **Computer Lab Upgrade**. Return to **Reimbursements** and select **Mark as paid back**. The expense counts once, when approved. Try **Decline** on a second claim to show how the reason is recorded.
+
+In **Receipts**, the science supplies invoice has a total that differs from the line item. The electrical works invoice has an oddly formatted total.
+
 ## If something goes wrong
 
 - **No internet, or reading fails.** Skip the uploads and open **Client payments**. The sample already has the Karachi Learning Foundation's contribution (**Money arrived**) and a reused transaction reference (**Already used**). Under **Projects**, **Science Lab Supplies** has a paid invoice and **Classroom Repairs** has an unpaid one.
@@ -62,7 +70,5 @@ Already in the sample are **Exam paper delivery** waiting for Logistics, **Compu
 - **Start the story again.** Use **Reset** at the top to set up a fresh copy. If setup fails, the current sample is still available.
 - **The app doesn't open:** `make demo-stop`, then `make demo`. Logs are in `demo/logs`.
 - **A sample person can't sign in:** `make demo` was started without the password. Run `make demo-stop`, then `make demo` and type it when asked, then **Reset** the sample. Or tell the approvals story as the presenter alone: the sample's four requests show every state.
-
-If there is time, show the reimbursement for lab display adapters and the two receipts that need checking. The science supplies invoice has a total that differs from the line item. The electrical works invoice has an oddly formatted total.
 
 AI use is capped at $2 in total. `make spending` shows what is used. A demo uses about one cent.

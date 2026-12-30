@@ -35,7 +35,7 @@ const when = (iso: string) => {
 // The list
 
 export function ApprovalsScreen() {
-  const list = useApprovals();
+  const list = useApprovals(true);
   const [tab, setTab] = useState<"waiting" | "sent">("waiting");
   const [writing, setWriting] = useState(false);
   const head = (
@@ -70,7 +70,7 @@ export function ApprovalsScreen() {
     <>
       {head}
       {body}
-      {writing ? <NewRequest onClose={() => setWriting(false)} /> : null}
+      {writing ? <NewRequest onClose={() => setWriting(false)} onSent={() => setTab("sent")} /> : null}
     </>
   );
 }
@@ -116,12 +116,17 @@ function choicesOf(departments: Departments, myId: string | undefined, skip: str
   }));
   const people: Choice[] = departments.people
     .filter((person) => person.user_id !== myId && !skip.includes(person.user_id))
-    .map((person) => ({
-      key: `p:${person.user_id}`,
-      label: person.department ? `${person.name} (${person.department})` : person.name,
-      target: { to_user_id: person.user_id },
-      hint: "Person",
-    }));
+    .map((person) => {
+      const isHead = departments.departments.some((unit) => unit.head_user_id === person.user_id);
+      return {
+        key: `p:${person.user_id}`,
+        label: isHead
+          ? `${person.name} (Head of ${person.department})`
+          : person.department ? `${person.name} (${person.department})` : person.name,
+        target: { to_user_id: person.user_id },
+        hint: "Person",
+      };
+    });
   return [...units, ...people];
 }
 
@@ -146,8 +151,11 @@ function SendTo({
     () => (departments.data ? choicesOf(departments.data, me.data?.id, skip) : []),
     [departments.data, me.data?.id, skip],
   );
-  const words = search.trim().toLowerCase();
-  const shown = all.filter((item) => !words || `${item.label} ${item.hint}`.toLowerCase().includes(words));
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = all.filter((item) => {
+    const text = `${item.label} ${item.hint}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
   return (
     <fieldset style={{ border: 0, padding: 0, margin: "12px 0 0" }}>
       <legend style={{ marginBottom: 6 }}>
@@ -189,7 +197,7 @@ function SendTo({
 
 // New request
 
-function NewRequest({ onClose }: { onClose: () => void }) {
+function NewRequest({ onClose, onSent }: { onClose: () => void; onSent: () => void }) {
   const organization = useOrganization();
   const sendRequest = useSendRequest();
   const say = useSay();
@@ -230,6 +238,7 @@ function NewRequest({ onClose }: { onClose: () => void }) {
       {
         onSuccess: (made) => {
           say(`Sent. ${made.where}.`);
+          onSent();
           onClose();
         },
       },
@@ -306,7 +315,11 @@ function NewRequest({ onClose }: { onClose: () => void }) {
                 ))}
               </select>
             ) : null}
-            <small className="g">Only a reference. Nothing about the receipt or invoice changes.</small>
+            <small className="g">
+              {link.startsWith("invoice:")
+                ? "The request shows the invoice reference."
+                : "Reviewers can open the linked receipt file from the request."}
+            </small>
           </label>
         ) : (
           <button type="button" className="lk" style={{ justifySelf: "start" }} onClick={() => setLinking(true)}>
@@ -376,6 +389,21 @@ function Request({ view }: { view: RequestView }) {
   const openFile = useApprovalFile();
   const [fileProblem, setFileProblem] = useState<string | null>(null);
   const [doing, setDoing] = useState<"approve" | "forward" | "reject" | null>(null);
+  function showFile(receipt = false) {
+    setFileProblem(null);
+    const tab = window.open("", "_blank");
+    if (tab) tab.opener = null;
+    openFile(view.id, receipt).then(
+      (file) => {
+        if (tab) tab.location.href = file.url;
+        else window.location.href = file.url;
+      },
+      (error: unknown) => {
+        tab?.close();
+        setFileProblem(messageOf(error));
+      },
+    );
+  }
   return (
     <>
       <Head title={view.title} lead={<span className={`tag ${TONE[view.state]}`}>{view.where}</span>} />
@@ -406,26 +434,9 @@ function Request({ view }: { view: RequestView }) {
           <div className="f">
             <span className="g">File</span>
             <span>
-              <button
-                className="lk"
-                onClick={() => {
-                  setFileProblem(null);
-                  const tab = window.open("", "_blank");
-                  openFile(view.id).then(
-                    (file) => {
-                      if (tab) tab.location.href = file.url;
-                      else window.location.href = file.url;
-                    },
-                    (error: unknown) => {
-                      tab?.close();
-                      setFileProblem(messageOf(error));
-                    },
-                  );
-                }}
-              >
+              <button className="lk" onClick={() => showFile()}>
                 {view.file_name}
               </button>
-              {fileProblem ? <span className="err"> {fileProblem}</span> : null}
             </span>
           </div>
         ) : null}
@@ -433,16 +444,21 @@ function Request({ view }: { view: RequestView }) {
           <div className="f">
             <span className="g">About</span>
             <span>
-              {view.link.kind === "receipt" ? (
+              {view.link.receipt_access === "review" ? (
                 <Link className="lk" href={`/receipts/${view.link.id}`}>
                   {view.link.label}
                 </Link>
+              ) : view.link.receipt_access === "file" ? (
+                <button className="lk" onClick={() => showFile(true)}>
+                  {view.link.label}
+                </button>
               ) : (
                 view.link.label
               )}
             </span>
           </div>
         ) : null}
+        {fileProblem ? <p className="err" role="alert">{fileProblem}</p> : null}
         {view.state === "rejected" && view.reason ? (
           <div className="f">
             <span className="g">Reason</span>

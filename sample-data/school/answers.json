@@ -564,5 +564,263 @@
       "sender": "Horizon Alumni Association",
       "receiver": "The Horizon School"
     }
+  },
+  "reimbursement-lab-safety.pdf": {
+    "reading": {
+      "kind": "receipt",
+      "vendor": "Karachi Lab Safety",
+      "issued_on": "2026-12-14",
+      "currency": "PKR",
+      "total": "Rs 4,800",
+      "tax": null,
+      "invoice_number": "HZ-2026-013",
+      "lines": [
+        {
+          "text": "Safety goggles and gloves for the science lab",
+          "amount": "Rs 4,800"
+        }
+      ],
+      "notes": [
+        {
+          "field": "vendor",
+          "evidence": "Karachi Lab Safety",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "issued_on",
+          "evidence": "Date 2026-12-14",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "currency",
+          "evidence": "Total PKR Rs 4,800",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "total",
+          "evidence": "Total PKR Rs 4,800",
+          "page": 1,
+          "legible": "clear"
+        }
+      ]
+    }
+  },
+  "reimbursement-network-supplies.pdf": {
+    "reading": {
+      "kind": "receipt",
+      "vendor": "Gulshan Network Supply",
+      "issued_on": "2026-12-15",
+      "currency": "PKR",
+      "total": "Rs 2,750",
+      "tax": null,
+      "invoice_number": "HZ-2026-014",
+      "lines": [
+        {
+          "text": "Cat6 patch leads for the computer lab",
+          "amount": "Rs 2,750"
+        }
+      ],
+      "notes": [
+        {
+          "field": "vendor",
+          "evidence": "Gulshan Network Supply",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "issued_on",
+          "evidence": "Date 2026-12-15",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "currency",
+          "evidence": "Total PKR Rs 2,750",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "total",
+          "evidence": "Total PKR Rs 2,750",
+          "page": 1,
+          "legible": "clear"
+        }
+      ]
+    }
+  },
+  "reimbursement-exam-packets.pdf": {
+    "reading": {
+      "kind": "receipt",
+      "vendor": "Campus Print Studio",
+      "issued_on": "2026-12-16",
+      "currency": "PKR",
+      "total": "Rs 3,450",
+      "tax": null,
+      "invoice_number": "HZ-2026-015",
+      "lines": [
+        {
+          "text": "Exam packet binding and security envelopes",
+          "amount": "Rs 3,450"
+        }
+      ],
+      "notes": [
+        {
+          "field": "vendor",
+          "evidence": "Campus Print Studio",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "issued_on",
+          "evidence": "Date 2026-12-16",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "currency",
+          "evidence": "Total PKR Rs 3,450",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "total",
+          "evidence": "Total PKR Rs 3,450",
+          "page": 1,
+          "legible": "clear"
+        }
+      ]
+    }
+  },
+  "reimbursement-classroom-hardware.pdf": {
+    "reading": {
+      "kind": "receipt",
+      "vendor": "NIPA Hardware Mart",
+      "issued_on": "2026-12-17",
+      "currency": "PKR",
+      "total": "Rs 3,920",
+      "tax": null,
+      "invoice_number": "HZ-2026-016",
+      "lines": [
+        {
+          "text": "Classroom door latches and hinges",
+          "amount": "Rs 3,920"
+        }
+      ],
+      "notes": [
+        {
+          "field": "vendor",
+          "evidence": "NIPA Hardware Mart",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "issued_on",
+          "evidence": "Date 2026-12-17",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "currency",
+          "evidence": "Total PKR Rs 3,920",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "total",
+          "evidence": "Total PKR Rs 3,920",
+          "page": 1,
+          "legible": "clear"
+        }
+      ]
+    }
+  },
+  "reimbursement-training-materials.pdf": {
+    "reading": {
+      "kind": "receipt",
+      "vendor": "Gulshan Learning Press",
+      "issued_on": "2026-12-18",
+      "currency": "PKR",
+      "total": "Rs 6,250",
+      "tax": null,
+      "invoice_number": "HZ-2026-017",
+      "lines": [
+        {
+          "text": "Teacher training workbooks",
+          "amount": "Rs 6,250"
+        }
+      ],
+      "notes": [
+        {
+          "field": "vendor",
+          "evidence": "Gulshan Learning Press",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "issued_on",
+          "evidence": "Date 2026-12-18",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "currency",
+          "evidence": "Total PKR Rs 6,250",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "total",
+          "evidence": "Total PKR Rs 6,250",
+          "page": 1,
+          "legible": "clear"
+        }
+      ]
+    }
+  },
+  "reimbursement-first-aid.pdf": {
+    "reading": {
+      "kind": "receipt",
+      "vendor": "Gulshan Medical Supply",
+      "issued_on": "2026-12-19",
+      "currency": "PKR",
+      "total": "Rs 5,160",
+      "tax": null,
+      "invoice_number": "HZ-2026-018",
+      "lines": [
+        {
+          "text": "First-aid cabinet supplies",
+          "amount": "Rs 5,160"
+        }
+      ],
+      "notes": [
+        {
+          "field": "vendor",
+          "evidence": "Gulshan Medical Supply",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "issued_on",
+          "evidence": "Date 2026-12-19",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "currency",
+          "evidence": "Total PKR Rs 5,160",
+          "page": 1,
+          "legible": "clear"
+        },
+        {
+          "field": "total",
+          "evidence": "Total PKR Rs 5,160",
+          "page": 1,
+          "legible": "clear"
+        }
+      ]
+    }
   }
 }

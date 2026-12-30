@@ -1,14 +1,25 @@
 """Approvals between people and departments: who sees a request, who decides, and the timeline."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
-from tests.conftest import MakePerson, Person
+from tests.conftest import (
+    MakePerson,
+    Person,
+    Signer,
+    invite,
+    make_api_client,
+    migrate,
+    prepare_database,
+)
+from tests.desk import Desk
 
 DIESEL = {
     "title": "Diesel for delivery van",
@@ -266,3 +277,131 @@ def test_only_the_owner_makes_and_fills_departments(company: Company) -> None:
     assert {item["name"] for item in listed["departments"]} == {"HR", "Logistics", "Finance"}
     again = company.boss.post("/v1/departments", {"name": "logistics"})
     assert again.status_code == 409
+
+
+def test_department_head_is_one_current_member_and_only_the_owner_can_assign(
+    company: Company,
+) -> None:
+    logistics = company.departments["Logistics"]
+    path = f"/v1/departments/{logistics}/head"
+    ali, bilal, hina = (company.ids[name] for name in ("ali", "bilal", "hina"))
+    assert put(company.ali, path, {"user_id": ali}).status_code == 403
+    assert put(company.boss, path, {"user_id": hina}).status_code == 422
+    assert put(company.boss, path, {"user_id": ali}).status_code == 200
+    changed = put(company.boss, path, {"user_id": bilal})
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["can_set_heads"] is True
+    current_heads = {unit["id"]: unit["head_user_id"] for unit in changed.json()["departments"]}
+    assert current_heads[logistics] == bilal
+
+    sent = send(company, company.sara, "bilal")
+    assert waiting_titles(company.bilal) == [sent["title"]]
+    assert waiting_titles(company.ali) == []
+    moved = put(
+        company.boss,
+        f"/v1/members/{bilal}/department",
+        {"department_id": company.departments["Finance"]},
+    )
+    assert moved.status_code == 200, moved.text
+    current_heads = {unit["id"]: unit["head_user_id"] for unit in moved.json()["departments"]}
+    assert current_heads[logistics] is None
+    assert waiting_titles(company.bilal) == [sent["title"]]
+
+
+def test_four_real_accounts_share_the_school_and_review_a_linked_receipt(
+    person: MakePerson, member_of: Callable[[Person], Person], desk: Desk
+) -> None:
+    owner = person()
+    opened = owner.post("/v1/sample?scenario=school")
+    assert opened.status_code == 201, opened.text
+    school_id = opened.json()["id"]
+    owner.org_id = UUID(school_id)
+    sender, reviewer, teammate = (member_of(owner) for _ in range(3))
+    for account in (sender, reviewer, teammate):
+        assert [
+            (org["id"], org["name"], org["role"])
+            for org in account.get("/v1/me").json()["organizations"]
+        ] == [(school_id, "The Horizon School (sample)", "member")]
+    personal = reviewer.post("/v1/sample?scenario=school")
+    assert personal.status_code == 201, personal.text
+    assert {org["id"] for org in reviewer.get("/v1/me").json()["organizations"]} == {
+        school_id,
+        personal.json()["id"],
+    }
+    receipt = desk.add(sender, "01-cloudharbor-dec.pdf")
+    assert receipt.status_code == 201, receipt.text
+    document_id = receipt.json()["document"]["id"]
+    assert any(
+        item["id"] == document_id and "01-cloudharbor-dec.pdf" in item["label"]
+        for item in sender.get("/v1/approval-links").json()["receipts"]
+    )
+
+    request = {
+        "title": "Check the computer lab receipt",
+        "kind": "document",
+        "document_id": document_id,
+        "to_user_id": me(reviewer),
+    }
+    sent = sender.post("/v1/approvals", request)
+    assert sent.status_code == 201, sent.text
+    path = f"/v1/approvals/{sent.json()['id']}"
+    assert waiting_titles(reviewer) == [request["title"]]
+    assert reviewer.get(path).json()["link"]["receipt_access"] == "file"
+    assert sender.get(path).json()["link"]["receipt_access"] == "review"
+    assert reviewer.get(f"/v1/documents/{document_id}/file").status_code == 404
+    assert reviewer.get(f"{path}/receipt-file").status_code == 200
+    assert teammate.get(f"{path}/receipt-file").status_code == 404
+
+    approved = reviewer.post(f"{path}/approve", {"version": 1})
+    assert approved.status_code == 200, approved.text
+    another = sender.post("/v1/approvals", {**request, "to_user_id": me(teammate)})
+    assert another.status_code == 201, another.text
+    denied = teammate.post(
+        f"/v1/approvals/{another.json()['id']}/reject",
+        {"version": 1, "reason": "Please attach the itemized bill."},
+    )
+    assert denied.status_code == 200, denied.text
+    assert [item["state"] for item in sender.get("/v1/approvals").json()["sent"]] == [
+        "rejected",
+        "approved",
+    ]
+    assert sender.get(f"/v1/approvals/{another.json()['id']}").json()["reason"] == (
+        "Please attach the itemized bill."
+    )
+
+
+def test_regular_approvals_work_before_the_department_heads_migration(
+    admin_url: str, signer: Signer
+) -> None:
+    urls = prepare_database(admin_url, "spendpilot_approvals_0013")
+    migrate(urls.owner, "0013")
+    with make_api_client(urls, signer) as client:
+
+        def signed_in(email: str) -> Person:
+            auth_id = uuid4()
+            return Person(client, email, auth_id, signer.sign(signer.claims(auth_id, email)))
+
+        owner = signed_in("owner@example.com")
+        opened = owner.post("/v1/sample?scenario=school")
+        assert opened.status_code == 201, opened.text
+        owner.org_id = UUID(opened.json()["id"])
+        reviewer = signed_in("reviewer@example.com")
+        token = invite(owner, reviewer.email)["token"]
+        joined = reviewer.post("/v1/invitations/accept", {"token": token})
+        assert joined.status_code == 200, joined.text
+        reviewer.org_id = owner.org_id
+        reviewer_id = me(reviewer)
+        department = owner.get("/v1/departments").json()["departments"][0]["id"]
+        placed = put(owner, f"/v1/members/{reviewer_id}/department", {"department_id": department})
+        assert placed.status_code == 200, placed.text
+        assert placed.json()["can_set_heads"] is False
+        set_head = put(owner, f"/v1/departments/{department}/head", {"user_id": reviewer_id})
+        assert set_head.status_code == 409
+        assert set_head.json()["code"] == "department_heads_unavailable"
+
+        request = owner.post("/v1/approvals", {**DIESEL, "to_user_id": reviewer_id})
+        assert request.status_code == 201, request.text
+        assert waiting_titles(reviewer) == [DIESEL["title"]]
+        approved = reviewer.post(f"/v1/approvals/{request.json()['id']}/approve", {"version": 1})
+        assert approved.status_code == 200, approved.text
+        assert approved.json()["state"] == "approved"

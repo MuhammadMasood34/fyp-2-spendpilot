@@ -9,7 +9,7 @@ import hashlib
 import json
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from enum import StrEnum
 from pathlib import Path
@@ -25,17 +25,18 @@ from app import audit
 from app.context import OrgCaller
 from app.db import act_as
 from app.domain.money import Currency, Money
-from app.models import Charge, Document
+from app.models import Charge, Document, Membership, User
 from app.reading import prompt
 from app.reading.job import ReadDocument, Work, page_path
 from app.reading.openai_reader import make_readers
 from app.reading.prepare import PDF, inspect
 from app.repositories.people import OrganizationRepository, Person
 from app.repositories.receipts import DocumentRepository
+from app.repositories.tenant import lock
 from app.routers.bank import add_rate, create_account, import_statement, preview_statement
 from app.routers.clients import create_client
 from app.routers.projects import create_project
-from app.sample_people import add_team
+from app.sample_people import ALI, HINA, SARA, add_team
 from app.schemas import (
     AccountIn,
     ClientIn,
@@ -75,13 +76,23 @@ PROOFS = {
     "science-lab-paid.pdf": SCIENCE_LAB,
     "science-lab-reused.pdf": SCIENCE_LAB,
 }
-DEMO_UPLOADS = {
-    "projector-service.pdf": "receipt",
-    "computer-lab-paid.pdf": "payment",
-    "computer-lab-unverified.pdf": "payment",
-}
 PAYBACK = "lab-adapter-reimbursement.pdf"
+EXTRA_SCHOOL_PAYBACKS = {
+    "reimbursement-lab-safety.pdf": SARA.email,
+    "reimbursement-network-supplies.pdf": ALI.email,
+    "reimbursement-exam-packets.pdf": HINA.email,
+    "reimbursement-classroom-hardware.pdf": ALI.email,
+    "reimbursement-training-materials.pdf": SARA.email,
+    "reimbursement-first-aid.pdf": HINA.email,
+}
 TO_CHECK = ("science-total-mismatch.pdf", "electrical-total-edited.pdf")
+SCHOOL_UPLOADS = {
+    **dict.fromkeys(
+        (*SAVED_TO, *TO_CHECK, PAYBACK, *EXTRA_SCHOOL_PAYBACKS, "projector-service.pdf"),
+        "receipt",
+    ),
+    **dict.fromkeys((*PROOFS, "computer-lab-paid.pdf", "computer-lab-unverified.pdf"), "payment"),
+}
 # Made up for this data. A sample company never fetches real rates.
 RATE = "281.5"
 RATE_SOURCE = "Sample data"
@@ -237,7 +248,7 @@ def ready(scenario: SampleScenario) -> bool:
             *(data.check_dir / name for name in (*data.to_check, *data.proofs, data.payback)),
         )
     ) and (
-        (SCHOOL / "answers.json").is_file()
+        all((SCHOOL / name).is_file() for name in ("answers.json", *EXTRA_SCHOOL_PAYBACKS))
         if scenario is SampleScenario.SCHOOL
         else ANSWERS.is_dir()
     )
@@ -248,12 +259,21 @@ def receipts(scenario: SampleScenario = SampleScenario.SCHOOL) -> list[Path]:
     return [data.receipt_dir / name for name in sorted(data.saved_to)]
 
 
-def demo_upload(file_name: str, kind: str, sha256: str) -> bool:
-    """An exact bundled demo file can use its prepared reading in a sample company."""
-    if DEMO_UPLOADS.get(file_name) != kind:
-        return False
+def school_upload(file_name: str, kind: str, sha256: str) -> bytes | None:
+    """Recognize bundled files, including copies from older Windows checkouts."""
+    if SCHOOL_UPLOADS.get(file_name) != kind:
+        return None
     path = SCHOOL / file_name
-    return path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == sha256
+    if not path.is_file():
+        return None
+    # Older Git checkouts converted these generated text-only PDFs to CRLF and broke their offsets.
+    content = path.read_bytes().replace(b"\r\n", b"\n")
+    if sha256 in {
+        hashlib.sha256(content).hexdigest(),
+        hashlib.sha256(content.replace(b"\n", b"\r\n")).hexdigest(),
+    }:
+        return content
+    return None
 
 
 @dataclass(frozen=True)
@@ -337,30 +357,100 @@ def build(
 
 
 def complete_school(
-    session: Session, sessions: sessionmaker[Session], storage: Storage, made: Made
+    session: Session,
+    sessions: sessionmaker[Session],
+    storage: Storage,
+    made: Made,
+    uploaded_paths: list[str],
 ) -> None:
     """Read and save the school demo before its organization can be shown to anyone."""
     from app.simple import Simple
 
     owner = _owner(session, made)
-    documents = DocumentRepository(session, made.org_id)
     for document_id, path in made.unread:
-        work = _replay(sessions, storage, path.name)
-        reader = ReadDocument(work, made.org_id, document_id, 1, setup_session=session)
-        reader.run(content=path.read_bytes())
-        document = documents.get(document_id)
-        if document is None or document.status not in ("ready", "needs_check"):
-            raise SampleSetupError(f"Couldn't read {path.name}")
+        _read_school_document(owner, sessions, storage, document_id, path)
 
     for document_id, path in made.unread:
         if path.name in made.data.saved_to and not _save(owner, made, document_id, path.name):
             raise SampleSetupError(f"Couldn't save {path.name}")
     _invoices(owner, made)
     _payback(owner, made)
+    add_school_paybacks(owner, sessions, storage, uploaded_paths)
 
     december = Simple(owner).counted(date(2026, 12, 1), date(2027, 1, 1))
     if sum(line.amount_minor for line in december) != SCHOOL_STARTING_SPEND_MINOR:
         raise SampleSetupError("The saved school expenses don't add up to the starting total")
+
+
+def _read_school_document(
+    caller: OrgCaller,
+    sessions: sessionmaker[Session],
+    storage: Storage,
+    document_id: UUID,
+    path: Path,
+) -> None:
+    work = recorded_work(sessions, storage, path.name)
+    reader = ReadDocument(work, caller.org_id, document_id, 1, setup_session=caller.session)
+    reader.run(content=path.read_bytes())
+    document = DocumentRepository(caller.session, caller.org_id).get(document_id)
+    if document is None or document.status not in ("ready", "needs_check"):
+        raise SampleSetupError(f"Couldn't read {path.name}")
+
+
+def is_school(caller: OrgCaller) -> bool:
+    if not caller.is_sample:
+        return False
+    org = OrganizationRepository(caller.session).current(caller.org_id)
+    return org is not None and org.name == NAME
+
+
+def missing_school_paybacks(caller: OrgCaller) -> tuple[str, ...]:
+    existing = set(
+        caller.session.scalars(
+            select(Document.file_name).where(
+                Document.org_id == caller.org_id,
+                Document.source == SOURCE,
+                Document.file_name.in_(tuple(EXTRA_SCHOOL_PAYBACKS)),
+            )
+        )
+    )
+    return tuple(name for name in EXTRA_SCHOOL_PAYBACKS if name not in existing)
+
+
+def add_school_paybacks(
+    owner: OrgCaller, sessions: sessionmaker[Session], storage: Storage, uploaded_paths: list[str]
+) -> None:
+    """Create the missing claims without resetting the school or approving any costs."""
+    from app.paybacks import Paybacks
+
+    session = owner.session
+    lock(session, "school-paybacks", owner.org_id)
+    missing = missing_school_paybacks(owner)
+    if not missing:
+        return
+    staff = {
+        user.email: Person(user.id, user.name, user.email)
+        for user in session.scalars(
+            select(User)
+            .join(Membership, Membership.user_id == User.id)
+            .where(
+                Membership.org_id == owner.org_id,
+                User.email.in_(set(EXTRA_SCHOOL_PAYBACKS.values())),
+            )
+        )
+    }
+    try:
+        with session.begin_nested():
+            for name in missing:
+                person = staff.get(EXTRA_SCHOOL_PAYBACKS[name])
+                claimant = replace(owner, user=person, role=Role.MEMBER) if person else owner
+                act_as(session, user_id=claimant.user.id, org_id=owner.org_id)
+                path = SCHOOL / name
+                document_id, _ = _document(claimant, storage, path, uploaded_paths=uploaded_paths)
+                _read_school_document(claimant, sessions, storage, document_id, path)
+                Paybacks(claimant).ask(document_id)
+    finally:
+        act_as(session, user_id=owner.user.id, org_id=owner.org_id)
 
 
 def read(sessions: sessionmaker[Session], storage: Storage, made: Made) -> None:
@@ -457,7 +547,7 @@ def read_one(
     attempt: int,
 ) -> None:
     """Read a sample receipt from its fixtures, including retries in older sample companies."""
-    ReadDocument(_replay(sessions, storage, file_name), org_id, document_id, attempt).run()
+    ReadDocument(recorded_work(sessions, storage, file_name), org_id, document_id, attempt).run()
 
 
 def _projects(owner: OrgCaller, projects: tuple[SampleProject, ...]) -> dict[str, UUID]:
@@ -582,7 +672,7 @@ def _document(
     return document.id, path
 
 
-def _replay(sessions: sessionmaker[Session], storage: Storage, file_name: str) -> Work:
+def recorded_work(sessions: sessionmaker[Session], storage: Storage, file_name: str) -> Work:
     """Replay the school fixtures or the recorded answers for an older sample company."""
     fixtures = SCHOOL / "answers.json"
     school = json.loads(fixtures.read_text(encoding="utf-8")) if fixtures.is_file() else {}

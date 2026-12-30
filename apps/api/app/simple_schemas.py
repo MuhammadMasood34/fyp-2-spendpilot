@@ -38,6 +38,7 @@ class ReceiptRow(BaseModel):
     projects: list[Share]
     note: Note | None
     added_by: str | None
+    reading_delayed: bool = False
 
 
 class ReceiptList(BaseModel):
@@ -159,6 +160,8 @@ class ReceiptView(BaseModel):
     locked: str | None = None
     """Why a saved receipt can't be changed: its cost is on an issued invoice."""
     can_read_again: bool = False
+    reading_delayed: bool = False
+    can_retry_reading: bool = False
 
 
 class ShareIn(Input):
@@ -456,6 +459,7 @@ class PaybackOut(BaseModel):
 class PaybacksOut(BaseModel):
     paybacks: list[PaybackOut]
     can_decide: bool
+    can_add_sample_claims: bool = False
     transfers: list[BankRow] = []
     """For an owner: bank payments with nothing on them, that could be the transfer."""
 

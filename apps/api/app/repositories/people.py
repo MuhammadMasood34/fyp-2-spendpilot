@@ -163,7 +163,7 @@ class OrganizationRepository:
     def belonging_to(
         self, user_id: UUID, *, sample_login: bool = False
     ) -> Sequence[tuple[Organization, str]]:
-        """Each sample company that was reset stays, but only the newest of each name is listed.
+        """List memberships, hiding older copies of samples this person owns.
 
         A sample login sees only the newest sample company it was added to.
         """
@@ -183,7 +183,9 @@ class OrganizationRepository:
         for org in sorted(samples, key=lambda org: (org.created_at, -org.id.int), reverse=True):
             newest.setdefault(org.name, org)
         return [
-            (org, role) for org, role in found if not org.is_sample or newest.get(org.name) == org
+            (org, role)
+            for org, role in found
+            if not org.is_sample or role != "owner" or newest.get(org.name) == org
         ]
 
     def newest_sample(self, user_id: UUID, name: str) -> UUID | None:

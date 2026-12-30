@@ -17,20 +17,21 @@ from app.domain.checks import FIELDS
 from app.domain.duplicates import DuplicateReason
 from app.domain.money import Currency, SignedMoney
 from app.errors import ApiError, not_found
-from app.jobs import Waiting, waiting
+from app.jobs import waiting
 from app.models import Document, DocumentEvent
 from app.payments import add_proof
-from app.reading.job import page_path
+from app.reading.job import ReadDocument, page_path
 from app.reading.prepare import MAX_BYTES, PDF, UnusableFile, inspect
 from app.receipts import READ_AGAIN, ReceiptBook
 from app.repositories.receipts import (
+    BEING_READ,
     OPEN,
     DocumentRepository,
     EventRepository,
     InboxRow,
     ProjectNameRepository,
 )
-from app.repositories.tenant import database_now, lock
+from app.repositories.tenant import lock
 from app.review import receipt_match, receipt_out
 from app.routers.bank import bank_of
 from app.schemas import (
@@ -223,8 +224,10 @@ def create_document(
         ) from None
     except StorageError:
         raise _unavailable() from None
+    sha256 = hashlib.sha256(content).hexdigest()
+    demo = sample.school_upload(body.file_name, body.kind, sha256) if caller.is_sample else None
     try:
-        facts = inspect(content)
+        facts = inspect(content if demo is None else demo)
     except UnusableFile as problem:
         storage.delete([path])
         raise ApiError(422, problem.code, problem.message) from None
@@ -238,7 +241,6 @@ def create_document(
     if body.project_id is not None and projects.name(body.project_id, active_only=True) is None:
         raise ApiError(422, "unknown_project", "Choose one of the projects.", "project_id")
 
-    sha256 = hashlib.sha256(content).hexdigest()
     lock(caller.session, "document", caller.org_id, sha256)
     existing = _documents(caller).by_sha256(sha256)
     if existing is not None:
@@ -252,12 +254,11 @@ def create_document(
         )
 
     _check_hourly_limit(caller)
-    demo = caller.is_sample and sample.demo_upload(body.file_name, body.kind, sha256)
     document = _documents(caller).add(
         Document(
             storage_path=path,
             sha256=sha256,
-            source=sample.SOURCE if demo else "upload",
+            source=sample.SOURCE if demo is not None else "upload",
             uploaded_by=caller.user.id,
             status="uploaded",
             file_name=mask_card_numbers(body.file_name)[:200],
@@ -271,10 +272,11 @@ def create_document(
     _record(caller, "document.added", document)
     if body.kind == "payment" and body.project_id is not None:
         add_proof(caller, document, body.project_id)
-    _again(caller, request, later, document, attempt=1)
+    _again(caller, request, later, document, attempt=1, demo=demo)
+    row = _documents(caller).row(document.id) if demo is not None else None
     return DocumentAdded(
         result="added",
-        document=DocumentRow(**_row(InboxRow(document, None, None, None, None), caller)),
+        document=DocumentRow(**_row(row or InboxRow(document, None, None, None, None), caller)),
     )
 
 
@@ -298,16 +300,8 @@ def get_document_events(document_id: UUID, caller: OrgCallerDep) -> Progress:
 
 
 def _wait(caller: OrgCaller, document: Document) -> dict[str, bool]:
-    wait = _waited(caller, document)
+    wait = waiting(caller.session, document)
     return {"slow": wait.slow(document.status), "reader_running": wait.reader_running}
-
-
-def _waited(caller: OrgCaller, document: Document) -> Waiting:
-    """A sample receipt has no job: it is read from recorded answers just after it is added."""
-    if document.source == sample.SOURCE and document.status == "uploaded":
-        age = database_now(caller.session) - document.created_at
-        return Waiting(seconds=int(age.total_seconds()), reader_running=True)
-    return waiting(caller.session, document.id, document.status)
 
 
 @router.get("/{document_id}/file")
@@ -337,32 +331,51 @@ def retry_document(
 
     A sample receipt is read again from its recorded answers, never by a model.
     """
+    if caller.is_sample:
+        # Match readers' lock order before a prepared reading runs in this transaction.
+        ReceiptBook(caller.session, caller.org_id, caller.user.id).take_turns()
     document = _for_update(caller, document_id)
-    if document.status == "uploaded":
-        wait = _waited(caller, document)
+    if document.status in BEING_READ:
+        wait = waiting(caller.session, document)
         if not wait.slow(document.status):
             raise ApiError(409, "not_slow", "This receipt is still in the queue. Give it a moment.")
-        if wait.seconds is not None and document.source != sample.SOURCE:
-            # Its job is still queued: another would only read it twice once a worker is free.
+        if wait.queued:
             return document_out(caller, document.id)
-        _record(caller, "document.retried", document, audit.snapshot(document))
-        attempt = EventRepository(caller.session, caller.org_id).latest_attempt(document.id) + 1
-        _again(caller, request, later, document, attempt)
-        return document_out(caller, document.id)
-    if document.status not in ("failed", "rejected"):
+    elif document.status not in ("failed", "rejected"):
         raise ApiError(409, "not_failed", "This receipt isn't waiting for another try.")
     before = audit.snapshot(document)
     document.status, document.failure_reason = "uploaded", None
     caller.session.flush()
     _record(caller, "document.retried", document, before)
     attempt = EventRepository(caller.session, caller.org_id).latest_attempt(document.id) + 1
-    _again(caller, request, later, document, attempt)
+    demo = (
+        sample.school_upload(document.file_name, document.kind, document.sha256)
+        if caller.is_sample
+        else None
+    )
+    _again(caller, request, later, document, attempt, demo=demo)
     return document_out(caller, document.id)
 
 
 def _again(
-    caller: OrgCaller, request: Request, later: BackgroundTasks, document: Document, attempt: int
+    caller: OrgCaller,
+    request: Request,
+    later: BackgroundTasks,
+    document: Document,
+    attempt: int,
+    *,
+    demo: bytes | None,
 ) -> None:
+    if demo is not None:
+        document.source = sample.SOURCE
+        work = sample.recorded_work(
+            request.app.state.sessions, _storage(request), document.file_name
+        )
+        reader = ReadDocument(
+            work, caller.org_id, document.id, attempt, setup_session=caller.session
+        )
+        reader.run(content=demo)
+        return
     if document.source != sample.SOURCE:
         _start(caller, request, document, attempt=attempt)
         return

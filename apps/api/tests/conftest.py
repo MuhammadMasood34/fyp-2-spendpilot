@@ -238,8 +238,7 @@ def signer() -> Iterator[Signer]:
     made.server.server_close()
 
 
-@pytest.fixture(scope="session")
-def api(urls: Urls, signer: Signer) -> Iterator[TestClient]:
+def make_api_client(urls: Urls, signer: Signer) -> TestClient:
     settings = Settings(
         _env_file=None,
         database_url=SecretStr(urls.app),
@@ -249,7 +248,12 @@ def api(urls: Urls, signer: Signer) -> Iterator[TestClient]:
         # Tests never call the rate service. A test that needs rates gives the app a fake source.
         fx_rates_url="",
     )
-    with TestClient(create_app(settings)) as client:
+    return TestClient(create_app(settings))
+
+
+@pytest.fixture(scope="session")
+def api(urls: Urls, signer: Signer) -> Iterator[TestClient]:
+    with make_api_client(urls, signer) as client:
         yield client
 
 

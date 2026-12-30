@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { InviteDialog } from "@/components/team/invite-dialog";
-import { useAddDepartment, useDepartments, usePlaceMember } from "@/lib/approvals";
+import { useAddDepartment, useDepartments, usePlaceMember, useSetDepartmentHead } from "@/lib/approvals";
 import { messageOf } from "@/lib/api/errors";
 import { useTeam } from "@/lib/simple";
 import { day, Failed, Head, Loading, useSay } from "./kit";
@@ -114,6 +114,7 @@ function DepartmentList() {
   const departments = useDepartments();
   const add = useAddDepartment();
   const place = usePlaceMember();
+  const head = useSetDepartmentHead();
   const say = useSay();
   const [name, setName] = useState("");
   if (departments.isPending)
@@ -130,12 +131,14 @@ function DepartmentList() {
         <Failed error={departments.error} retry={() => departments.refetch()} />
       </section>
     );
-  const { departments: units, people, can_change: canChange } = departments.data;
+  const { departments: units, people, can_change: canChange, can_set_heads: canSetHeads } = departments.data;
   return (
     <section>
       <h2>Departments</h2>
       <p className="g" style={{ marginBottom: 8 }}>
-        A request sent to a department reaches everyone in it. The first to act decides.
+        {canSetHeads
+          ? "Send to a whole department or choose its head by name in Approvals."
+          : "Send to a whole department or choose a teammate by name in Approvals."}
       </p>
       {canChange ? (
         <form
@@ -197,6 +200,30 @@ function DepartmentList() {
         </div>
       ))}
       {place.isError ? <p className="err">{messageOf(place.error)}</p> : null}
+      {canSetHeads && units.length ? <h3 style={{ marginTop: 18 }}>Department heads</h3> : null}
+      {canSetHeads ? units.map((unit) => {
+        const members = people.filter((person) => person.department_id === unit.id);
+        return (
+          <label className="row wr" key={unit.id}>
+            <span className="t">Head of {unit.name}</span>
+            <select
+              value={unit.head_user_id ?? ""}
+              disabled={head.isPending || place.isPending || members.length === 0}
+              onChange={(event) => head.mutate(
+                { departmentId: unit.id, userId: event.target.value || null },
+                { onSuccess: () => say(`Updated the head of ${unit.name}`) },
+              )}
+              style={{ width: "auto", minWidth: 180 }}
+            >
+              <option value="">No head assigned</option>
+              {members.map((person) => (
+                <option key={person.user_id} value={person.user_id}>{person.name}</option>
+              ))}
+            </select>
+          </label>
+        );
+      }) : null}
+      {head.isError ? <p className="err">{messageOf(head.error)}</p> : null}
     </section>
   );
 }

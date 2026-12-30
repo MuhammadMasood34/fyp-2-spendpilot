@@ -237,6 +237,52 @@ def main() -> None:
         ),
     ):
         answers[name] = proof(name, sender, on, value, ref, purpose)
+    reimbursements = (
+        (
+            "reimbursement-lab-safety.pdf",
+            "Karachi Lab Safety",
+            "2026-12-14",
+            "Safety goggles and gloves for the science lab",
+            4_800,
+        ),
+        (
+            "reimbursement-network-supplies.pdf",
+            "Gulshan Network Supply",
+            "2026-12-15",
+            "Cat6 patch leads for the computer lab",
+            2_750,
+        ),
+        (
+            "reimbursement-exam-packets.pdf",
+            "Campus Print Studio",
+            "2026-12-16",
+            "Exam packet binding and security envelopes",
+            3_450,
+        ),
+        (
+            "reimbursement-classroom-hardware.pdf",
+            "NIPA Hardware Mart",
+            "2026-12-17",
+            "Classroom door latches and hinges",
+            3_920,
+        ),
+        (
+            "reimbursement-training-materials.pdf",
+            "Gulshan Learning Press",
+            "2026-12-18",
+            "Teacher training workbooks",
+            6_250,
+        ),
+        (
+            "reimbursement-first-aid.pdf",
+            "Gulshan Medical Supply",
+            "2026-12-19",
+            "First-aid cabinet supplies",
+            5_160,
+        ),
+    )
+    for number, (name, *row) in enumerate(reimbursements, 13):
+        answers[name] = receipt(name, number, *row, cash=True)
     (HERE / "answers.json").write_text(json.dumps(answers, indent=2) + "\n", encoding="utf-8")
 
 

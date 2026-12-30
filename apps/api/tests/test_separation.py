@@ -322,6 +322,7 @@ ORG_ENDPOINTS = [
     ("POST", "/v1/money-finder/dismiss", {"key": "x"}),
     ("POST", "/v1/money-finder/restore", {"key": "x"}),
     ("POST", "/v1/sample/reset", None),
+    ("POST", "/v1/sample/reimbursements", None),
     ("GET", "/v1/home", None),
     ("GET", "/v1/bank-check", None),
     ("GET", "/v1/project-costs", None),
@@ -728,12 +729,14 @@ def test_the_first_lock_holds_without_the_second(urls: Urls, a: Person, b: Targe
 APPROVAL_ENDPOINTS = [
     ("GET", "/v1/departments", None),
     ("POST", "/v1/departments", {"name": "Planted"}),
+    ("PUT", "/v1/departments/{department}/head", {"user_id": "{user}"}),
     ("PUT", "/v1/members/{user}/department", {"department_id": None}),
     ("GET", "/v1/approvals", None),
     ("GET", "/v1/approval-links", None),
     ("POST", "/v1/approvals", {"title": "x", "kind": "other", "to_department_id": "{department}"}),
     ("GET", "/v1/approvals/{request}", None),
     ("GET", "/v1/approvals/{request}/file", None),
+    ("GET", "/v1/approvals/{request}/receipt-file", None),
     ("POST", "/v1/approvals/{request}/approve", {"version": 1}),
     (
         "POST",
