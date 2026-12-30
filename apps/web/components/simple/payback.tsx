@@ -4,8 +4,11 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { messageOf } from "@/lib/api/errors";
 import { useProjects } from "@/lib/queries";
-import { useAskPayback, usePaybackAction, usePaybacks, type BankRow, type Payback, type ReceiptView } from "@/lib/simple";
-import { day, Dialog, Failed, projectColor, rs, useSay } from "./kit";
+import {
+  useAddSampleClaims, useAskPayback, usePaybackAction, usePaybacks,
+  type BankRow, type Payback, type ReceiptView,
+} from "@/lib/simple";
+import { day, Dialog, Failed, Head, Loading, projectColor, rs, useSay } from "./kit";
 import { byProject } from "./order";
 
 const STATE: Record<Payback["state"], [string, string]> = {
@@ -23,7 +26,8 @@ export function PaybackButton({ view }: { view: ReceiptView }) {
     const [tone, words] = STATE[view.payback];
     return (
       <p className="g" style={{ marginTop: 10 }}>
-        Paid with your own money: <span className={`tag ${tone}`}>{words}</span>
+        <Link className="lk" href="/reimbursements">Reimbursement</Link>{" "}
+        <span className={`tag ${tone}`}>{words}</span>
       </p>
     );
   }
@@ -46,30 +50,47 @@ export function PaybackButton({ view }: { view: ReceiptView }) {
   );
 }
 
-/** On Receipts: everyone's requests for an owner, your own for a member. Hidden when empty. */
-export function PaybackSection() {
+export function ReimbursementsScreen() {
   const list = usePaybacks();
+  const addSampleClaims = useAddSampleClaims();
   const [approving, setApproving] = useState<Payback | null>(null);
   const [declining, setDeclining] = useState<Payback | null>(null);
   const [paying, setPaying] = useState<Payback | null>(null);
-  if (list.isPending) return null;
+  if (list.isPending)
+    return (
+      <>
+        <Head title="Reimbursements" />
+        <Loading />
+      </>
+    );
   if (list.isError)
     return (
-      <section>
-        <h2>Pay back the team</h2>
+      <>
+        <Head title="Reimbursements" />
         <Failed error={list.error} retry={() => list.refetch()} />
-      </section>
+      </>
     );
   const { paybacks, can_decide, transfers } = list.data;
-  if (paybacks.length === 0) return null;
   return (
-    <section>
-      <h2>Pay back the team</h2>
-      <p className="g" style={{ marginBottom: 8 }}>
-        {can_decide
+    <>
+      <Head
+        title="Reimbursements"
+        lead={can_decide
           ? "Receipts people paid with their own money. They count once, when you approve them."
           : "Your receipts paid with your own money. An owner approves them."}
-      </p>
+        action={list.data.can_add_sample_claims ? (
+          <button className="btn" disabled={addSampleClaims.isPending} onClick={() => addSampleClaims.mutate()}>
+            {addSampleClaims.isPending ? "Adding sample claims…" : "Add sample claims"}
+          </button>
+        ) : null}
+      />
+      {addSampleClaims.isError ? <p className="err" role="alert">{messageOf(addSampleClaims.error)}</p> : null}
+      {paybacks.length === 0 ? (
+        <p className="g">
+          No requests yet. Open a <Link className="lk" href="/receipts">receipt</Link> and choose
+          {" "}“I paid with my own money” to request a reimbursement.
+        </p>
+      ) : null}
       {paybacks.map((item) => {
         const [tone, words] = STATE[item.state];
         return (
@@ -111,7 +132,7 @@ export function PaybackSection() {
       {approving ? <Approve item={approving} onClose={() => setApproving(null)} /> : null}
       {declining ? <Decline item={declining} onClose={() => setDeclining(null)} /> : null}
       {paying ? <PaidBack item={paying} transfers={transfers} onClose={() => setPaying(null)} /> : null}
-    </section>
+    </>
   );
 }
 

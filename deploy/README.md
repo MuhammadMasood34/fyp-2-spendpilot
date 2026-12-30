@@ -87,16 +87,46 @@ dc config --quiet
 dc build api web
 dc run --rm release alembic current
 dc run --rm release alembic heads
+```
+
+If the database is behind the packaged revision, verify the database target and take a backup. Then run `dc run --rm release alembic upgrade head` before the setup check. Revision `0013` adds Approvals and `0014` adds department heads. [Supabase database backups](https://supabase.com/docs/guides/platform/backups)
+
+Once the revisions match, run:
+
+```bash
 dc run --rm release
 dc up -d --no-build --wait
 dc ps
 dc logs --tail=50 caddy api worker
 ```
 
-If the database is behind the packaged revision, verify the database target and [take a backup](https://supabase.com/docs/guides/platform/backups). Then run `dc run --rm release alembic upgrade head` before the setup check. This checkout expects revision `0007`.
-
 From Windows, open `https://YOUR_EC2_PUBLIC_IPV4/sign-in`. Confirm the certificate is trusted, sign in with an approved account, open the sample company, and open a sample receipt. Confirm an unapproved account is denied. Check that the API and web services are healthy and the worker logs show `Worker ready`. Recorded example receipts can be replayed without calling OpenAI. Live receipt reading uses OpenAI billing. Caddy renews the IP certificate using the Let's Encrypt `shortlived` profile. [Let’s Encrypt IP certificates](https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability)
 
 If your local receipt worker uses the same Supabase database, stop the local worker once EC2 reports `Worker ready` so EC2 handles new receipt jobs.
 
 Use `dc logs -f api worker caddy` to follow logs, `dc restart api worker web caddy` to restart the services, and `dc up -d --force-recreate --no-deps api` after editing the allowlist. Check the public IPv4 address after stopping and starting EC2. If it changes, update `PUBLIC_IPV4` and `SPENDPILOT_ORIGIN`, rebuild the web image, and recreate the API, web, and Caddy services before sharing the new link. [EC2 stop and start behavior](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/Stop_Start.html)
+
+## Update the existing AWS demo
+
+Use `MuhammadMasood34/fyp-2-spendpilot` as the AWS source. Submit production changes to that repo’s `main` so team changes reach the branch used for releases. Keep the deployment credentials in the EC2 configuration directory.
+
+Open EC2 Instance Connect and clone each release into a fresh directory. Record the commit and keep the previous release directory available.
+
+```bash
+mkdir -p "$HOME/spendpilot-releases"
+release=$(mktemp -d "$HOME/spendpilot-releases/release.XXXXXX")
+git clone --single-branch --branch main \
+  https://github.com/MuhammadMasood34/fyp-2-spendpilot.git "$release" &&
+cd "$release" &&
+git rev-parse --short HEAD
+```
+
+From the new directory, define `dc` and run the build and revision checks above. If the revisions differ, finish the backup and migration before running the setup check and starting the release. Then sign in and check that **Approvals** opens successfully.
+
+## Rehearse school approvals with four real accounts
+
+1. Confirm the four people each have a Supabase email/password account. Add their four Supabase Auth user IDs to `$HOME/.config/spendpilot/approved-user-ids.txt`, preserving its existing entries, then use `dc up -d --force-recreate --no-deps api` to load the updated file.
+2. One presenter opens **The Horizon School (sample)** and owns it. Complete any reset before adding the team because Reset creates a fresh sample workspace. The owner chooses **Team → Invite someone** for each of the other three people. Each person accepts their own link while signed in with the matching email and selects the shared school from their company menu.
+3. In **Team → Departments**, put the four people in HR, Logistics, IT and Finance. Under **Department heads**, select the intended person in each department. Everyone can sign in from their own device or separate browser profile. The shared fictional sample-login password is optional and can be left unset for this demo.
+4. As the sender, upload a sample PDF through **Receipts**, then choose **Approvals → New request → Document → Link a receipt or invoice**. Pick the uploaded receipt, choose the person marked **Head of Logistics**, and send. A file uploaded directly through the request also works.
+5. As the reviewer, open **Approvals → Waiting for me**, open the linked receipt, and approve. Back in the sender’s **Sent by me**, check that it changes to **Approved** and shows who acted. Repeat with a fresh request and **Reject** to demonstrate the reason and timeline.

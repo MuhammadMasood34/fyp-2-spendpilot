@@ -274,10 +274,15 @@ class SimpleRepository:
         ).all()
         return {receipt_id: charge for receipt_id, charge in rows}
 
-    def history(self, limit: int = 60) -> Sequence[AuditEvent]:
+    def history(self, actions: Collection[str], limit: int = 100) -> Sequence[AuditEvent]:
+        """Apply the Team History filters before limiting the recent events."""
         return self._session.scalars(
             select(AuditEvent)
-            .where(AuditEvent.org_id == self._org_id)
+            .where(
+                AuditEvent.org_id == self._org_id,
+                AuditEvent.actor_id.is_not(None),
+                AuditEvent.action.in_(actions),
+            )
             .order_by(AuditEvent.created_at.desc(), AuditEvent.id)
             .limit(limit)
         ).all()

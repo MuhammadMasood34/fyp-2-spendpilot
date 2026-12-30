@@ -398,7 +398,7 @@ def test_some_columns_can_never_change(urls: Urls) -> None:
         assert dict(rows.fetchall()) == {
             "accounts": "holder_user_id last4 name version",
             "split_sets": "is_current",
-            "memberships": "department_id",
+            "memberships": "department_id is_department_head",
             "departments": "name version",
             # Who made it, what it asks and its steps never change.
             "approval_requests": "decided_at decided_by reason state to_department_id "

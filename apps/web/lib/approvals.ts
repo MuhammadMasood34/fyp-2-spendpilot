@@ -63,13 +63,28 @@ export function usePlaceMember() {
   });
 }
 
+export function useSetDepartmentHead() {
+  const { header } = useHeader();
+  const refresh = useRefreshApprovals();
+  return useMutation({
+    mutationFn: ({ departmentId, userId }: { departmentId: string; userId: string | null }) =>
+      send(
+        api.PUT("/v1/departments/{department_id}/head", {
+          params: { header, path: { department_id: departmentId } },
+          body: { user_id: userId },
+        }),
+      ),
+    onSuccess: () => refresh(),
+  });
+}
+
 /** Waiting for me, and sent by me. Also gives the count beside Approvals in the menu. */
-export function useApprovals() {
+export function useApprovals(live = false) {
   const { id, header } = useHeader();
   return useQuery({
     queryKey: approvalsKey(id),
     queryFn: ({ signal }) => send(api.GET("/v1/approvals", { signal, params: { header } })),
-    refetchInterval: 60_000,
+    refetchInterval: live ? 5_000 : 60_000,
   });
 }
 
@@ -80,6 +95,7 @@ export function useApproval(requestId: string) {
     queryFn: ({ signal }) =>
       send(api.GET("/v1/approvals/{request_id}", { signal, params: { header, path: { request_id: requestId } } })),
     retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
+    refetchInterval: (query) => (query.state.data?.state === "waiting" ? 5_000 : false),
   });
 }
 
@@ -94,8 +110,10 @@ export function useLinkChoices(enabled: boolean) {
 
 export function useApprovalFile() {
   const { header } = useHeader();
-  return (requestId: string) =>
-    send(api.GET("/v1/approvals/{request_id}/file", { params: { header, path: { request_id: requestId } } }));
+  return (requestId: string, receipt = false) => {
+    const path = receipt ? "/v1/approvals/{request_id}/receipt-file" : "/v1/approvals/{request_id}/file";
+    return send(api.GET(path, { params: { header, path: { request_id: requestId } } }));
+  };
 }
 
 const FILE_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"];

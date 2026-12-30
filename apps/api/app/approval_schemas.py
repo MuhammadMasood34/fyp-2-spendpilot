@@ -29,10 +29,15 @@ class PlaceIn(Input):
     department_id: UUID | None
 
 
+class DepartmentHeadIn(Input):
+    user_id: UUID | None
+
+
 class DepartmentOut(BaseModel):
     id: UUID
     name: str
     people: list[str]
+    head_user_id: UUID | None = None
 
 
 class TeammateOut(BaseModel):
@@ -48,6 +53,7 @@ class DepartmentsOut(BaseModel):
     departments: list[DepartmentOut]
     people: list[TeammateOut]
     can_change: bool
+    can_set_heads: bool = False
 
 
 class Target(Input):
@@ -124,6 +130,7 @@ class LinkOut(BaseModel):
     kind: Literal["receipt", "invoice"]
     id: UUID
     label: str
+    receipt_access: Literal["review", "file"] | None = None
 
 
 class RequestRow(BaseModel):

@@ -8,6 +8,7 @@ from app.approval_desk import ApprovalDesk, Attachment
 from app.approval_schemas import (
     ApprovalsOut,
     ApproveIn,
+    DepartmentHeadIn,
     DepartmentIn,
     DepartmentsOut,
     FileLink,
@@ -42,6 +43,13 @@ def create_department(body: DepartmentIn, caller: OwnerDep) -> DepartmentsOut:
 @router.put("/members/{user_id}/department")
 def place_member(user_id: UUID, body: PlaceIn, caller: OwnerDep) -> DepartmentsOut:
     return ApprovalDesk(caller).place(user_id, body.department_id)
+
+
+@router.put("/departments/{department_id}/head")
+def set_department_head(
+    department_id: UUID, body: DepartmentHeadIn, caller: OwnerDep
+) -> DepartmentsOut:
+    return ApprovalDesk(caller).set_head(department_id, body.user_id)
 
 
 @router.get("/approvals")
@@ -86,7 +94,15 @@ def get_approval(request_id: UUID, caller: OrgCallerDep) -> RequestOut:
 
 @router.get("/approvals/{request_id}/file")
 def get_approval_file(request_id: UUID, caller: OrgCallerDep, request: Request) -> FileLink:
-    path = ApprovalDesk(caller).file_path(request_id)
+    return _file(request, ApprovalDesk(caller).file_path(request_id))
+
+
+@router.get("/approvals/{request_id}/receipt-file")
+def get_approval_receipt_file(request_id: UUID, caller: OrgCallerDep, request: Request) -> FileLink:
+    return _file(request, ApprovalDesk(caller).receipt_file_path(request_id))
+
+
+def _file(request: Request, path: str) -> FileLink:
     try:
         (url,) = _storage(request).view_links([path])
     except FileMissing:

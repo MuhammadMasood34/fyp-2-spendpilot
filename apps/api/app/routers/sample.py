@@ -13,11 +13,13 @@ from app.context import CallerDep, OwnerDep
 from app.db import act_as
 from app.errors import ApiError
 from app.models import Organization
+from app.paybacks import Paybacks
 from app.repositories.people import OrganizationRepository, Person
 from app.repositories.tenant import database_now, lock
 from app.routers.people import organization_out
 from app.sample_people import SignIns, refuse_sample_login
 from app.schemas import OrganizationOut, Role
+from app.simple_schemas import PaybacksOut
 from app.storage import Storage, StorageError
 
 router = APIRouter(prefix="/sample", tags=["sample"])
@@ -86,6 +88,28 @@ def reset_sample(caller: OwnerDep, request: Request, later: BackgroundTasks) -> 
     return _out(caller.session, made)
 
 
+@router.post("/reimbursements")
+def add_sample_reimbursements(caller: OwnerDep, request: Request) -> PaybacksOut:
+    """Add missing reimbursement examples to the current Horizon School sample."""
+    if not sample.is_school(caller):
+        raise ApiError(403, "not_sample_school", "Open The Horizon School sample to add examples.")
+    if not sample.ready(sample.SampleScenario.SCHOOL):
+        raise ApiError(503, "sample_unavailable", "The sample receipts aren't available here.")
+    storage: Storage = request.app.state.storage
+    uploaded_paths: list[str] = []
+    try:
+        sample.add_school_paybacks(caller, request.app.state.sessions, storage, uploaded_paths)
+        return Paybacks(caller).list()
+    except Exception as error:
+        if uploaded_paths:
+            storage.delete(uploaded_paths)
+        where = "".join(traceback.format_tb(error.__traceback__))
+        logger.warning("Sample reimbursements failed with %s\n%s", type(error).__name__, where)
+        raise ApiError(
+            503, "sample_setup_failed", "Couldn't add the sample reimbursements. Try again."
+        ) from None
+
+
 def _build(
     session: Session,
     person: Person,
@@ -108,8 +132,8 @@ def _build(
         made = sample.build(
             session, storage, person, scenario, logins, uploaded_paths=uploaded_paths
         )
-        if school:
-            sample.complete_school(session, sessions, storage, made)
+        if uploaded_paths is not None:
+            sample.complete_school(session, sessions, storage, made, uploaded_paths)
         else:
             later.add_task(sample.read, sessions, storage, made)
     except Exception as error:

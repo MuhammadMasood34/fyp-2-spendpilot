@@ -4,7 +4,6 @@ import { useReceiptList } from "@/lib/simple";
 import { EmailReceipts } from "./email-in";
 import { ExportData } from "./export";
 import { Failed, Head, Loading, ReceiptLine } from "./kit";
-import { PaybackSection } from "./payback";
 import { AddReceipt } from "./shell";
 
 export function ReceiptsScreen() {
@@ -38,7 +37,6 @@ export function ReceiptsScreen() {
               ))}
             </section>
           ) : null}
-          <PaybackSection />
           <section>
             <h2>
               Saved {list.data.saved.length ? <span className="count">{list.data.saved.length}</span> : null}

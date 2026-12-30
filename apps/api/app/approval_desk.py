@@ -5,13 +5,13 @@ sending it on for another layer), sends it to someone else, or rejects it with a
 is sent to a department, every member sees it and the first to act decides. Nobody approves their
 own request, and a finished request never changes again (the database refuses it too).
 
-An approval never creates, changes or pays a cost. A linked receipt or invoice is only a reference.
-Only the sender, the people and departments it reached, and the owner can see a request.
+An approval never creates, changes or pays a cost. A linked receipt can be opened from the request
+by its reviewers. Only the sender, the people and departments it reached, and the owner can see it.
 """
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from app import audit
@@ -34,8 +34,9 @@ from app.context import OrgCaller
 from app.domain.money import Currency, SignedMoney, show_money
 from app.errors import ApiError, not_found, stale
 from app.invoices import label as invoice_label
-from app.models import ApprovalRequest, ApprovalStep, Department
+from app.models import ApprovalRequest, ApprovalStep, Department, Document
 from app.repositories.approvals import ApprovalRepository, DepartmentRepository, Teammate
+from app.repositories.people import is_sample_email
 from app.repositories.receipts import DocumentRepository, ReceiptRepository
 from app.repositories.simple import SimpleRepository
 from app.repositories.tenant import database_now, lock
@@ -118,6 +119,9 @@ class ApprovalDesk:
 
     def departments_out(self) -> DepartmentsOut:
         names = self.department_names
+        heads = {
+            item.department_id: item.user_id for item in self.people if item.is_department_head
+        }
         return DepartmentsOut(
             departments=[
                 DepartmentOut(
@@ -126,6 +130,7 @@ class ApprovalDesk:
                     people=[
                         item.name for item in self.people if item.department_id == department_id
                     ],
+                    head_user_id=heads.get(department_id),
                 )
                 for department_id, name in names.items()
             ],
@@ -139,6 +144,7 @@ class ApprovalDesk:
                 for item in self.people
             ],
             can_change=self.owner,
+            can_set_heads=self.owner and self.departments.supports_heads,
         )
 
     def add_department(self, name: str) -> DepartmentsOut:
@@ -160,6 +166,7 @@ class ApprovalDesk:
         return self.departments_out()
 
     def place(self, user_id: UUID, department_id: UUID | None) -> DepartmentsOut:
+        lock(self.session, "departments", self.org_id)
         membership = self.departments.membership(user_id)
         if membership is None:
             raise not_found("person")
@@ -170,6 +177,8 @@ class ApprovalDesk:
         if membership.department_id != department_id:
             before = audit.snapshot(membership)
             membership.department_id = department_id
+            if self.departments.supports_heads:
+                membership.is_department_head = False
             self.session.flush()
             person = self._name(user_id)
             words = (
@@ -187,6 +196,45 @@ class ApprovalDesk:
                 after={**audit.snapshot(membership), "words": words},
             )
             self._people = None
+        return self.departments_out()
+
+    def set_head(self, department_id: UUID, user_id: UUID | None) -> DepartmentsOut:
+        if not self.departments.supports_heads:
+            raise ApiError(
+                409,
+                "department_heads_unavailable",
+                "Update the database to migration 0014 to assign department heads.",
+            )
+        lock(self.session, "departments", self.org_id)
+        name = self.department_names.get(department_id)
+        if name is None:
+            raise not_found("department")
+        chosen = self.departments.membership(user_id) if user_id is not None else None
+        if user_id is not None and (chosen is None or chosen.department_id != department_id):
+            raise ApiError(422, "head_not_in_department", "Choose a member of this department.")
+        previous = self.departments.head(department_id)
+        if previous is chosen:
+            return self.departments_out()
+        if previous is not None:
+            previous.is_department_head = False
+            self.session.flush()
+        if chosen is not None:
+            chosen.is_department_head = True
+        self._people = None
+        words = (
+            f"named {self._name(user_id)} as head of {name}"
+            if user_id is not None
+            else f"cleared the head of {name}"
+        )
+        audit.record(
+            self.session,
+            org_id=self.org_id,
+            actor_id=self.me,
+            action="department.head",
+            entity_id=department_id,
+            before={"head_user_id": str(previous.user_id) if previous else None},
+            after={"head_user_id": str(user_id) if user_id else None, "words": words},
+        )
         return self.departments_out()
 
     # Reading
@@ -216,6 +264,12 @@ class ApprovalDesk:
         if found.file_path is None:
             raise not_found("file")
         return found.file_path
+
+    def receipt_file_path(self, request_id: UUID) -> str:
+        document = self._linked_receipt(self._visible(request_id))
+        if document is None or self._receipt_access(document) is None:
+            raise not_found("file")
+        return document.storage_path
 
     def _where(self, item: ApprovalRequest) -> str:
         if item.state == APPROVED:
@@ -276,13 +330,20 @@ class ApprovalDesk:
 
     # Links: only references
 
-    def _receipt_label(self, document_id: UUID) -> str | None:
-        receipt = ReceiptRepository(self.session, self.org_id).of_document(document_id)
-        document = DocumentRepository(self.session, self.org_id).get(document_id)
-        if document is None:
+    def _linked_receipt(self, item: ApprovalRequest) -> Document | None:
+        if item.document_id is None:
             return None
-        vendor = SimpleRepository(self.session, self.org_id).vendors_of_documents([document_id])
-        parts = [vendor.get(document_id) or document.file_name]
+        return DocumentRepository(self.session, self.org_id).get(item.document_id)
+
+    def _receipt_access(self, document: Document) -> Literal["review", "file"] | None:
+        if self.owner or document.uploaded_by == self.me:
+            return "review"
+        return None if is_sample_email(self.caller.user.email) else "file"
+
+    def _receipt_label(self, document: Document) -> str:
+        receipt = ReceiptRepository(self.session, self.org_id).of_document(document.id)
+        vendor = SimpleRepository(self.session, self.org_id).vendors_of_documents([document.id])
+        parts = [vendor.get(document.id) or document.file_name]
         if receipt is not None and receipt.total_minor is not None:
             parts.append(show_money(receipt.total_minor, Currency(receipt.currency)))
         if receipt is not None and receipt.issued_on is not None:
@@ -300,8 +361,15 @@ class ApprovalDesk:
 
     def _link(self, item: ApprovalRequest) -> LinkOut | None:
         if item.document_id is not None:
-            words = self._receipt_label(item.document_id)
-            return LinkOut(kind="receipt", id=item.document_id, label=words) if words else None
+            document = self._linked_receipt(item)
+            if document is None:
+                return None
+            return LinkOut(
+                kind="receipt",
+                id=document.id,
+                label=self._receipt_label(document),
+                receipt_access=self._receipt_access(document),
+            )
         if item.statement_id is not None:
             words = self._invoice_label(item.statement_id)
             return LinkOut(kind="invoice", id=item.statement_id, label=words) if words else None

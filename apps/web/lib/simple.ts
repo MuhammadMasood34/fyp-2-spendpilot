@@ -387,6 +387,15 @@ export function usePaybacks() {
   });
 }
 
+export function useAddSampleClaims() {
+  const { header } = useHeader();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: () => send(api.POST("/v1/sample/reimbursements", { params: { header } })),
+    onSuccess: () => refresh(),
+  });
+}
+
 export function useAskPayback() {
   const { header } = useHeader();
   const refresh = useRefresh();

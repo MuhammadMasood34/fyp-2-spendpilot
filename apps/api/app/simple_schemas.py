@@ -459,6 +459,7 @@ class PaybackOut(BaseModel):
 class PaybacksOut(BaseModel):
     paybacks: list[PaybackOut]
     can_decide: bool
+    can_add_sample_claims: bool = False
     transfers: list[BankRow] = []
     """For an owner: bank payments with nothing on them, that could be the transfer."""
 

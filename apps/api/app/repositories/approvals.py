@@ -2,9 +2,10 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import cached_property
 from uuid import UUID
 
-from sqlalchemy import Select, and_, exists, func, or_, select
+from sqlalchemy import Select, and_, exists, func, literal, or_, select, text
 
 from app.models import (
     ApprovalRequest,
@@ -25,10 +26,25 @@ class Teammate:
     name: str
     role: str
     department_id: UUID | None
+    is_department_head: bool
 
 
 class DepartmentRepository(TenantRepository[Department]):
     model = Department
+
+    @cached_property
+    def supports_heads(self) -> bool:
+        return bool(
+            self._session.scalar(
+                text("""
+                    select exists (
+                        select 1 from information_schema.columns
+                        where table_schema = 'public' and table_name = 'memberships'
+                            and column_name = 'is_department_head'
+                    )
+                """)
+            )
+        )
 
     def listed(self) -> Sequence[Department]:
         return list(self._session.scalars(self._rows().order_by(Department.name, Department.id)))
@@ -40,13 +56,20 @@ class DepartmentRepository(TenantRepository[Department]):
 
     def people(self) -> list[Teammate]:
         """Everyone in the company with their department, by name."""
+        is_head = Membership.is_department_head if self.supports_heads else literal(False)
         rows = self._session.execute(
-            select(User.id, shown_name(self._session), Membership.role, Membership.department_id)
+            select(
+                User.id,
+                shown_name(self._session),
+                Membership.role,
+                Membership.department_id,
+                is_head,
+            )
             .join(Membership, Membership.user_id == User.id)
             .where(Membership.org_id == self._org_id)
             .order_by(User.name, User.id)
         )
-        return [Teammate(row[0], row[1], row[2], row[3]) for row in rows]
+        return [Teammate(*row) for row in rows]
 
     def membership(self, user_id: UUID) -> Membership | None:
         return self._session.scalar(
@@ -58,6 +81,15 @@ class DepartmentRepository(TenantRepository[Department]):
     def department_of(self, user_id: UUID) -> UUID | None:
         found = self.membership(user_id)
         return found.department_id if found else None
+
+    def head(self, department_id: UUID) -> Membership | None:
+        return self._session.scalar(
+            select(Membership).where(
+                Membership.org_id == self._org_id,
+                Membership.department_id == department_id,
+                Membership.is_department_head,
+            )
+        )
 
 
 class ApprovalRepository(TenantRepository[ApprovalRequest]):

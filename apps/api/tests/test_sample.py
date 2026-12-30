@@ -87,21 +87,22 @@ def test_it_is_read_from_fixture_answers_without_the_live_demo_uploads(visitor: 
     for done in ("false", "true"):
         inbox += visitor.get(f"/v1/documents?done={done}&limit=100").json()["items"]
     names = sorted(item["file_name"] for item in inbox)
-    extra = (*sample.PROOFS, *sample.TO_CHECK, sample.PAYBACK)
+    extra = (*sample.PROOFS, *sample.TO_CHECK, sample.PAYBACK, *sample.EXTRA_SCHOOL_PAYBACKS)
     assert names == sorted([*(path.name for path in sample.receipts()), *extra])
     assert not {
         "projector-service.pdf",
         "computer-lab-paid.pdf",
         "computer-lab-unverified.pdf",
     }.intersection(names)
-    assert len(names) == 13
+    assert len(names) == 19
     # A person saved each receipt, as on the Receipts screen. The two the receipt check asks about
     # wait for a person, and the client's payment proofs are read.
     status = {item["file_name"]: item["status"] for item in inbox}
     assert {status[name] for name in status if name not in extra} == {"approved"}
     assert {status[name] for name in sample.TO_CHECK} == {"needs_check"}
     assert {status[name] for name in sample.PROOFS} == {"ready"}
-    assert status[sample.PAYBACK] in ("needs_check", "ready")
+    for name in (sample.PAYBACK, *sample.EXTRA_SCHOOL_PAYBACKS):
+        assert status[name] in ("needs_check", "ready")
 
 
 def test_it_keeps_its_made_up_rate_and_values_every_charge(visitor: Person) -> None:
@@ -218,7 +219,7 @@ def test_a_reset_starts_again_and_keeps_the_old_one_untouched(
     listed = someone.get("/v1/me").json()["organizations"]
     assert [item["id"] for item in listed] == [reset.json()["id"]]
     # Nothing was deleted, and the reset is in the old one's history.
-    assert rows(urls, "select count(*) from documents where org_id = %s", first["id"]) == [(13,)]
+    assert rows(urls, "select count(*) from documents where org_id = %s", first["id"]) == [(19,)]
     assert rows(
         urls,
         "select action from audit_events where org_id = %s and action = 'sample.reset'",
@@ -345,11 +346,65 @@ def test_the_office_is_close_to_its_budget_on_home(visitor: Person) -> None:
     ]
 
 
-def test_it_has_one_pay_back_request_waiting(visitor: Person) -> None:
-    paybacks = visitor.get("/v1/paybacks").json()["paybacks"]
-    assert [(item["vendor"], item["state"]) for item in paybacks] == [
-        ("Tech Square Accessories", "asked")
-    ]
+def test_school_has_seven_reimbursements_ready_to_review(visitor: Person) -> None:
+    listed = visitor.get("/v1/paybacks").json()
+    assert listed["can_add_sample_claims"] is False
+    paybacks = listed["paybacks"]
+    assert {item["vendor"] for item in paybacks} == {
+        "Tech Square Accessories",
+        "Karachi Lab Safety",
+        "Gulshan Network Supply",
+        "Campus Print Studio",
+        "NIPA Hardware Mart",
+        "Gulshan Learning Press",
+        "Gulshan Medical Supply",
+    }
+    assert all(item["state"] == "asked" for item in paybacks)
+    assert all(item["on"] and item["amount"]["currency"] == "PKR" for item in paybacks)
+    assert {item["person"] for item in paybacks if not item["mine"]} == {
+        "Sara Ahmed",
+        "Ali Raza",
+        "Hina Malik",
+    }
+
+
+def test_existing_school_loads_examples_without_resetting_or_counting_them(
+    person: MakePerson, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    presenter = person()
+    with monkeypatch.context() as earlier:
+        earlier.setattr(sample, "add_school_paybacks", lambda *_: None)
+        opened = presenter.post("/v1/sample?scenario=school")
+    assert opened.status_code == 201, opened.text
+    presenter.org_id = UUID(opened.json()["id"])
+    before = presenter.get("/v1/paybacks").json()
+    assert before["can_add_sample_claims"] is True
+    [original] = before["paybacks"]
+    spent = presenter.get("/v1/home").json()["spent"]
+    added = presenter.post("/v1/sample/reimbursements")
+    assert added.status_code == 200, added.text
+    assert added.json()["can_add_sample_claims"] is False
+    claims = added.json()["paybacks"]
+    assert len(claims) == 7
+    assert original in claims
+    assert presenter.get("/v1/home").json()["spent"] == spent
+    assert presenter.post("/v1/sample").json()["id"] == str(presenter.org_id)
+
+    request = next(row for row in claims if row["vendor"] == "Gulshan Network Supply")
+    project = next(
+        row["id"]
+        for row in presenter.get("/v1/projects").json()["items"]
+        if row["name"] == "Computer Lab Upgrade"
+    )
+    path = f"/v1/paybacks/{request['id']}"
+    approved = presenter.post(f"{path}/approve", {"project_id": project})
+    assert approved.status_code == 200, approved.text
+    paid = presenter.post(f"{path}/paid", {"charge_id": None})
+    assert paid.status_code == 200, paid.text
+    assert presenter.post("/v1/sample/reimbursements").json() == paid.json()
+    assert presenter.get("/v1/home").json()["spent"]["amount_minor"] == (
+        spent["amount_minor"] + request["amount"]["amount_minor"]
+    )
 
 
 def test_it_has_departments_a_made_up_team_and_four_requests(visitor: Person) -> None:
@@ -435,7 +490,7 @@ def test_without_the_password_the_sample_people_have_no_login(visitor: Person, u
 
 
 def test_a_sample_login_never_sees_a_real_persons_name_or_email(
-    api: Any, signer: Signer, urls: Urls
+    api: Any, signer: Signer, urls: Urls, desk: Desk
 ) -> None:
     def real(name: str) -> Person:
         auth_id = uuid4()
@@ -458,8 +513,16 @@ def test_a_sample_login_never_sees_a_real_persons_name_or_email(
         for item in presenter.get("/v1/departments").json()["departments"]
         if item["name"] == "Logistics"
     )
+    upload = desk.add(teammate, "01-cloudharbor-dec.pdf")
+    assert upload.status_code == 201, upload.text
     sent = teammate.post(
-        "/v1/approvals", {"title": "Courier", "kind": "other", "to_department_id": logistics}
+        "/v1/approvals",
+        {
+            "title": "Courier",
+            "kind": "document",
+            "to_department_id": logistics,
+            "document_id": upload.json()["document"]["id"],
+        },
     )
     assert sent.status_code == 201, sent.text
     secrets = [
@@ -499,6 +562,8 @@ def test_a_sample_login_never_sees_a_real_persons_name_or_email(
     courier = ali.get(f"/v1/approvals/{sent.json()['id']}").json()
     assert courier["sent_by"] == "Company owner"
     assert courier["steps"][0]["words"] == "Company owner sent to Logistics"
+    assert courier["link"]["receipt_access"] is None
+    assert ali.get(f"/v1/approvals/{sent.json()['id']}/receipt-file").status_code == 404
     # The owner still sees real names.
     assert (
         presenter.get(f"/v1/approvals/{sent.json()['id']}")

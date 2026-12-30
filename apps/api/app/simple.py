@@ -129,6 +129,7 @@ PLAIN = {
     "sample.reset": "reset the sample company",
     # These keep their own words in the event, for example 'approved "Team dinner"'.
     "department.created": "added a department",
+    "department.head": "changed a department head",
     "membership.department": "changed someone's department",
     "approval.sent": "sent a request for approval",
     "approval.forwarded": "sent a request to someone else",
@@ -315,8 +316,6 @@ class Simple:
             row = self._row(fact, bookings, first_lines, names)
             if wait := waits.get(fact.document.id):
                 row.reading_delayed = wait.slow(fact.document.status)
-                if row.reading_delayed and fact.vendor_name is None:
-                    row.vendor = fact.document.file_name
             (saved if row.state == "done" else to_check).append(row)
         if self.caller.sees_only is None:
             saved.extend(self._without_receipt())
@@ -333,7 +332,7 @@ class Simple:
         document, receipt = fact.document, fact.receipt
         state = state_of(document)
         booking = bookings.get(receipt.id) if receipt else None
-        vendor = fact.vendor_name or ("Reading…" if state == "reading" else document.file_name)
+        vendor = fact.vendor_name or document.file_name
         currency = Currency(receipt.currency) if receipt else self.base
         own = (
             self.money(receipt.total_minor, currency)
@@ -1114,14 +1113,12 @@ class Simple:
             )
             for _, name, email, role in members
         ]
-        events = [
-            event for event in self.repo.history(200) if event.action in PLAIN and event.actor_id
-        ]
+        events = self.repo.history(PLAIN)
         vendors = self.repo.vendors_of_documents(
             {event.entity_id for event in events if event.action.startswith("document.")}
         )
         history: list[HistoryItem] = []
-        for event in events[:60]:
+        for event in events:
             what = (
                 corrected(event.after)
                 or _own_words(event.action, event.after)
