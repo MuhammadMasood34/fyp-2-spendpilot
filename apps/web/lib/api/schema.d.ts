@@ -3902,6 +3902,11 @@ export interface components {
             /** Projects */
             projects: components["schemas"]["Share"][];
             /**
+             * Reading Delayed
+             * @default false
+             */
+            reading_delayed: boolean;
+            /**
              * State
              * @enum {string}
              */
@@ -3924,6 +3929,11 @@ export interface components {
              * @default false
              */
             can_read_again: boolean;
+            /**
+             * Can Retry Reading
+             * @default false
+             */
+            can_retry_reading: boolean;
             /** Can Save */
             can_save: boolean;
             /** Charge Id */
@@ -3961,6 +3971,11 @@ export interface components {
              * @enum {string}
              */
             payment: "bank" | "cash" | "waiting" | "none" | "choose" | "found";
+            /**
+             * Reading Delayed
+             * @default false
+             */
+            reading_delayed: boolean;
             /** Receipt Id */
             receipt_id: string | null;
             /** Sentence */

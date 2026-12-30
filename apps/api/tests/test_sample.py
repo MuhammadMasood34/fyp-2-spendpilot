@@ -3,10 +3,12 @@
 from typing import Any
 from uuid import UUID, uuid4
 
+import httpx2
 import pytest
 
 from app import sample
 from app.context import OrgCaller
+from app.reading.job import ReadDocument
 from tests.conftest import MakePerson, Person, Signer, Urls
 from tests.desk import Desk
 from tests.test_reading import rows
@@ -292,6 +294,7 @@ def test_projector_upload_uses_demo_answers_only_for_the_school_file(
     fixture = (sample.SCHOOL / name).read_bytes()
     added = desk.add(visitor, name, fixture)
     assert added.status_code == 201, added.text
+    assert added.json()["document"]["status"] == "ready"
     document_id = added.json()["document"]["id"]
     assert visitor.get(f"/v1/documents/{document_id}").json()["status"] == "ready"
 
@@ -305,6 +308,34 @@ def test_projector_upload_uses_demo_answers_only_for_the_school_file(
     assert renamed.status_code == 201, renamed.text
     document_id = renamed.json()["document"]["id"]
     assert visitor.get(f"/v1/documents/{document_id}").json()["status"] == "uploaded"
+
+
+def test_a_windows_copy_of_a_bundled_school_receipt_replays_without_the_worker(
+    person: MakePerson, desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    presenter = person()
+    # Northstar does not already have this file, so this exercises a new upload.
+    made = presenter.post("/v1/sample?scenario=northstar")
+    assert made.status_code == 201, made.text
+    presenter.org_id = UUID(made.json()["id"])
+    name = "desktops.pdf"
+    source = (sample.SCHOOL / name).read_bytes().replace(b"\r\n", b"\n")
+    added = desk.add(presenter, name, source.replace(b"\n", b"\r\n"))
+    assert added.status_code == 201, added.text
+    assert added.json()["document"]["status"] in ("ready", "needs_check")
+
+    # Jobs queued before the change should also skip the live reader.
+    name = "network-installation.pdf"
+    with monkeypatch.context() as earlier:
+        earlier.setattr(sample, "school_upload", lambda *_: None)
+        queued = desk.add(presenter, name, (sample.SCHOOL / name).read_bytes())
+    assert queued.status_code == 201, queued.text
+    assert queued.json()["document"]["status"] == "uploaded"
+    doc_id = UUID(queued.json()["document"]["id"])
+    work = desk.work(lambda _: httpx2.Response(500))
+    ReadDocument(work, presenter.org_id, doc_id, 1).run()
+    assert not desk.requests
+    assert presenter.get(f"/v1/documents/{doc_id}").json()["status"] in ("ready", "needs_check")
 
 
 def test_the_office_is_close_to_its_budget_on_home(visitor: Person) -> None:

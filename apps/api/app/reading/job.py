@@ -150,12 +150,23 @@ class ReadDocument:
             book.settle(document, receipt, book.current(receipt)[0])
 
     def _run(self, content: bytes | None) -> None:
+        from app import sample
+
         with self._transaction() as session:
             document = self._mine(session)
             if document is None or document.status not in UNFINISHED:
                 return  # Already finished, so this is a second run.
             document.status = "reading"
             path, name, kind = document.storage_path, document.file_name, document.kind
+            if content is None and name in sample.SCHOOL_UPLOADS:
+                organization = OrganizationRepository(session).current(self._org_id)
+                if organization is not None and organization.is_sample:
+                    content = sample.school_upload(name, kind, document.sha256)
+                    if content is not None:
+                        self._work = sample.recorded_work(
+                            self._work.sessions, self._work.storage, name
+                        )
+                        document.source = sample.SOURCE
 
         content, prepared = self._open(path, name, content)
         if kind == "payment":

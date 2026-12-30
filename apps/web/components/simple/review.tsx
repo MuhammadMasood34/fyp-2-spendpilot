@@ -172,6 +172,38 @@ function Review({ view, reveal }: { view: ReceiptView; reveal: boolean }) {
   const [cash, setCash] = useState(view.payment === "cash");
   const [nextTime, setNextTime] = useState(true);
 
+  if (view.state === "reading" && view.reading_delayed) {
+    return (
+      <>
+        {back}
+        <div className="fields" role="status" style={{ maxWidth: 560 }}>
+          <div className="rh">
+            <h1>Reading is taking longer</h1>
+            <span className="tag w">Delayed</span>
+          </div>
+          <p className="lead">{view.file_name}</p>
+          <p className="g">
+            {view.can_retry_reading
+              ? "Your file was uploaded. Try reading it again."
+              : "Your file was uploaded. You can leave this page and come back to check it."}
+          </p>
+          {action.isError ? <p className="err">{messageOf(action.error)}</p> : null}
+          {view.can_retry_reading ? (
+            <div className="ft">
+              <button
+                className="btn p"
+                disabled={action.isPending}
+                onClick={() => action.mutate({ documentId: view.document_id, action: "retry" })}
+              >
+                {action.isPending ? "Trying again…" : "Try again"}
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </>
+    );
+  }
+
   if (view.state === "reading") {
     return (
       <>
@@ -196,7 +228,7 @@ function Review({ view, reveal }: { view: ReceiptView; reveal: boolean }) {
             </div>
             <p className="step">
               <span className="spin" />
-              Finding the vendor and total, and checking it isn’t a duplicate. This takes a few seconds.
+              Finding the vendor and total, and checking for duplicates.
             </p>
             <dl className="facts" aria-hidden>
               {["Paid to", "Date", "Total", "Type"].map((label) => (

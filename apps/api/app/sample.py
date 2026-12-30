@@ -75,13 +75,12 @@ PROOFS = {
     "science-lab-paid.pdf": SCIENCE_LAB,
     "science-lab-reused.pdf": SCIENCE_LAB,
 }
-DEMO_UPLOADS = {
-    "projector-service.pdf": "receipt",
-    "computer-lab-paid.pdf": "payment",
-    "computer-lab-unverified.pdf": "payment",
-}
 PAYBACK = "lab-adapter-reimbursement.pdf"
 TO_CHECK = ("science-total-mismatch.pdf", "electrical-total-edited.pdf")
+SCHOOL_UPLOADS = {
+    **dict.fromkeys((*SAVED_TO, *TO_CHECK, PAYBACK, "projector-service.pdf"), "receipt"),
+    **dict.fromkeys((*PROOFS, "computer-lab-paid.pdf", "computer-lab-unverified.pdf"), "payment"),
+}
 # Made up for this data. A sample company never fetches real rates.
 RATE = "281.5"
 RATE_SOURCE = "Sample data"
@@ -248,12 +247,21 @@ def receipts(scenario: SampleScenario = SampleScenario.SCHOOL) -> list[Path]:
     return [data.receipt_dir / name for name in sorted(data.saved_to)]
 
 
-def demo_upload(file_name: str, kind: str, sha256: str) -> bool:
-    """An exact bundled demo file can use its prepared reading in a sample company."""
-    if DEMO_UPLOADS.get(file_name) != kind:
-        return False
+def school_upload(file_name: str, kind: str, sha256: str) -> bytes | None:
+    """Recognize bundled files, including copies from older Windows checkouts."""
+    if SCHOOL_UPLOADS.get(file_name) != kind:
+        return None
     path = SCHOOL / file_name
-    return path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == sha256
+    if not path.is_file():
+        return None
+    # Older Git checkouts converted these generated text-only PDFs to CRLF and broke their offsets.
+    content = path.read_bytes().replace(b"\r\n", b"\n")
+    if sha256 in {
+        hashlib.sha256(content).hexdigest(),
+        hashlib.sha256(content.replace(b"\n", b"\r\n")).hexdigest(),
+    }:
+        return content
+    return None
 
 
 @dataclass(frozen=True)
@@ -345,7 +353,7 @@ def complete_school(
     owner = _owner(session, made)
     documents = DocumentRepository(session, made.org_id)
     for document_id, path in made.unread:
-        work = _replay(sessions, storage, path.name)
+        work = recorded_work(sessions, storage, path.name)
         reader = ReadDocument(work, made.org_id, document_id, 1, setup_session=session)
         reader.run(content=path.read_bytes())
         document = documents.get(document_id)
@@ -457,7 +465,7 @@ def read_one(
     attempt: int,
 ) -> None:
     """Read a sample receipt from its fixtures, including retries in older sample companies."""
-    ReadDocument(_replay(sessions, storage, file_name), org_id, document_id, attempt).run()
+    ReadDocument(recorded_work(sessions, storage, file_name), org_id, document_id, attempt).run()
 
 
 def _projects(owner: OrgCaller, projects: tuple[SampleProject, ...]) -> dict[str, UUID]:
@@ -582,7 +590,7 @@ def _document(
     return document.id, path
 
 
-def _replay(sessions: sessionmaker[Session], storage: Storage, file_name: str) -> Work:
+def recorded_work(sessions: sessionmaker[Session], storage: Storage, file_name: str) -> Work:
     """Replay the school fixtures or the recorded answers for an older sample company."""
     fixtures = SCHOOL / "answers.json"
     school = json.loads(fixtures.read_text(encoding="utf-8")) if fixtures.is_file() else {}

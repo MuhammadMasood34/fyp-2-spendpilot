@@ -5514,6 +5514,11 @@
             "title": "Projects",
             "type": "array"
           },
+          "reading_delayed": {
+            "default": false,
+            "title": "Reading Delayed",
+            "type": "boolean"
+          },
           "state": {
             "enum": [
               "reading",
@@ -5587,6 +5592,11 @@
           "can_read_again": {
             "default": false,
             "title": "Can Read Again",
+            "type": "boolean"
+          },
+          "can_retry_reading": {
+            "default": false,
+            "title": "Can Retry Reading",
             "type": "boolean"
           },
           "can_save": {
@@ -5732,6 +5742,11 @@
             ],
             "title": "Payment",
             "type": "string"
+          },
+          "reading_delayed": {
+            "default": false,
+            "title": "Reading Delayed",
+            "type": "boolean"
           },
           "receipt_id": {
             "anyOf": [

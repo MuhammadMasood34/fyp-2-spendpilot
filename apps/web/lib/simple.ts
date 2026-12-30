@@ -54,9 +54,11 @@ export function useReceiptList() {
   return useQuery({
     queryKey: [...simpleKey(id), "receipts"],
     queryFn: ({ signal }) => send(api.GET("/v1/receipt-list", { signal, params: { header } })),
-    // While something is being read, look again every two seconds.
-    refetchInterval: (query) =>
-      query.state.data?.to_check.some((row) => row.state === "reading") ? 2000 : false,
+    refetchInterval: (query) => {
+      const pending = query.state.data?.to_check.filter((row) => row.state === "reading");
+      if (!pending?.length) return false;
+      return pending.some((row) => !row.reading_delayed) ? 2000 : 10000;
+    },
   });
 }
 
@@ -71,7 +73,10 @@ export function useReceiptView(documentId: string) {
           params: { header, path: { document_id: documentId } },
         }),
       ),
-    refetchInterval: (query) => (query.state.data?.state === "reading" ? 1000 : false),
+    refetchInterval: (query) => {
+      const view = query.state.data;
+      return view?.state === "reading" ? (view.reading_delayed ? 10000 : 1000) : false;
+    },
   });
 }
 

@@ -120,6 +120,7 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
 const worthRetrying = (error: unknown) =>
   !(error instanceof ApiError) ||
   error.status === 0 ||
+  error.status === 408 ||
   error.status === 429 ||
   error.status >= 500 ||
   error.code === "not_uploaded";
@@ -145,6 +146,7 @@ async function upload(orgId: string, job: Job, onPercent: (percent: number) => v
       api.POST("/v1/documents/upload-url", {
         params: { header },
         body: { size_bytes: job.file.size },
+        signal: AbortSignal.timeout(30000),
       }),
     );
     await put(link.url, job.file, onPercent);
@@ -156,6 +158,7 @@ async function upload(orgId: string, job: Job, onPercent: (percent: number) => v
       api.POST("/v1/documents", {
         params: { header },
         body: { upload_id: job.uploadId, file_name: job.file.name, project_id: job.projectId, kind: job.kind },
+        signal: AbortSignal.timeout(45000),
       }),
     );
   } catch (error) {
@@ -169,6 +172,7 @@ function put(url: string, file: File, onPercent: (percent: number) => void): Pro
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open("PUT", url);
+    request.timeout = 60000;
     request.setRequestHeader("Content-Type", file.type || "application/octet-stream");
     request.upload.onprogress = (event) => {
       if (event.lengthComputable) onPercent(Math.min(99, Math.floor((event.loaded / event.total) * 100)));
@@ -182,6 +186,8 @@ function put(url: string, file: File, onPercent: (percent: number) => void): Pro
       } else reject(new ApiError(503, "storage_unavailable", "File storage didn't answer. Try again."));
     };
     request.onerror = () => reject(offline());
+    request.ontimeout = () =>
+      reject(new ApiError(408, "upload_timeout", "The upload took too long. Try again."));
     request.send(file);
   });
 }

@@ -29,6 +29,7 @@ from app.domain.statements import markup_of
 from app.domain.subscriptions import find as find_subscriptions
 from app.errors import ApiError, not_found
 from app.file_checks import FileChecks
+from app.jobs import reading_waits
 from app.models import Charge, Document, Project, Receipt
 from app.payment_flags import Outgoing, PaymentFlags
 from app.receipts import ReceiptBook
@@ -307,10 +308,15 @@ class Simple:
         bookings = self.repo.bookings(receipts)
         first_lines = self.repo.first_lines(receipts)
         names = self.people()
+        waits = reading_waits(self.session, [fact.document for fact in facts])
         to_check: list[ReceiptRow] = []
         saved: list[ReceiptRow] = []
         for fact in facts:
             row = self._row(fact, bookings, first_lines, names)
+            if wait := waits.get(fact.document.id):
+                row.reading_delayed = wait.slow(fact.document.status)
+                if row.reading_delayed and fact.vendor_name is None:
+                    row.vendor = fact.document.file_name
             (saved if row.state == "done" else to_check).append(row)
         if self.caller.sees_only is None:
             saved.extend(self._without_receipt())
@@ -470,6 +476,8 @@ class Simple:
         document, receipt = found.document, found.receipt
         state = state_of(document)
         is_owner = self.caller.sees_only is None
+        wait = reading_waits(self.session, [document]).get(document.id)
+        delayed = wait is not None and wait.slow(document.status)
         base = ReceiptView(
             document_id=document.id,
             receipt_id=receipt.id if receipt else None,
@@ -496,6 +504,8 @@ class Simple:
             failure=document.failure_reason if state in ("failed", "check") else None,
             can_save=False,
             is_owner=is_owner,
+            reading_delayed=delayed,
+            can_retry_reading=delayed and wait is not None and not wait.queued,
         )
         out = receipt_out(self.caller, found)
         if receipt is None or out is None:

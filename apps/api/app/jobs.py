@@ -9,16 +9,18 @@ import contextlib
 import logging
 import time
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from uuid import UUID
 
 from procrastinate import App, Blueprint, JobContext, PsycopgConnector, SyncPsycopgConnector
 from procrastinate.jobs import Status
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from app.db import KEEPALIVES, parse_url
+from app.models import Document
 from app.reading.job import ReadDocument, Work
+from app.repositories.receipts import BEING_READ
 
 log = logging.getLogger("spendpilot.jobs")
 
@@ -113,16 +115,14 @@ def reading_jobs(work: Work, pulse: Pulse | None = None) -> Blueprint:
 
 @dataclass(frozen=True)
 class Waiting:
-    """How long a document's reading job has waited, and whether any worker is alive to take it."""
+    """How long a reading has been pending, and whether a worker can take it."""
 
     seconds: int | None
-    """Since the job was queued. None when no job is queued or running for the document."""
     reader_running: bool
+    queued: bool = False
 
     def slow(self, status: str) -> bool:
-        if status != "uploaded":
-            return False
-        return self.seconds is None or self.seconds >= SLOW_SECONDS
+        return status in BEING_READ and (self.seconds is None or self.seconds >= SLOW_SECONDS)
 
 
 class ReadingQueue:
@@ -153,25 +153,47 @@ class ReadingQueue:
         ).defer(org_id=str(org_id), document_id=str(document_id), attempt=attempt, strong=strong)
 
 
-def waiting(session: Session, document_id: UUID, status: str) -> Waiting:
-    """Only call this for a document the caller's organization owns: the queue has no RLS.
-
-    Asked only while a document waits to be picked up, the one time the answer matters.
-    """
-    if status != "uploaded":
-        return Waiting(seconds=None, reader_running=True)
-    seconds = session.execute(
+def reading_waits(session: Session, documents: Sequence[Document]) -> dict[UUID, Waiting]:
+    """Only look up jobs for documents the caller has already been allowed to see."""
+    ids = [document.id for document in documents if document.status in BEING_READ]
+    if not ids:
+        return {}
+    rows = session.execute(
         text("""
-            select extract(epoch from now() - coalesce(
-                (select max(e.at) from procrastinate_events e
-                    where e.job_id = j.id and e.type = 'deferred'),
-                now()))::int
-            from procrastinate_jobs j
-            where j.queue_name = :queue and j.lock = :lock and j.status in ('todo', 'doing')
-            order by j.id desc limit 1
-        """),
-        {"queue": READING, "lock": str(document_id)},
-    ).scalar_one_or_none()
+            select d.id, job.id is not null,
+                extract(epoch from now() - case
+                    when job.id is not null then coalesce(
+                        (select max(e.at) from procrastinate_events e
+                            where e.job_id = job.id and e.type = 'deferred'),
+                        now())
+                    when d.source = 'sample' then coalesce(
+                        (select max(e.created_at) from document_events e
+                            where e.org_id = d.org_id and e.document_id = d.id),
+                        d.created_at)
+                end)::int
+            from documents d
+            left join lateral (
+                select j.id from procrastinate_jobs j
+                where j.queue_name = :queue and j.lock = d.id::text
+                    and j.status in ('todo', 'doing')
+                order by j.id desc limit 1
+            ) job on true
+            where d.id in :ids
+        """).bindparams(bindparam("ids", expanding=True)),
+        {"queue": READING, "ids": ids},
+    )
+    return {
+        document_id: Waiting(seconds=seconds, reader_running=True, queued=queued)
+        for document_id, queued, seconds in rows
+    }
+
+
+def waiting(session: Session, document: Document) -> Waiting:
+    if document.status not in BEING_READ:
+        return Waiting(seconds=None, reader_running=True)
+    wait = reading_waits(session, [document])[document.id]
+    if document.source == "sample" and not wait.queued:
+        return wait
     running = session.execute(
         text("""
             select exists (select 1 from procrastinate_workers
@@ -179,7 +201,7 @@ def waiting(session: Session, document_id: UUID, status: str) -> Waiting:
         """),
         {"silent": SILENT_SECONDS},
     ).scalar_one()
-    return Waiting(seconds=seconds, reader_running=bool(running))
+    return replace(wait, reader_running=bool(running))
 
 
 async def keep_working(

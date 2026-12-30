@@ -147,6 +147,8 @@ const STATE: Record<string, [string, string]> = {
 /** One receipt in a list. With a project, shows that project's part. */
 export function ReceiptLine({ row, project }: { row: ReceiptRow; project?: string }) {
   const part = project ? row.projects.find((item) => item.project_id === project) : undefined;
+  const reading = row.state === "reading" && !row.reading_delayed;
+  const badge = row.reading_delayed ? ["w", "Reading delayed"] : STATE[row.state];
   const label =
     row.note === "no_receipt"
       ? ", no receipt"
@@ -157,7 +159,7 @@ export function ReceiptLine({ row, project }: { row: ReceiptRow; project?: strin
           : "";
   const body = (
     <>
-      {row.state === "reading" ? <span className="spin" /> : null}
+      {reading ? <span className="spin" /> : null}
       <div className="t">
         {row.vendor}
         <small>
@@ -167,9 +169,7 @@ export function ReceiptLine({ row, project }: { row: ReceiptRow; project?: strin
           {label}
         </small>
       </div>
-      {row.state !== "done" && STATE[row.state] ? (
-        <span className={`tag ${STATE[row.state]?.[0] ?? ""}`}>{STATE[row.state]?.[1]}</span>
-      ) : null}
+      {badge ? <span className={`tag ${badge[0]}`}>{badge[1]}</span> : null}
       <div className="a n">
         {rs(part?.amount ?? row.amount)}
         {row.original && !project ? <small>{rs(row.original)}</small> : null}
